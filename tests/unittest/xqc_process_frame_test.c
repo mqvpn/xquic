@@ -11,6 +11,7 @@
 #include "src/transport/xqc_packet_in.h"
 #include "src/common/utils/vint/xqc_variable_len_int.h"
 #include "src/transport/xqc_conn.h"
+#include "src/transport/xqc_utils.h"
 #include "xquic/xqc_errno.h"
 
 char XQC_TEST_ILL_FRAME_1[] = {0xff, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00};
@@ -903,4 +904,65 @@ xqc_test_new_conn_id_active_limit_exceeded(void)
     }
 
     xqc_engine_destroy(conn->engine);
+}
+
+/* the connection ID and reset token of xqc_test_build_new_conn_id_frame() */
+static void
+xqc_test_new_conn_id_of(uint64_t seq_num, unsigned char *cid,
+    unsigned char *sr_token)
+{
+    int i;
+
+    for (i = 0; i < XQC_DEFAULT_CID_LEN; i++) {
+        cid[i] = (unsigned char)(0xA0 + seq_num + i);
+    }
+
+    for (i = 0; i < XQC_STATELESS_RESET_TOKENLEN; i++) {
+        sr_token[i] = (unsigned char)(0xC0 + seq_num + i);
+    }
+}
+
+/*
+ * A NEW_CONNECTION_ID that exceeds active_connection_id_limit is not
+ * stored, so the engine's tables must not keep entries for its connection
+ * ID and reset token: the connection does not remove them when destroyed,
+ * and they would refer to it once freed.
+ */
+void
+xqc_test_new_conn_id_active_limit_exceeded_tables(void)
+{
+    xqc_connection_t   *conn = test_engine_connect();
+    xqc_engine_t       *engine;
+    unsigned char       cid[XQC_DEFAULT_CID_LEN];
+    unsigned char       sr_token[XQC_STATELESS_RESET_TOKENLEN];
+    uint64_t            seq;
+
+    CU_ASSERT_FATAL(conn != NULL);
+    engine = conn->engine;
+    conn->local_settings.active_connection_id_limit = 2;
+
+    CU_ASSERT(xqc_test_process_new_conn_id_frame_one(conn, 1) == XQC_OK);
+    CU_ASSERT(xqc_test_process_new_conn_id_frame_one(conn, 2) == XQC_OK);
+    CU_ASSERT(xqc_test_process_new_conn_id_frame_one(conn, 3) == -XQC_EPROTO);
+    CU_ASSERT(conn->conn_err == TRA_CONNECTION_ID_LIMIT_ERROR);
+
+    for (seq = 1; seq <= 3; seq++) {
+        xqc_test_new_conn_id_of(seq, cid, sr_token);
+        CU_ASSERT((xqc_find_conns_hash(engine->conns_hash_dcid, conn, cid,
+                                       sizeof(cid)) == conn) == (seq < 3));
+        CU_ASSERT((xqc_find_conns_hash(engine->conns_hash_sr_token, conn,
+                                       sr_token, sizeof(sr_token)) == conn)
+                  == (seq < 3));
+    }
+
+    xqc_conn_destroy(conn);
+    for (seq = 1; seq <= 3; seq++) {
+        xqc_test_new_conn_id_of(seq, cid, sr_token);
+        CU_ASSERT(xqc_find_conns_hash(engine->conns_hash_dcid, NULL, cid,
+                                      sizeof(cid)) == NULL);
+        CU_ASSERT(xqc_find_conns_hash(engine->conns_hash_sr_token, NULL,
+                                      sr_token, sizeof(sr_token)) == NULL);
+    }
+
+    xqc_engine_destroy(engine);
 }

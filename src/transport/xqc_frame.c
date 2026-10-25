@@ -60,6 +60,33 @@ static const char *const frame_type_2_str[XQC_FRAME_NUM] = {
     [XQC_FRAME_PATH_CIDS_BLOCKED] = "PATH_CIDS_BLOCKED",
 };
 
+/*
+ * Remove the entries that a NEW_CONNECTION_ID or MP_NEW_CONNECTION_ID added
+ * to the engine's tables for a connection ID that was not stored after all:
+ * xqc_conn_destroy_cids() only removes those of the stored connection IDs.
+ */
+static void
+xqc_rollback_new_conn_id_hash_entries(xqc_connection_t *conn,
+    const xqc_cid_t *new_conn_cid, xqc_bool_t sr_token_inserted)
+{
+    if (xqc_find_conns_hash(conn->engine->conns_hash_dcid, conn,
+                            new_conn_cid->cid_buf, new_conn_cid->cid_len) == conn)
+    {
+        xqc_remove_conns_hash(conn->engine->conns_hash_dcid, conn,
+                              new_conn_cid->cid_buf, new_conn_cid->cid_len);
+    }
+
+    if (sr_token_inserted
+        && xqc_find_conns_hash(conn->engine->conns_hash_sr_token, conn,
+                               new_conn_cid->sr_token,
+                               XQC_STATELESS_RESET_TOKENLEN) == conn)
+    {
+        xqc_remove_conns_hash(conn->engine->conns_hash_sr_token, conn,
+                              new_conn_cid->sr_token,
+                              XQC_STATELESS_RESET_TOKENLEN);
+    }
+}
+
 const char *
 xqc_frame_type_2_str(xqc_engine_t *engine, xqc_frame_type_bit_t type_bit)
 {
@@ -1247,6 +1274,7 @@ xqc_process_new_conn_id_frame(xqc_connection_t *conn, xqc_packet_in_t *packet_in
     xqc_int_t ret = XQC_ERROR;
     xqc_cid_t new_conn_cid;
     uint64_t retire_prior_to, curr_rpi;
+    xqc_bool_t sr_token_inserted = XQC_FALSE;
 
     xqc_cid_inner_t *inner_cid;
     xqc_list_head_t *pos, *next;
@@ -1355,6 +1383,7 @@ xqc_process_new_conn_id_frame(xqc_connection_t *conn, xqc_packet_in_t *packet_in
                             XQC_STATELESS_RESET_TOKENLEN) == NULL) {
         ret = xqc_insert_conns_hash(conn->engine->conns_hash_sr_token, conn,
                                     new_conn_cid.sr_token, XQC_STATELESS_RESET_TOKENLEN);
+        sr_token_inserted = (ret == XQC_OK);
     } else {
         xqc_log(conn->log, XQC_LOG_ERROR, "|sr_token conflict:%s",
                 xqc_sr_token_str(conn->engine, new_conn_cid.sr_token));
@@ -1365,6 +1394,7 @@ xqc_process_new_conn_id_frame(xqc_connection_t *conn, xqc_packet_in_t *packet_in
     if (ret < 0) {
         xqc_log(conn->log, XQC_LOG_ERROR,
                 "|insert new_cid into conns_hash_sr_token failed|");
+        xqc_rollback_new_conn_id_hash_entries(conn, &new_conn_cid, XQC_FALSE);
         return ret;
     }
 
@@ -1372,6 +1402,8 @@ xqc_process_new_conn_id_frame(xqc_connection_t *conn, xqc_packet_in_t *packet_in
                                  conn->local_settings.active_connection_id_limit,
                                  XQC_INITIAL_PATH_ID);
     if (ret != XQC_OK) {
+        xqc_rollback_new_conn_id_hash_entries(conn, &new_conn_cid,
+                                              sr_token_inserted);
         xqc_log(conn->log, XQC_LOG_ERROR,
                 "|xqc_cid_set_insert_cid error|limit:%ui|unused:%i|used:%i|",
                 conn->local_settings.active_connection_id_limit,
@@ -2407,6 +2439,7 @@ xqc_process_mp_new_conn_id_frame(xqc_connection_t *conn, xqc_packet_in_t *packet
     xqc_int_t ret = XQC_ERROR;
     xqc_cid_t new_conn_cid;
     uint64_t retire_prior_to, curr_rpi;
+    xqc_bool_t sr_token_inserted = XQC_FALSE;
 
     xqc_cid_inner_t *inner_cid;
     xqc_list_head_t *pos, *next;
@@ -2532,6 +2565,7 @@ xqc_process_mp_new_conn_id_frame(xqc_connection_t *conn, xqc_packet_in_t *packet
                             XQC_STATELESS_RESET_TOKENLEN) == NULL) {
         ret = xqc_insert_conns_hash(conn->engine->conns_hash_sr_token, conn,
                                     new_conn_cid.sr_token, XQC_STATELESS_RESET_TOKENLEN);
+        sr_token_inserted = (ret == XQC_OK);
     } else {
         xqc_log(conn->log, XQC_LOG_ERROR, "|sr_token conflict:%s",
                 xqc_sr_token_str(conn->engine, new_conn_cid.sr_token));
@@ -2542,6 +2576,7 @@ xqc_process_mp_new_conn_id_frame(xqc_connection_t *conn, xqc_packet_in_t *packet
     if (ret < 0) {
         xqc_log(conn->log, XQC_LOG_ERROR,
                 "|insert new_cid into conns_hash_sr_token failed|");
+        xqc_rollback_new_conn_id_hash_entries(conn, &new_conn_cid, XQC_FALSE);
         return ret;
     }
 
@@ -2549,6 +2584,8 @@ xqc_process_mp_new_conn_id_frame(xqc_connection_t *conn, xqc_packet_in_t *packet
         xqc_cid_set_insert_cid(&conn->dcid_set, &new_conn_cid, XQC_CID_UNUSED,
                                conn->local_settings.active_connection_id_limit, path_id);
     if (ret != XQC_OK) {
+        xqc_rollback_new_conn_id_hash_entries(conn, &new_conn_cid,
+                                              sr_token_inserted);
         xqc_log(conn->log, XQC_LOG_ERROR,
                 "|xqc_cid_set_insert_cid error|limit:%ui|unused:%i|used:%i|path:%ui|",
                 conn->local_settings.active_connection_id_limit,
