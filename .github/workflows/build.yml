@@ -266,14 +266,9 @@ jobs:
       with:
         arch: x64
 
-    # BoringSSL's MSVC build needs NASM and Go.
+    # BoringSSL's MSVC build needs NASM.
     - name: Install NASM
       uses: ilammy/setup-nasm@v1
-
-    - name: Setup Go
-      uses: actions/setup-go@v7
-      with:
-        go-version: 'stable'
 
     - name: Build BoringSSL
       run: |
