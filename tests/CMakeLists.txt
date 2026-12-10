@@ -184,12 +184,6 @@ if(HAVE_CUNIT)
         ${test_SOURCES}
     )
 
-    # Some pre-existing tests (xqc_masque_test) trigger -Wmaybe-uninitialized
-    # under -O2 on recent GCC; the upstream -Werror would otherwise block the
-    # WLB suite from building. Relax only this target — the library proper
-    # still builds with full warnings-as-errors.
-    target_compile_options(run_tests PRIVATE -Wno-maybe-uninitialized)
-
     # xqc_alloc_fail_test makes chosen allocations fail, and counts the
     # allocations left behind, through the linker's --wrap (GNU ld and lld);
     # elsewhere it does nothing.
