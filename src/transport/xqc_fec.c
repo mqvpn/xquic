@@ -560,6 +560,7 @@ xqc_fec_ctl_create(xqc_connection_t *conn)
     }
 
     fec_ctl->conn = conn;
+    fec_ctl->fec_max_fin_blk_id = -1;   /* no block finished yet */
     if (conn->conn_settings.fec_params.fec_code_rate == 0) {
         fec_ctl->fec_send_required_repair_num[XQC_DEFAULT_SIZE_REQ] = 1;
 
@@ -815,6 +816,14 @@ xqc_remove_rpr_symbol_from_list(xqc_fec_ctl_t *fec_ctl, xqc_fec_rpr_syb_t *rpr_s
     // save payload for further uses
     xqc_list_add_tail(&rpr_symbol->fec_list, &fec_ctl->fec_free_rpr_list);
     fec_ctl->fec_rpr_syb_num--;
+}
+
+xqc_bool_t
+xqc_fec_blk_precedes(uint64_t block_id, uint64_t other_block_id)
+{
+    uint64_t distance = (other_block_id - block_id) & XQC_FEC_MAX_BLOCK_NUM;
+
+    return distance != 0 && distance <= XQC_FEC_MAX_BLOCK_NUM / 2;
 }
 
 xqc_int_t
@@ -1265,26 +1274,46 @@ xqc_build_rpr_symbol(xqc_connection_t *conn, xqc_fec_rpr_syb_t *tmp_rpr_symbol)
     return rpr_symbol;
 }
 
+/*
+ * The oldest block of a symbol list, or -1 when the list is empty. The lists
+ * are sorted by block number, which restarts after XQC_FEC_MAX_BLOCK_NUM:
+ * once it has, the first entry may be the newest block, so the oldest one is
+ * found in serial number order.
+ */
 xqc_int_t
 xqc_get_min_src_blk_num(xqc_connection_t *conn)
-{   
-    xqc_fec_ctl_t *fec_ctl = conn->fec_ctl;
-    if (!xqc_list_empty(&fec_ctl->fec_recv_src_syb_list)) {
-        xqc_fec_src_syb_t *src_symbol = xqc_list_entry(fec_ctl->fec_recv_src_syb_list.next, xqc_fec_src_syb_t, fec_list);
-        return src_symbol->block_id;
+{
+    xqc_list_head_t   *pos;
+    xqc_fec_src_syb_t *src_symbol;
+    xqc_int_t          oldest = -1;
+
+    xqc_list_for_each(pos, &conn->fec_ctl->fec_recv_src_syb_list) {
+        src_symbol = xqc_list_entry(pos, xqc_fec_src_syb_t, fec_list);
+        if (oldest == -1
+            || xqc_fec_blk_precedes(src_symbol->block_id, oldest))
+        {
+            oldest = src_symbol->block_id;
+        }
     }
-    return -1;
+    return oldest;
 }
 
 xqc_int_t
 xqc_get_min_rpr_blk_num(xqc_connection_t *conn)
-{   
-    xqc_fec_ctl_t *fec_ctl = conn->fec_ctl;
-    if (!xqc_list_empty(&fec_ctl->fec_recv_rpr_syb_list)) {
-        xqc_fec_rpr_syb_t *rpr_symbol = xqc_list_entry(fec_ctl->fec_recv_rpr_syb_list.next, xqc_fec_rpr_syb_t, fec_list);
-        return rpr_symbol->block_id;
+{
+    xqc_list_head_t   *pos;
+    xqc_fec_rpr_syb_t *rpr_symbol;
+    xqc_int_t          oldest = -1;
+
+    xqc_list_for_each(pos, &conn->fec_ctl->fec_recv_rpr_syb_list) {
+        rpr_symbol = xqc_list_entry(pos, xqc_fec_rpr_syb_t, fec_list);
+        if (oldest == -1
+            || xqc_fec_blk_precedes(rpr_symbol->block_id, oldest))
+        {
+            oldest = rpr_symbol->block_id;
+        }
     }
-    return -1;
+    return oldest;
 }
 
 
@@ -1348,9 +1377,10 @@ xqc_process_src_symbol(xqc_connection_t *conn, uint64_t block_id, uint64_t symbo
         return -XQC_EFEC_SYMBOL_ERROR;
     }
 
-    if (block_id != 0
+    /* a block that is not after the last finished one is finished too */
+    if (conn->fec_ctl->fec_max_fin_blk_id >= 0
         && !xqc_if_src_blk_exists(conn->fec_ctl, block_id)
-        && block_id <= conn->fec_ctl->fec_max_fin_blk_id)
+        && !xqc_fec_blk_precedes(conn->fec_ctl->fec_max_fin_blk_id, block_id))
     {
         return -XQC_EFEC_TOLERABLE_ERROR;
     }
@@ -1410,9 +1440,10 @@ xqc_process_rpr_symbol(xqc_connection_t *conn, xqc_fec_rpr_syb_t *tmp_rpr_symbol
         return -XQC_EFEC_SYMBOL_ERROR;
     }
 
-    if (block_id != 0
+    /* a block that is not after the last finished one is finished too */
+    if (conn->fec_ctl->fec_max_fin_blk_id >= 0
         && !xqc_if_src_blk_exists(conn->fec_ctl, block_id)
-        && block_id <= conn->fec_ctl->fec_max_fin_blk_id)
+        && !xqc_fec_blk_precedes(conn->fec_ctl->fec_max_fin_blk_id, block_id))
     {
         return -XQC_EFEC_TOLERABLE_ERROR;
     }

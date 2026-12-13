@@ -9,4 +9,8 @@ void xqc_test_fec();
 
 void xqc_test_fec_repair_frame_past_packet(void);
 
+void xqc_test_fec_block_number_wrap(void);
+void xqc_test_fec_block_number_wrap_late_block(void);
+void xqc_test_fec_block_number_wrap_window(void);
+
 #endif 
