@@ -608,6 +608,58 @@ else
 fi
 }
 
+case_fork_core_datagram_backlog_refill_sent_batched()
+{
+# DATAGRAM backlog refills with sendmmsg on (case ID 1204): case 1203's
+# refusals, and the sends after each dgram_write_notify go through
+# write_mmsg like the rest, so the client makes no single-packet write
+case_test_start_server ${SERVER_BIN} -l d -Q 65535 -e -U 1 -x 1204 > svr_stdlog
+rm -rf tp_localhost test_session xqc_token
+clear_log
+echo -e "datagram backlog refill sent batched ...\c"
+${CLIENT_BIN} -l d -T 1 -s 1048576 -U 1 -Q 65535 -x 1204 > stdlog
+refused=`grep -c "retry_datagram_send_later" stdlog`
+writes=`grep -o "single_writes:[0-9]*|mmsg_writes:[0-9]*" stdlog`
+mmsg=`echo "$writes" | sed -n 's/.*mmsg_writes:\([0-9]*\)/\1/p'`
+dgram_res=`grep -o "recv_dgram_bytes:[0-9]*|sent_dgram_bytes:[0-9]*|lost_dgram_bytes:[0-9]*" stdlog`
+errlog=`grep_err_log`
+if [ -z "$errlog" ] && [ "$refused" -gt 0 ] \
+    && [ "${writes%%|*}" == "single_writes:0" ] && [ "${mmsg:-0}" -gt 0 ] \
+    && [ "$dgram_res" == "recv_dgram_bytes:1048576|sent_dgram_bytes:1048576|lost_dgram_bytes:0" ]; then
+    echo ">>>>>>>> pass:1"
+    case_print_result "datagram_backlog_refill_sent_batched" "pass"
+else
+    echo ">>>>>>>> pass:0 (refused:${refused} ${writes} ${dgram_res} errlog:${errlog:+y})"
+    case_print_result "datagram_backlog_refill_sent_batched" "fail"
+fi
+}
+
+case_fork_core_datagram_backlog_refill_mmsg_disabled()
+{
+# DATAGRAM backlog refills with sendmmsg disabled for the connection
+# (case ID 1205): the engine has write_mmsg, but disable_send_mmsg keeps
+# every send, the refills' too, on write_socket, and all of 1 MB is echoed
+case_test_start_server ${SERVER_BIN} -l d -Q 65535 -e -U 1 -x 1205 > svr_stdlog
+rm -rf tp_localhost test_session xqc_token
+clear_log
+echo -e "datagram backlog refill with mmsg disabled ...\c"
+${CLIENT_BIN} -l d -T 1 -s 1048576 -U 1 -Q 65535 -x 1205 > stdlog
+refused=`grep -c "retry_datagram_send_later" stdlog`
+writes=`grep -o "single_writes:[0-9]*|mmsg_writes:[0-9]*" stdlog`
+single=`echo "$writes" | sed -n 's/single_writes:\([0-9]*\)|.*/\1/p'`
+dgram_res=`grep -o "recv_dgram_bytes:[0-9]*|sent_dgram_bytes:[0-9]*|lost_dgram_bytes:[0-9]*" stdlog`
+errlog=`grep_err_log`
+if [ -z "$errlog" ] && [ "$refused" -gt 0 ] \
+    && [ "${writes##*|}" == "mmsg_writes:0" ] && [ "${single:-0}" -gt 0 ] \
+    && [ "$dgram_res" == "recv_dgram_bytes:1048576|sent_dgram_bytes:1048576|lost_dgram_bytes:0" ]; then
+    echo ">>>>>>>> pass:1"
+    case_print_result "datagram_backlog_refill_mmsg_disabled" "pass"
+else
+    echo ">>>>>>>> pass:0 (refused:${refused} ${writes} ${dgram_res} errlog:${errlog:+y})"
+    case_print_result "datagram_backlog_refill_mmsg_disabled" "fail"
+fi
+}
+
 # 1313: reliable-stream failover, also runnable independently.
 case_fork_core_MP_dead_path_stream_data_resent_on_working_path()
 {
@@ -982,6 +1034,8 @@ case_test_case "pmtud_smaller_second_path_validates" --id 809 --mode self-report
 case_test_case "pmtud_new_path_starts_at_base" --id 810 --mode self-reporting --run case_fork_core_pmtud_new_path_starts_at_base
 case_test_case "datagram_backlog_cap_not_reached" --id 1200 --mode self-reporting --run case_fork_core_datagram_backlog_cap_not_reached
 case_test_case "datagram_backlog_cap_refuses_then_recovers" --id 1203 --mode self-reporting --run case_fork_core_datagram_backlog_cap_refuses_then_recovers
+case_test_case "datagram_backlog_refill_sent_batched" --id 1204 --mode self-reporting --run case_fork_core_datagram_backlog_refill_sent_batched
+case_test_case "datagram_backlog_refill_mmsg_disabled" --id 1205 --mode self-reporting --run case_fork_core_datagram_backlog_refill_mmsg_disabled
 case_test_case "MP_minrtt_skips_dead_path" --id 1315 --mode self-reporting --run case_fork_core_MP_minrtt_skips_dead_path
 case_test_case "MP_minrtt_keeps_only_path_through_outage" --id 1316 --mode self-reporting --run case_fork_core_MP_minrtt_keeps_only_path_through_outage
 case_test_case "MP_backup_skips_dead_primary" --id 1317 --mode self-reporting --run case_fork_core_MP_backup_skips_dead_primary
