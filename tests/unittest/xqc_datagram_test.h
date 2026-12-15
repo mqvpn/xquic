@@ -14,5 +14,6 @@ void xqc_test_datagram_backlog_cap();
 void xqc_test_datagram_backlog_cap_ignores_stream();
 void xqc_test_datagram_backlog_cap_skips_0rtt_resend();
 void xqc_test_datagram_backlog_cap_renotify_after_send();
+void xqc_test_dgram_mss_zero_notified_once();
 
 #endif /* _XQC_DATAGRAM_TEST_H_INCLUDED_ */

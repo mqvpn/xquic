@@ -236,9 +236,6 @@ _Static_assert(XQC_FRAME_PATH_FROZEN < 31,
 
 const char *xqc_frame_type_2_str(xqc_engine_t *engine, xqc_frame_type_bit_t type_bit);
 
-unsigned int xqc_stream_frame_header_size(xqc_stream_id_t stream_id, uint64_t offset,
-                                          size_t length);
-
 unsigned int xqc_crypto_frame_header_size(uint64_t offset, size_t length);
 
 /* On XQC_OK the function owns new_frame and may have freed it: do not read it

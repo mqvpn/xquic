@@ -1009,12 +1009,12 @@ xqc_conn_gen_retry_integrity_tag(xqc_connection_t *conn, const uint8_t *odcid_bu
     uint8_t pseudo_buf[RETRY_PSEUDO_PACKET_SIZE] = {0};
     size_t pseudo_len = sizeof(uint8_t) + odcid_len + retry_len;
     uint8_t *dst_buf = pseudo_buf;
-    if (retry_len + odcid_len > RETRY_PSEUDO_PACKET_SIZE) {
-        xqc_log(
-            conn->log, XQC_LOG_ERROR,
-            "|xqc_tls_gen_retry_integrity_tag length invalid|retry_len:%d|odcid_len:%d|",
-            retry_len, odcid_len);
-
+    /* ODCID Length, ODCID and the Retry packet without its tag */
+    if (pseudo_len > RETRY_PSEUDO_PACKET_SIZE) {
+        xqc_log(conn->log, XQC_LOG_ERROR,
+                "|xqc_tls_gen_retry_integrity_tag length invalid|retry_len:%d|odcid_len:%d|",
+                retry_len, odcid_len);
+ 
         return XQC_ERROR;
     }
 
@@ -1202,9 +1202,7 @@ xqc_packet_parse_retry(xqc_connection_t *c, xqc_packet_in_t *packet_in)
         return -XQC_EILLPKT;
     }
 
-    memcpy(c->conn_token, pos, retry_token_len);
-    c->conn_token_len = retry_token_len;
-
+    const unsigned char *retry_token = pos;
     pos += retry_token_len;
     xqc_log(c->log, XQC_LOG_DEBUG, "|retry token|length:%d|", retry_token_len);
 
@@ -1237,6 +1235,10 @@ xqc_packet_parse_retry(xqc_connection_t *c, xqc_packet_in_t *packet_in)
         xqc_log(c->log, XQC_LOG_ERROR, "|illegal pkt with wrong length");
         return -XQC_EILLPKT;
     }
+
+    /* the token of a Retry is kept only once its integrity tag is valid */
+    memcpy(c->conn_token, retry_token, retry_token_len);
+    c->conn_token_len = retry_token_len;
 
     xqc_log(c->log, XQC_LOG_DEBUG, "|packet_parse_retry|success|");
 
@@ -1603,7 +1605,9 @@ xqc_gen_reset_packet(xqc_cid_t *cid, unsigned char *dst_buf, char *key, size_t k
 #else
     /* write unpredictable bits */
     unpredictable_len = max_len - XQC_RESET_TOKEN_LEN;
-    xqc_get_random(rand_generator, dst_buf, unpredictable_len);
+    if (xqc_get_random(rand_generator, dst_buf, unpredictable_len) != XQC_OK) {
+        return XQC_ERROR;
+    }
 
     /* write fixed bits */
     dst_buf[0] = (dst_buf[0] & sr_first_byte_mask) | sr_fixed_bits;
