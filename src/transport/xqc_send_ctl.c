@@ -478,6 +478,18 @@ xqc_send_ctl_can_send(xqc_send_ctl_t *send_ctl, xqc_packet_out_t *packet_out, ui
 {
     xqc_connection_t *conn = send_ctl->ctl_conn;
 
+#ifdef XQC_ENABLE_BBR3
+    if (xqc_bbr3_active(send_ctl)
+        && (((xqc_bbr3_t *)send_ctl->ctl_cong)->options & XQC_BBR3_FLAG_FEEDBACK)
+        && (packet_out->po_frame_types & (XQC_FRAME_BIT_STREAM | XQC_FRAME_BIT_DATAGRAM))
+        && !(packet_out->po_frame_types & (XQC_FRAME_BIT_ACK | XQC_FRAME_BIT_ACK_MP))
+        && !(packet_out->po_flag & (XQC_POF_TLP | XQC_POF_LOST))
+        && xqc_bbr3_hold(send_ctl, xqc_monotonic_timestamp(),
+                         conn->remote_settings.max_ack_delay * 1000))
+    {
+        return 0;
+    }
+#endif
     int can = 1;
     unsigned congestion_window = send_ctl->ctl_cong_callback->xqc_cong_ctl_get_cwnd(send_ctl->ctl_cong);
 

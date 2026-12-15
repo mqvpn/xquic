@@ -1475,6 +1475,15 @@ xqc_bbr2_on_ack(void *cong_ctl, xqc_sample_t *sampler)
             "|xqc_bbr2_on_ack|inflight_hi:%ud|inflight_lo:%ud|"
             "inflight_latest:%ud|",
             bbr2->inflight_hi, bbr2->inflight_lo, bbr2->inflight_latest);
+    xqc_log(sampler->send_ctl->ctl_conn->log, XQC_LOG_DEBUG,
+            "|bbr2_model|path:%ui|time:%ui|state:%ud|cycle:%ud|rate:%ud|max_bw:%ud|"
+            "short_bw:%ud|long:%ud|short:%ud|flight:%ud|window:%ud|min_us:%ui|"
+            "limited:%ud|acked:%ud|pace:%ud|interval:%ui|",
+            sampler->send_ctl->ctl_path->path_id, sampler->now, (unsigned)bbr2->mode,
+            bbr2->cycle_idx, bbr2_ctx.sample_bw, xqc_bbr2_max_bw(bbr2), bbr2->bw_lo,
+            bbr2->inflight_hi, bbr2->inflight_lo, sampler->bytes_inflight,
+            bbr2->congestion_window, bbr2->min_rtt, sampler->is_app_limited,
+            sampler->acked, bbr2->pacing_rate, sampler->interval);
     bbr2->loss_in_cycle |= (sampler->loss > 0);
 }
 

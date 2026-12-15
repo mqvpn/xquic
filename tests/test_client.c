@@ -15,6 +15,7 @@
 #include <inttypes.h>
 #include <openssl/ssl.h>
 #include <xquic/xquic.h>
+#include "bbr3_options.h"
 #include <xquic/xquic_typedef.h>
 #include <xquic/xqc_errno.h>
 #include <xquic/xqc_http3.h>
@@ -6642,7 +6643,7 @@ void usage(int argc, char *argv[]) {
 "   -p    Server port.\n"
 "   -P    Number of Parallel requests per single connection. Default 1.\n"
 "   -n    Total number of requests to send. Defaults 1.\n"
-"   -c    Congestion Control Algorithm. r:reno b:bbr c:cubic B:bbr2 bbr+ bbr2+ bbr3 bbr3-delay(experimental) P:copa\n"
+"   -c    Congestion Control Algorithm. r:reno b:bbr c:cubic B:bbr2 bbr+ bbr2+ bbr3 bbr3-{delay,startup,up,rapid,delay-rapid,hystart,feedback,resume,ranges,all}(experimental) P:copa\n"
 "   -C    Pacing on.\n"
 "   -t    Connection timeout. Default 3 seconds.\n"
 "   -T    Transport protocol: 0 H3 (default), 1 Transport layer, 2 H3-ext.\n"
@@ -6715,6 +6716,9 @@ int main(int argc, char *argv[]) {
     g_server_addr = server_addr;
     int server_port = TEST_SERVER_PORT;
     char c_cong_ctl = 'b';
+#ifdef XQC_ENABLE_BBR3
+    uint32_t bbr3_options = 0;
+#endif
     char c_log_level = 'd';
     int c_cong_plus = 0;
     int pacing_on = 0;
@@ -6783,8 +6787,17 @@ int main(int argc, char *argv[]) {
             g_req_max = atoi(optarg);
             break;
         case 'c': /* Congestion Control Algorithm. r:reno b:bbr c:cubic B:bbr2 bbr+ bbr2+ P:copa */
-            c_cong_ctl = strcmp(optarg, "bbr3-delay") == 0 ? 'D' :
-                         strcmp(optarg, "bbr3") == 0 ? '3' : optarg[0];
+            c_cong_ctl = strcmp(optarg, "bbr3") == 0 ? '3' : optarg[0];
+#ifdef XQC_ENABLE_BBR3
+            bbr3_options = test_bbr3_options(optarg);
+            if (bbr3_options) {
+                c_cong_ctl = 'D';
+            }
+#endif
+            if (strncmp(optarg, "bbr3", 4) == 0 && c_cong_ctl == 'b') {
+                fprintf(stderr, "Unsupported BBR3 option %s\n", optarg);
+                return 1;
+            }
             if (strncmp("bbr2", optarg, 4) == 0) {
                 c_cong_ctl = 'B';
             }
@@ -7155,9 +7168,7 @@ int main(int argc, char *argv[]) {
     }
 #ifdef XQC_ENABLE_BBR3
     else if (c_cong_ctl == '3' || c_cong_ctl == 'D') {
-        if (c_cong_ctl == 'D') {
-            cong_flags = XQC_BBR3_FLAG_DELAY_EXIT;
-        }
+        cong_flags = bbr3_options;
         cong_ctrl = xqc_bbr3_cb;
     }
 #endif

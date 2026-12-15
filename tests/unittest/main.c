@@ -29,7 +29,9 @@
 #include "xqc_bbr2_test.h"
 #ifdef XQC_ENABLE_BBR3
 void xqc_test_bbr3(void);
+void xqc_test_bbr3_options(void);
 void xqc_test_bbr3_delay(void);
+void xqc_test_bbr3_rapid(void);
 void xqc_test_bbr3_loss(void);
 void xqc_test_bbr3_mp(void);
 void xqc_test_bbr3_trace(void);
@@ -501,6 +503,8 @@ main(int argc, char *argv[])
         || !CU_add_test(pSuite, "xqc_test_cubic_init_cwnd", xqc_test_cubic_init_cwnd)
 #ifdef XQC_ENABLE_BBR3
         || !CU_add_test(pSuite, "xqc_test_bbr3", xqc_test_bbr3)
+        || !CU_add_test(pSuite, "xqc_test_bbr3_options", xqc_test_bbr3_options)
+        || !CU_add_test(pSuite, "xqc_test_bbr3_rapid", xqc_test_bbr3_rapid)
         || !CU_add_test(pSuite, "xqc_test_bbr3_delay", xqc_test_bbr3_delay)
         || !CU_add_test(pSuite, "xqc_test_bbr3_loss", xqc_test_bbr3_loss)
         || !CU_add_test(pSuite, "xqc_test_bbr3_mp", xqc_test_bbr3_mp)

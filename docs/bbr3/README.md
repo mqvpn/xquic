@@ -16,7 +16,19 @@ Use the same preset on both senders for a symmetric experiment.
 For example, pass `-C -c bbr3` to both `test_client` and `test_server`.
 `-C` enables pacing separately.
 
-Use `-c bbr3-delay` to enable delay exits in STARTUP and ProbeBW UP.
+| -c argument | Mask | Enabled features |
+|---|---:|---|
+|bbr3|0|Standard BBR3|
+|bbr3-startup|2000|Delay exit in STARTUP|
+|bbr3-up|4000|Delay exit in ProbeBW UP|
+|bbr3-delay|0100|Both delay exits|
+|bbr3-rapid|8000|Rapid ProbeBW|
+|bbr3-delay-rapid|8100|Both delay exits and Rapid ProbeBW|
+|bbr3-hystart|0300|Both delay exits and long-RTT HyStart|
+|bbr3-feedback|0500|Both delay exits and ACK gap handling|
+|bbr3-resume|0900|Both delay exits and bandwidth reuse after PTO|
+|bbr3-ranges|1100|Both delay exits and loss range accounting|
+|bbr3-all|1f00|Both delay exits, HyStart, feedback, resume and ranges|
 
 ## Known limitations
 
@@ -24,3 +36,4 @@ Use `-c bbr3-delay` to enable delay exits in STARTUP and ProbeBW UP.
 - The controller has no ECN feedback or coupled fairness across paths.
   Rate estimates are limited to 32-bit bytes per second.
 - WLB path recovery can exceed the expected deadline in case 1311.
+- Under jitter and loss, `bbr3-delay-rapid` can time out on a single path.

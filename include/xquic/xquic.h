@@ -1098,6 +1098,14 @@ XQC_EXPORT_PUBLIC_API XQC_EXTERN const xqc_cong_ctrl_callback_t xqc_reno_cb;
 #ifdef XQC_ENABLE_BBR3
 /* Experimental RTT exits for STARTUP and ProbeBW UP. */
 #define XQC_BBR3_FLAG_DELAY_EXIT 0x100u
+#define XQC_BBR3_FLAG_HYSTART    0x200u
+#define XQC_BBR3_FLAG_FEEDBACK   0x400u
+#define XQC_BBR3_FLAG_PTO_SEED   0x800u
+#define XQC_BBR3_FLAG_RANGES     0x1000u
+/* Independent exits. DELAY_EXIT still enables both. */
+#define XQC_BBR3_FLAG_DELAY_STARTUP 0x2000u
+#define XQC_BBR3_FLAG_DELAY_UP      0x4000u
+#define XQC_BBR3_FLAG_RAPID         0x8000u
 XQC_EXPORT_PUBLIC_API XQC_EXTERN const xqc_cong_ctrl_callback_t xqc_bbr3_cb;
 #endif
 #ifdef XQC_ENABLE_BBR2

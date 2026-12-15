@@ -8,6 +8,7 @@
 
 void xqc_test_bbr3(void);
 void xqc_test_bbr3_delay(void);
+void xqc_test_bbr3_rapid(void);
 void xqc_test_bbr3_loss(void);
 
 static void
@@ -18,6 +19,140 @@ tick(xqc_bbr3_t *b, xqc_sample_t *s)
     s->total_acked += s->acked;
     s->po_sent_time = s->now - 10000;
     xqc_bbr3_cb.xqc_cong_ctl_on_ack_multiple_pkts(b, s);
+}
+
+void xqc_test_bbr3_options(void);
+
+void
+xqc_test_bbr3_options(void)
+{
+    xqc_bbr3_t b;
+    xqc_cc_params_t cfg = {.cc_optimization_flags =
+        XQC_BBR3_FLAG_DELAY_EXIT | XQC_BBR3_FLAG_HYSTART |
+        XQC_BBR3_FLAG_FEEDBACK | XQC_BBR3_FLAG_PTO_SEED | XQC_BBR3_FLAG_RANGES};
+    xqc_send_ctl_t ctl = {.ctl_cong = &b, .ctl_bytes_in_flight = 12000};
+    xqc_sample_t s = {.acked = 1200, .interval = 10000, .delivered = 12000,
+                      .rtt = 250000};
+    xqc_bbr3_cb.xqc_cong_ctl_init_bbr(&b, &s, cfg);
+    tick(&b, &s);
+    CU_ASSERT_FALSE(b.hystart);
+    s.rtt = s.interval = 300000;
+    xqc_bbr3_cb.xqc_cong_ctl_init_bbr(&b, &s, cfg);
+    tick(&b, &s);
+    CU_ASSERT_TRUE(b.hystart);
+    CU_ASSERT_EQUAL(b.cwnd, 36000);
+    CU_ASSERT_EQUAL(b.pacing, 240000);
+    s.prior_inflight = b.cwnd;
+    tick(&b, &s);
+    CU_ASSERT_EQUAL(b.cwnd, 37200);
+    s.prior_inflight = 0;
+    for (int i = 0; i < 5; i++) {
+        tick(&b, &s);
+    }
+    CU_ASSERT_EQUAL(b.hystart_ref, 300000);
+    CU_ASSERT_FALSE(xqc_bbr3_hold(&ctl, s.now + 51000, 25000));
+    s.rtt = 375001;
+    for (int i = 0; i < 12; i++) {
+        tick(&b, &s);
+    }
+    CU_ASSERT_TRUE(b.hystart);
+    tick(&b, &s);
+    CU_ASSERT_FALSE(b.hystart);
+    CU_ASSERT_TRUE(b.full);
+
+    s.rtt = s.interval = 10000;
+    xqc_bbr3_cb.xqc_cong_ctl_init_bbr(&b, &s, cfg);
+    for (int i = 0; i < 5; i++) {
+        tick(&b, &s);
+    }
+    CU_ASSERT_EQUAL(b.mode, B3_CRUISE);
+    CU_ASSERT_FALSE(xqc_bbr3_hold(&ctl, s.now + 49999, 25000));
+    CU_ASSERT_TRUE(xqc_bbr3_hold(&ctl, s.now + 50000, 25000));
+    s.now += 50000;
+    tick(&b, &s);
+    CU_ASSERT_FALSE(b.gap);
+    xqc_bbr3_pto(&ctl, s.now + 1);
+    CU_ASSERT_EQUAL(b.pto_seed, 12000);
+    xqc_bbr3_pto(&ctl, s.now + 2);
+    CU_ASSERT_EQUAL(b.pto_stamp, s.now + 1);
+    CU_ASSERT_FALSE(xqc_bbr3_hold(&ctl, s.now + 60000, 25000));
+    tick(&b, &s);
+    CU_ASSERT_FALSE(b.resuming);
+    tick(&b, &s);
+    CU_ASSERT_TRUE(b.resuming);
+    CU_ASSERT_EQUAL(b.gain, 125);
+    CU_ASSERT_EQUAL(b.pto_stamp, 0);
+    xqc_bbr3_pto(&ctl, s.now);
+    xqc_bbr3_cb.xqc_cong_ctl_reset_cwnd(&b);
+    CU_ASSERT_EQUAL(b.pto_stamp, 0);
+    CU_ASSERT_EQUAL(b.options, cfg.cc_optimization_flags);
+
+    s.rtt = 300000;
+    xqc_packet_out_t false_loss = {.po_used_size = 1200};
+    xqc_bbr3_loss(&ctl, &false_loss, s.now);
+    tick(&b, &s);
+    CU_ASSERT_TRUE(b.full);
+    xqc_bbr3_acked(&ctl, &false_loss);
+    CU_ASSERT_FALSE(b.full);
+    CU_ASSERT_EQUAL(b.hystart_lost, 0);
+    s.rtt = 10000;
+
+    for (int sparse = 0; sparse < 2; sparse++) {
+        xqc_bbr3_cb.xqc_cong_ctl_init_bbr(&b, &s, cfg);
+        xqc_packet_out_t lost[6] = {0};
+        for (int i = 0; i < 6; i++) {
+            lost[i].po_used_size = 500 + i;
+            lost[i].po_tx_in_flight = 20000;
+            lost[i].po_pkt.pkt_num = 1 + i * (sparse + 1);
+            xqc_bbr3_loss(&ctl, &lost[i], s.now);
+        }
+        CU_ASSERT_EQUAL(b.lost, 3015);
+        CU_ASSERT_EQUAL(b.loss_events, sparse ? 6 : 1);
+        tick(&b, &s);
+        CU_ASSERT_EQUAL(b.full, sparse);
+    }
+}
+
+void
+xqc_test_bbr3_rapid(void)
+{
+    for (int i = 0; i < 3; i++) {
+        xqc_bbr3_t rapid;
+        xqc_cc_params_t params = {.cc_optimization_flags = i ? XQC_BBR3_FLAG_RAPID : 0};
+        xqc_sample_t ack = {.acked = 1200, .delivered = 120000, .interval = 10000,
+                            .rtt = i == 2 ? 300000 : 10000};
+        xqc_bbr3_cb.xqc_cong_ctl_init_bbr(&rapid, &ack, params);
+        for (int j = 0; j < 4; j++) {
+            tick(&rapid, &ack);
+        }
+        CU_ASSERT_EQUAL(rapid.mode, B3_CRUISE);
+        if (!i) {
+            CU_ASSERT(rapid.wait >= 2000000 && rapid.wait < 3000000);
+            continue;
+        }
+        CU_ASSERT(rapid.wait >= ack.rtt && rapid.wait <= ack.rtt + (i == 2 ? 300000 : 250000));
+        ack.now += rapid.wait;
+        tick(&rapid, &ack);
+        CU_ASSERT_EQUAL(rapid.mode, B3_REFILL);
+        tick(&rapid, &ack);
+        CU_ASSERT_EQUAL(rapid.mode, B3_UP);
+        for (int j = 0; j < 30 && rapid.wait < 2000000; j++) {
+            ack.now += rapid.mode == B3_CRUISE ? rapid.wait : 0;
+            tick(&rapid, &ack);
+        }
+        CU_ASSERT_EQUAL(rapid.rapid_stale, 4);
+        CU_ASSERT(rapid.wait >= 2000000 && rapid.wait < 3000000);
+        /* Growth at exactly 16/15 restores rapid probing for the next DOWN. */
+        ack.delivered = 128000;
+        for (int j = 0; j < 12 && rapid.wait >= 2000000; j++) {
+            ack.now += rapid.mode == B3_CRUISE ? rapid.wait : 0;
+            tick(&rapid, &ack);
+        }
+        CU_ASSERT_EQUAL(rapid.rapid_bw, 12800000);
+        CU_ASSERT(rapid.wait >= ack.rtt && rapid.wait <= ack.rtt + (i == 2 ? 300000 : 250000));
+        xqc_bbr3_cb.xqc_cong_ctl_reset_cwnd(&rapid);
+        CU_ASSERT(!rapid.rapid_stale && !rapid.rapid_bw && rapid.options == XQC_BBR3_FLAG_RAPID);
+    }
 }
 
 void
@@ -41,25 +176,39 @@ xqc_test_bbr3_delay(void)
         CU_ASSERT_EQUAL(b.mode, test == 3 ? B3_DRAIN : B3_STARTUP);
     }
     xqc_bbr3_cb.xqc_cong_ctl_reset_cwnd(&b);
-    CU_ASSERT(b.delay_exit && !b.sampled_at && !b.excess);
-    xqc_sample_t s = {.acked = 1200, .delivered = 12000, .interval = 10000,
-                      .rtt = 10000};
-    xqc_bbr3_cb.xqc_cong_ctl_init_bbr(&b, &s, delay);
-    for (int i = 0; i < 5; i++) {
+    CU_ASSERT(b.delay_exit && b.delay_up && !b.sampled_at && !b.excess);
+    const uint32_t flags[] = {XQC_BBR3_FLAG_DELAY_EXIT,
+        XQC_BBR3_FLAG_DELAY_STARTUP, XQC_BBR3_FLAG_DELAY_UP, 0};
+    for (unsigned i = 0; i < 4; i++) {
+        delay.cc_optimization_flags = flags[i];
+        xqc_sample_t rising = {.acked = 1200, .delivered = 12000, .interval = 10000,
+                               .rtt = 10000, .bytes_inflight = 50000, .is_app_limited = 1};
+        xqc_bbr3_cb.xqc_cong_ctl_init_bbr(&b, &rising, delay);
+        tick(&b, &rising);
+        rising.rtt = 14000;
+        for (int j = 0; j < 14; j++) {
+            tick(&b, &rising);
+        }
+        CU_ASSERT_EQUAL(b.mode, i < 2 ? B3_DRAIN : B3_STARTUP);
+        xqc_sample_t s = {.acked = 1200, .delivered = 12000, .interval = 10000,
+                          .rtt = 10000};
+        xqc_bbr3_cb.xqc_cong_ctl_init_bbr(&b, &s, delay);
+        for (int i = 0; i < 5; i++) {
+            tick(&b, &s);
+        }
+        s.now += 3000000;
         tick(&b, &s);
-    }
-    s.now += 3000000;
-    tick(&b, &s);
-    s.is_app_limited = 1;
-    tick(&b, &s);
-    CU_ASSERT_EQUAL(b.mode, B3_UP);
-    s.rtt = 14000;
-    for (int i = 0; i < 6; i++) {
+        s.is_app_limited = 1;
         tick(&b, &s);
         CU_ASSERT_EQUAL(b.mode, B3_UP);
+        s.rtt = 14000;
+        for (int i = 0; i < 6; i++) {
+            tick(&b, &s);
+            CU_ASSERT_EQUAL(b.mode, B3_UP);
+        }
+        tick(&b, &s);
+        CU_ASSERT_EQUAL(b.mode, i == 0 || i == 2 ? B3_DOWN : B3_UP);
     }
-    tick(&b, &s);
-    CU_ASSERT_EQUAL(b.mode, B3_DOWN);
 }
 
 void
@@ -178,6 +327,19 @@ xqc_test_bbr3_mp(void)
     xqc_bbr3_t *b = ctl->ctl_cong, *peer = other.path_send_ctl->ctl_cong;
     CU_ASSERT_PTR_NOT_EQUAL_FATAL(b, peer);
     CU_ASSERT_EQUAL(xqc_pacing_rate_calc(&ctl->ctl_pacing), 33240000);
+    xqc_packet_out_t data = {.po_used_size = 100, .po_frame_types = XQC_FRAME_BIT_STREAM};
+    b->options = XQC_BBR3_FLAG_FEEDBACK;
+    b->mode = B3_CRUISE;
+    b->last_feedback = 1;
+    ctl->ctl_bytes_in_flight = 1200;
+    CU_ASSERT_FALSE(xqc_send_ctl_can_send(ctl, &data, 0));
+    data.po_flag = XQC_POF_TLP;
+    CU_ASSERT_TRUE(xqc_send_ctl_can_send(ctl, &data, 0));
+    data.po_flag = 0;
+    data.po_frame_types |= XQC_FRAME_BIT_ACK_MP;
+    CU_ASSERT_TRUE(xqc_send_ctl_can_send(ctl, &data, 0));
+    ctl->ctl_bytes_in_flight = 0;
+    xqc_bbr3_cb.xqc_cong_ctl_init_bbr(b, &ctl->sampler, (xqc_cc_params_t){0});
     xqc_send_queue_t *q = conn->conn_send_queue;
     xqc_pn_ctl_t *pn = path->path_pn_ctl;
     xqc_packet_out_t *p = xqc_packet_out_get(q);

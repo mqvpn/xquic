@@ -1,4 +1,7 @@
 #include "src/transport/xqc_timer.h"
+#ifdef XQC_ENABLE_BBR3
+#include "src/congestion_control/xqc_bbr3.h"
+#endif
 #include "src/transport/xqc_engine.h"
 #include "src/transport/xqc_conn.h"
 #include "src/transport/xqc_send_ctl.h"
@@ -86,6 +89,11 @@ xqc_timer_loss_detection_timeout(xqc_timer_type_t type, xqc_usec_t now, void *us
                 conn, path->path_id, send_ctl->ctl_bytes_in_flight);
         xqc_usec_t t = xqc_send_ctl_get_pto_time_and_space(send_ctl, now, &pns);
         if (pns == XQC_PNS_APP_DATA) {
+#ifdef XQC_ENABLE_BBR3
+            if (xqc_bbr3_active(send_ctl)) {
+                xqc_bbr3_pto(send_ctl, now);
+            }
+#endif
             xqc_path_requeue_unacked_on_pto(path);
         }
         xqc_path_send_one_or_two_ack_elicit_pkts(path, pns);
