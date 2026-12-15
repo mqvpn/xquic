@@ -346,6 +346,17 @@ modules:
       hints: [handshake, cert, 0RTT, 1RTT, key-update]
 
   congestion_control:
+    features:
+      bbr3:
+        paths:
+          - src/congestion_control/xqc_bbr3.*
+        feature_flags:
+          - XQC_ENABLE_BBR3=ON
+        validation:
+          level: targeted
+          unit:
+            - xqc_test_bbr3
+            - xqc_test_bbr3_loss
     paths:
       - src/congestion_control/*
     read:

@@ -3133,7 +3133,7 @@ usage(int argc, char *argv[])
 "   -p    Server port.\n"
 "   -e    Echo. Send received body.\n"
 "   -f    Enable FEC on.\n"
-"   -c    Congestion Control Algorithm. r:reno b:bbr c:cubic B:bbr2 bbr+ bbr2+\n"
+"   -c    Congestion Control Algorithm. r:reno b:bbr c:cubic B:bbr2 bbr+ bbr2+ bbr3 bbr3-delay(experimental)\n"
 "   -C    Pacing on.\n"
 "   -L    Endless_sending. default is 0(off).\n"
 "   -s    Body size to send.\n"
@@ -3245,7 +3245,8 @@ main(int argc, char *argv[])
             break;
         case 'c': /* Congestion Control Algorithm. r:reno b:bbr c:cubic B:bbr2 bbr+ bbr2+
                    */
-            c_cong_ctl = optarg[0];
+            c_cong_ctl = strcmp(optarg, "bbr3-delay") == 0 ? 'D' :
+                         strcmp(optarg, "bbr3") == 0 ? '3' : optarg[0];
             if (strncmp("bbr2", optarg, 4) == 0) {
                 c_cong_ctl = 'B';
             }
@@ -3487,6 +3488,14 @@ main(int argc, char *argv[])
     else if (c_cong_ctl == 'c') {
         cong_ctrl = xqc_cubic_cb;
     }
+#ifdef XQC_ENABLE_BBR3
+    else if (c_cong_ctl == '3' || c_cong_ctl == 'D') {
+        if (c_cong_ctl == 'D') {
+            cong_flags = XQC_BBR3_FLAG_DELAY_EXIT;
+        }
+        cong_ctrl = xqc_bbr3_cb;
+    }
+#endif
 #ifdef XQC_ENABLE_BBR2
     else if (c_cong_ctl == 'B') {
         cong_ctrl = xqc_bbr2_cb;

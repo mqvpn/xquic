@@ -6642,7 +6642,7 @@ void usage(int argc, char *argv[]) {
 "   -p    Server port.\n"
 "   -P    Number of Parallel requests per single connection. Default 1.\n"
 "   -n    Total number of requests to send. Defaults 1.\n"
-"   -c    Congestion Control Algorithm. r:reno b:bbr c:cubic B:bbr2 bbr+ bbr2+ P:copa\n"
+"   -c    Congestion Control Algorithm. r:reno b:bbr c:cubic B:bbr2 bbr+ bbr2+ bbr3 bbr3-delay(experimental) P:copa\n"
 "   -C    Pacing on.\n"
 "   -t    Connection timeout. Default 3 seconds.\n"
 "   -T    Transport protocol: 0 H3 (default), 1 Transport layer, 2 H3-ext.\n"
@@ -6783,7 +6783,8 @@ int main(int argc, char *argv[]) {
             g_req_max = atoi(optarg);
             break;
         case 'c': /* Congestion Control Algorithm. r:reno b:bbr c:cubic B:bbr2 bbr+ bbr2+ P:copa */
-            c_cong_ctl = optarg[0];
+            c_cong_ctl = strcmp(optarg, "bbr3-delay") == 0 ? 'D' :
+                         strcmp(optarg, "bbr3") == 0 ? '3' : optarg[0];
             if (strncmp("bbr2", optarg, 4) == 0) {
                 c_cong_ctl = 'B';
             }
@@ -7152,6 +7153,14 @@ int main(int argc, char *argv[]) {
     else if (c_cong_ctl == 'c') {
         cong_ctrl = xqc_cubic_cb;
     }
+#ifdef XQC_ENABLE_BBR3
+    else if (c_cong_ctl == '3' || c_cong_ctl == 'D') {
+        if (c_cong_ctl == 'D') {
+            cong_flags = XQC_BBR3_FLAG_DELAY_EXIT;
+        }
+        cong_ctrl = xqc_bbr3_cb;
+    }
+#endif
 #ifdef XQC_ENABLE_BBR2
     else if (c_cong_ctl == 'B') {
         cong_ctrl = xqc_bbr2_cb;

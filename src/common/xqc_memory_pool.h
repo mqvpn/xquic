@@ -38,7 +38,6 @@ typedef struct xqc_memory_block_s {
 typedef struct xqc_memory_large_s {
     struct xqc_memory_large_s *next;
     unsigned    size;
-    char        data[0];
 } xqc_memory_large_t;
 
 typedef struct xqc_memory_pool_s {
@@ -212,7 +211,8 @@ xqc_palloc_large(xqc_memory_pool_t *pool, size_t size)
     p->next = pool->large;
     pool->large = p;
 
-    return p->data;
+    /* Skip tail padding too. The connection embeds aligned CC callbacks. */
+    return p + 1;
 }
 
 #define XQC_ALIGNMENT (16)

@@ -112,6 +112,10 @@ typedef struct xqc_packet_out_s {
     /* the inflight bytes when the packet is sent (including itself) */
     uint64_t                po_tx_in_flight; 
     /* how many packets have been lost when the packet is sent */
+#ifdef XQC_ENABLE_BBR3
+    uint64_t                po_bbr3_lost_bytes;
+    uint64_t                po_bbr3_loss_epoch;
+#endif
     uint32_t                po_lost; 
 
     /* only meaningful if it contains a DATAGRAM frame */

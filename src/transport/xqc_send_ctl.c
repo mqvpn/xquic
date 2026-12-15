@@ -17,6 +17,9 @@
 #include "src/common/xqc_memory_pool.h"
 #include "src/common/xqc_algorithm.h"
 #include "src/congestion_control/xqc_sample.h"
+#ifdef XQC_ENABLE_BBR3
+#include "src/congestion_control/xqc_bbr3.h"
+#endif
 #include "src/transport/xqc_pacing.h"
 #include "src/transport/xqc_utils.h"
 #include "src/transport/xqc_datagram.h"
@@ -258,6 +261,12 @@ xqc_send_ctl_reset(xqc_send_ctl_t *send_ctl)
     send_ctl->ctl_info.bw_change_threshold = XQC_DEFAULT_BW_CHANGE_THRESHOLD;
 
     send_ctl->sampler.send_ctl = send_ctl;
+#ifdef XQC_ENABLE_BBR3
+    if (xqc_bbr3_active(send_ctl)) {
+        xqc_bbr3_cb.xqc_cong_ctl_init_bbr(send_ctl->ctl_cong,
+            &send_ctl->sampler, conn->conn_settings.cc_params);
+    }
+#endif
 
     /*
      * Move all sent/unsent packets to the send queue for resending
@@ -723,6 +732,14 @@ xqc_send_ctl_on_packet_sent(xqc_send_ctl_t *send_ctl, xqc_pn_ctl_t *pn_ctl, xqc_
     packet_out->po_acked_below = 0;
 
     xqc_sample_on_sent(packet_out, send_ctl, now);
+#ifdef XQC_ENABLE_BBR3
+    if (xqc_bbr3_active(send_ctl)) {
+        xqc_bbr3_t *b = send_ctl->ctl_cong;
+        packet_out->po_bbr3_lost_bytes = b->lost;
+        packet_out->po_bbr3_loss_epoch = 0;
+        b->last_send = now;
+    }
+#endif
 
     xqc_packet_number_t orig_pktnum = packet_out->po_origin ? packet_out->po_origin->po_pkt.pkt_num : 0;
     xqc_log(send_ctl->ctl_conn->log, XQC_LOG_DEBUG,
@@ -857,6 +874,12 @@ xqc_send_ctl_on_packet_sent(xqc_send_ctl_t *send_ctl, xqc_pn_ctl_t *pn_ctl, xqc_
 
         send_ctl->ctl_last_inflight_pkt_sent_time = now;
         xqc_send_ctl_update_cwnd_limited(send_ctl, now);
+#ifdef XQC_ENABLE_BBR3
+        if (xqc_bbr3_active(send_ctl) && send_ctl->ctl_is_cwnd_limited) {
+            xqc_bbr3_t *b = send_ctl->ctl_cong;
+            b->limited = 1;
+        }
+#endif
     }
 
     if (packet_out->po_frame_types & XQC_FRAME_BIT_CONNECTION_CLOSE) {
@@ -1033,6 +1056,11 @@ xqc_send_ctl_on_ack_received(xqc_send_ctl_t *send_ctl, xqc_pn_ctl_t *pn_ctl, xqc
                 xqc_conn_state_2_str(conn->conn_state),
                 frame_largest_ack, send_ctl->ctl_largest_acked[pns]);
 
+#ifdef XQC_ENABLE_BBR3
+            if (xqc_bbr3_active(send_ctl)) {
+                xqc_bbr3_acked(send_ctl, packet_out);
+            }
+#endif
             // 更新sample
             xqc_update_sample(&send_ctl->sampler, packet_out, send_ctl, ack_recv_time);
 
@@ -1166,6 +1194,15 @@ xqc_send_ctl_on_ack_received(xqc_send_ctl_t *send_ctl, xqc_pn_ctl_t *pn_ctl, xqc
         xqc_usec_t now = ack_recv_time;
         xqc_sample_type_t sample_type = xqc_generate_sample(&send_ctl->sampler, send_ctl, ack_recv_time);
 
+#ifdef XQC_ENABLE_BBR3
+        if (xqc_bbr3_active(send_ctl)) {
+            send_ctl->sampler.rtt = rtt_sample;
+            if (sample_type == XQC_RATE_SAMPLE_INTERVAL_TOO_SAMLL) {
+                xqc_bbr3_cb.xqc_cong_ctl_on_ack_multiple_pkts(
+                    send_ctl->ctl_cong, &send_ctl->sampler);
+            }
+        }
+#endif
         /* Make sure that we do not call BBR with a invalid sampler. */
         if (sample_type == XQC_RATE_SAMPLE_VALID) {
             if ((send_ctl->ctl_cong_callback->xqc_cong_ctl_get_bandwidth_estimate != NULL)
@@ -1699,6 +1736,11 @@ xqc_send_ctl_detect_lost(xqc_send_ctl_t *send_ctl, xqc_send_queue_t *send_queue,
                     }
                 }
 
+#ifdef XQC_ENABLE_BBR3
+                if (xqc_bbr3_active(send_ctl)) {
+                    xqc_bbr3_loss(send_ctl, po, now);
+                }
+#endif
                 /* reinjection */
                 if (conn->enable_multipath
                     && conn->reinj_callback

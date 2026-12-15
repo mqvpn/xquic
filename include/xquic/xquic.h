@@ -1095,6 +1095,11 @@ typedef struct xqc_congestion_control_callback_s {
 #ifdef XQC_ENABLE_RENO
 XQC_EXPORT_PUBLIC_API XQC_EXTERN const xqc_cong_ctrl_callback_t xqc_reno_cb;
 #endif
+#ifdef XQC_ENABLE_BBR3
+/* Experimental RTT exits for STARTUP and ProbeBW UP. */
+#define XQC_BBR3_FLAG_DELAY_EXIT 0x100u
+XQC_EXPORT_PUBLIC_API XQC_EXTERN const xqc_cong_ctrl_callback_t xqc_bbr3_cb;
+#endif
 #ifdef XQC_ENABLE_BBR2
 XQC_EXPORT_PUBLIC_API XQC_EXTERN const xqc_cong_ctrl_callback_t xqc_bbr2_cb;
 #endif
