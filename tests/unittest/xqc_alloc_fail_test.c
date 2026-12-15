@@ -1,3 +1,7 @@
+/**
+ * @copyright Copyright (c) 2026, mp0rta
+ */
+
 /*
  * An allocation that fails while a connection is being created must fail
  * the creation, not crash the process. With BoringSSL, each allocation that

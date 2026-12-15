@@ -1,3 +1,7 @@
+/**
+ * @copyright Copyright (c) 2026, mp0rta
+ */
+
 #ifndef XQC_ALLOC_FAIL_TEST_H
 #define XQC_ALLOC_FAIL_TEST_H
 
