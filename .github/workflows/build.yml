@@ -86,24 +86,6 @@ jobs:
         cmake -DBUILD_SHARED_LIBS=0 -DCMAKE_C_FLAGS="-fPIC" -DCMAKE_CXX_FLAGS="-fPIC" ..
         make ssl crypto
 
-    - name: Experimental BBRv3 Debug and differential tests
-      run: |
-        XQC_BUILD_DIR="$PWD/build/bbr3" ./scripts/validate.sh test --feature bbr3
-        python3 scripts/bbr3_oracle.py build/bbr3/tests/run_tests
-
-    - name: Experimental BBRv3 ASan and UBSan event tests
-      env:
-        CC: clang
-        CXX: clang++
-        CFLAGS: -Werror -Wno-unknown-warning-option -fsanitize=address,undefined -fno-omit-frame-pointer
-        UBSAN_OPTIONS: halt_on_error=1
-      run: |
-        XQC_BUILD_DIR="$PWD/build/bbr3-san" ./scripts/validate.sh build --feature bbr3
-        cd build/bbr3-san
-        for name in xqc_test_bbr3 xqc_test_bbr3_loss xqc_test_bbr3_trace xqc_test_bbr3_events; do
-          ./tests/run_tests "$name"
-        done
-
     - name: Initialize CodeQL
       uses: github/codeql-action/init@v4
       with:
@@ -228,6 +210,27 @@ jobs:
         else
           echo "No CODACY_PROJECT_TOKEN provided for Codacy report"
         fi
+
+    # Keep both extra builds outside the gcovr scan, especially Clang notes.
+    - name: Experimental BBRv3 Debug and differential tests
+      run: |
+        export XQC_BUILD_DIR="$RUNNER_TEMP/bbr3"
+        ./scripts/validate.sh test --feature bbr3
+        python3 scripts/bbr3_oracle.py "$XQC_BUILD_DIR/tests/run_tests"
+
+    - name: Experimental BBRv3 ASan and UBSan event tests
+      env:
+        CC: clang
+        CXX: clang++
+        CFLAGS: -Werror -Wno-unknown-warning-option -fsanitize=address,undefined -fno-omit-frame-pointer
+        UBSAN_OPTIONS: halt_on_error=1
+      run: |
+        export XQC_BUILD_DIR="$RUNNER_TEMP/bbr3-san"
+        ./scripts/validate.sh build --feature bbr3
+        cd "$XQC_BUILD_DIR"
+        for name in xqc_test_bbr3 xqc_test_bbr3_loss xqc_test_bbr3_trace xqc_test_bbr3_events xqc_test_bbr3_mp; do
+          ./tests/run_tests "$name"
+        done
 
   build-macos:
 
