@@ -17,7 +17,6 @@ def check(path):
     rounds = Counter()
     states = Counter()
     lost = Counter()
-    loss_path = None
     pending = None
     scheduled = False
     with path.open(errors='replace') as log:
@@ -29,14 +28,12 @@ def check(path):
                 scheduled = True
             if '|bbr3_loss|' in line:
                 event = fields(line)
-                loss_path = event['path']
-                lost[loss_path] += event['size']
+                lost[event['path']] += event['size']
             if '|persistent_congestion|reset_rtt|' in line:
-                # detect_lost operates on one path. The reset follows its losses.
-                if loss_path is None:
-                    sys.exit(f'{where} reset without a loss')
-                rounds[loss_path] = 0
-                loss_path = None
+                reset = fields(line)
+                if 'path' not in reset:
+                    sys.exit(f'{where} reset missing path ID')
+                rounds[reset['path']] = 0
             if '|bbr3|path:' in line:
                 if pending is not None:
                     sys.exit(f'{where} missing control record')
@@ -50,13 +47,22 @@ def check(path):
                 sys.exit(f'{where} inconsistent cumulative lost bytes on path {pid}')
             rounds[pid] += c['round_start']
             states[pid, mode] += 1
-            if c['mode'] != mode or (a['pg'], a['cg']) != gains[mode]:
+            hystart, resume = a.get('hystart', 0), a.get('resuming', 0)
+            if (hystart and resume) or (mode and (hystart or resume)):
+                sys.exit(f'{where} invalid STARTUP state')
+            expected = (200, 200) if hystart else (125, 125) if resume else gains[mode]
+            if c['mode'] != mode or (a['pg'], a['cg']) != expected:
                 sys.exit(f'{where} inconsistent state/gains')
             if rounds[pid] != a['round']:
                 sys.exit(f'{where} inconsistent round counter on path {pid}')
             bw = min(a['max_bw'], a['short_bw'])
             if c['bw'] != bw or not c['pacing_rate'] or not c['cwnd']:
                 sys.exit(f'{where} invalid control output')
+            if hystart:
+                target = max(1, min(2**32-1, 2000000 * a['prior_window'] // a['min_us']))
+                if c['pacing_rate'] != target:
+                    sys.exit(f'{where} invalid HyStart pacing, expected {target}')
+                continue
             # Before full bandwidth the pacing rate may only increase.
             target = min(2**32-1, bw * a['pg'] * 99 // 10000)
             if c['pacing_rate'] < target or (target and c['full_bw_reached']

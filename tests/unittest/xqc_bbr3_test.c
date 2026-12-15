@@ -51,6 +51,14 @@ xqc_test_bbr3_options(void)
     }
     CU_ASSERT_EQUAL(b.hystart_ref, 300000);
     CU_ASSERT_FALSE(xqc_bbr3_hold(&ctl, s.now + 51000, 25000));
+    s.rtt = 400000;
+    for (int i = 0; i < 8; i++) {
+        tick(&b, &s);
+    }
+    CU_ASSERT_EQUAL(b.excess, 2);
+    s.rtt = 340000;
+    tick(&b, &s);
+    CU_ASSERT_EQUAL(b.excess, 0);
     s.rtt = 375001;
     for (int i = 0; i < 12; i++) {
         tick(&b, &s);
@@ -80,6 +88,9 @@ xqc_test_bbr3_options(void)
     CU_ASSERT_FALSE(b.resuming);
     tick(&b, &s);
     CU_ASSERT_TRUE(b.resuming);
+    CU_ASSERT_EQUAL(b.cwnd, 12000);
+    tick(&b, &s);
+    CU_ASSERT(b.cwnd > 12000);
     CU_ASSERT_EQUAL(b.gain, 125);
     CU_ASSERT_EQUAL(b.pto_stamp, 0);
     xqc_bbr3_pto(&ctl, s.now);
@@ -289,6 +300,20 @@ xqc_test_bbr3_loss(void)
     xqc_bbr3_acked(&ctl, &p[5]);
     CU_ASSERT_FALSE(b.full);
     CU_ASSERT_EQUAL(b.mode, B3_STARTUP);
+    /* A lost PTO copy counts once but cannot justify undo. */
+    xqc_packet_out_t copy = {.po_origin = &p[0], .po_used_size = 777,
+                             .po_path_flag = XQC_PATH_SPECIFIED_BY_PTO};
+    xqc_bbr3_cb.xqc_cong_ctl_init_bbr(&b, &s, (xqc_cc_params_t){0});
+    xqc_bbr3_loss(&ctl, &copy, s.now);
+    xqc_bbr3_loss(&ctl, &copy, s.now);
+    CU_ASSERT_EQUAL(b.lost, 777);
+    CU_ASSERT_EQUAL(b.outstanding, 0);
+    xqc_bbr3_loss(&ctl, &p[0], s.now);
+    xqc_bbr3_acked(&ctl, &p[0]);
+    xqc_bbr3_acked(&ctl, &copy);
+    CU_ASSERT_EQUAL(b.recovery, s.now);
+    CU_ASSERT_EQUAL(b.loss_events, 2);
+
     /* A normal plateau must survive undo of one unrelated loss. */
     xqc_bbr3_cb.xqc_cong_ctl_init_bbr(&b, &s, (xqc_cc_params_t){0});
     s.is_app_limited = 0;
@@ -330,7 +355,7 @@ xqc_test_bbr3_mp(void)
     xqc_packet_out_t data = {.po_used_size = 100, .po_frame_types = XQC_FRAME_BIT_STREAM};
     b->options = XQC_BBR3_FLAG_FEEDBACK;
     b->mode = B3_CRUISE;
-    b->last_feedback = 1;
+    b->flight_start = b->last_feedback = 1;
     ctl->ctl_bytes_in_flight = 1200;
     CU_ASSERT_FALSE(xqc_send_ctl_can_send(ctl, &data, 0));
     data.po_flag = XQC_POF_TLP;
@@ -349,11 +374,18 @@ xqc_test_bbr3_mp(void)
     p->po_pkt.pkt_num = 103;
     p->po_path_id = path->path_id;
     uint32_t before = ctl->ctl_bytes_in_flight;
-    uint64_t sent = ctl->ctl_delivered_time + 10000;
+    uint64_t sent = ctl->ctl_delivered_time + 110000;
     p->po_sent_time = sent;
     p->po_frame_types = XQC_FRAME_BIT_PING;
     p->po_used_size = 931;
+    b->options = XQC_BBR3_FLAG_FEEDBACK;
+    ctl->ctl_app_limited = 0;
+    b->last_feedback = sent - 100000;
+    b->mode = B3_CRUISE;
     xqc_send_ctl_on_packet_sent(ctl, pn, p, sent);
+    CU_ASSERT_FALSE(xqc_bbr3_hold(ctl, sent + 49999, 25000));
+    CU_ASSERT_TRUE(xqc_bbr3_hold(ctl, sent + 50000, 25000));
+    xqc_bbr3_cb.xqc_cong_ctl_init_bbr(b, &ctl->sampler, (xqc_cc_params_t){0});
     xqc_send_queue_insert_unacked(p, &q->sndq_unacked_packets[XQC_PNS_APP_DATA],
                                   q);
     pn->ctl_largest_sent[XQC_PNS_APP_DATA] = 103;
@@ -475,6 +507,24 @@ xqc_test_bbr3_events(void)
     tick(&b, &s);
     CU_ASSERT_EQUAL(b.max_bw, 1200000);
     CU_ASSERT_EQUAL(b.mode, B3_UP);
+    /* Draft-07 §2.16.1. Cross-path ACKs do not renew a local sample. */
+    xqc_bbr3_t cross = b;
+    xqc_sample_t remote = s;
+    remote.now += 10000001;
+    remote.rtt = 0;
+    tick(&cross, &remote);
+    CU_ASSERT_EQUAL(cross.mode, B3_RTT);
+    remote.now += 200000;
+    tick(&cross, &remote);
+    CU_ASSERT_EQUAL(cross.mode, B3_CRUISE);
+    CU_ASSERT_EQUAL(cross.stamp, b.stamp);
+    tick(&cross, &remote);
+    CU_ASSERT_NOT_EQUAL(cross.mode, B3_RTT);
+    remote.rtt = 20000;
+    tick(&cross, &remote);
+    CU_ASSERT_EQUAL(cross.stamp, remote.now);
+    CU_ASSERT_EQUAL(cross.min_rtt, remote.rtt);
+
     /* A delayed loss after one ProbeRTT round no longer belongs to UP. */
     xqc_bbr3_t interrupted = b;
     xqc_sample_t delayed = s;

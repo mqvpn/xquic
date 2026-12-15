@@ -750,6 +750,9 @@ xqc_send_ctl_on_packet_sent(xqc_send_ctl_t *send_ctl, xqc_pn_ctl_t *pn_ctl, xqc_
         packet_out->po_bbr3_lost_bytes = b->lost;
         packet_out->po_bbr3_loss_epoch = 0;
         b->last_send = now;
+        if (!send_ctl->ctl_bytes_in_flight) {
+            b->flight_start = now;
+        }
     }
 #endif
 
@@ -1898,9 +1901,10 @@ xqc_send_ctl_detect_lost(xqc_send_ctl_t *send_ctl, xqc_send_queue_t *send_queue,
              */
             xqc_log(conn->log, XQC_LOG_DEBUG,
                     "|OnLostDetection|persistent_congestion|reset_rtt"
-                    "|period:%ui|old_srtt:%ui|old_rttvar:%ui|old_minrtt:%ui|",
+                    "|period:%ui|old_srtt:%ui|old_rttvar:%ui|old_minrtt:%ui|"
+                    "path:%ui|",
                     pc_period, send_ctl->ctl_srtt, send_ctl->ctl_rttvar,
-                    send_ctl->ctl_minrtt);
+                    send_ctl->ctl_minrtt, send_ctl->ctl_path->path_id);
             send_ctl->ctl_minrtt = XQC_MAX_UINT32_VALUE;
             send_ctl->ctl_srtt = send_ctl->ctl_conn->conn_settings.initial_rtt;
             send_ctl->ctl_rttvar = send_ctl->ctl_srtt / 2;

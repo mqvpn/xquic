@@ -16,7 +16,7 @@ def write(file, rows):
         writer.writerows(rows)
 
 
-def read_block(path, pico):
+def read_block(path, pico, arms):
     with (path/'runs.csv').open() as f:
         runs = list(csv.DictReader(f))
     if pico:
@@ -28,7 +28,6 @@ def read_block(path, pico):
             yield x
         return
     verified = {x['cc']:x for x in extract(path)}
-    arms = ['bbr2+','bbr3','bbr3-rapid','bbr3-delay','bbr3-delay-rapid']
     i = int(path.name) % len(arms)
     assert [x['cc'] for x in runs] == arms[i:]+arms[:i]
     for x in runs:
@@ -51,6 +50,7 @@ for arg in sys.argv[1:]:
              if s.startswith(('default no-rapid ', 'bbr2+ bbr3 bbr3-rapid '))]
     pico = line.startswith('default ')
     config, profiles = line.split(' [',1)
+    arms = config.split()[:-2]
     count = int(config.split()[-1])
     expected = {root/name/str(i)/'runs.csv' for name in ast.literal_eval('['+profiles)
                 for i in range(count)}
@@ -64,7 +64,7 @@ for arg in sys.argv[1:]:
             continue
         groups = {}
         for file in blocks:
-            for x in read_block(file.parent,pico):
+            for x in read_block(file.parent,pico,arms):
                 rows.append(dict(profile=folder.name,**x))
                 g = groups.setdefault(x['cc'],{})
                 if x['valid']=='1':

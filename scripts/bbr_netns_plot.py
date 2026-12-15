@@ -22,6 +22,9 @@ for col, (name, title) in enumerate([
         for x, (cc, color) in enumerate(zip(['bbr2+', 'bbr3', 'bbr3-delay'],
                                              ['#516477', '#b24813', '#007868'])):
             vals = [float(r[key]) for r in rows if r['cc'] == cc]
+            if not vals:
+                ax.text(x, .05, 'n/a', ha='center', transform=ax.get_xaxis_transform())
+                continue
             ax.scatter([x + .055*(j-2.5) for j in range(len(vals))], vals, color=color)
             ax.hlines(median(vals), x-.3, x+.3, color=color, lw=2)
         ax.set_xticks(range(3), ['v2+', 'v3', 'v3-delay'])

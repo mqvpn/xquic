@@ -961,6 +961,7 @@ typedef enum {
  */
 typedef struct xqc_cc_params_s {
     uint32_t customize_on;
+    /** BBRv3 uses a fixed initial window of 10 x 1200 bytes. */
     uint32_t init_cwnd;
     uint32_t min_cwnd;
     uint32_t expect_bw;

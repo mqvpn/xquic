@@ -16,8 +16,9 @@ esac
 failed=0
 XQC_BUILD_DIR=$(realpath "${1:?build directory}")
 export XQC_BUILD_DIR
-export CASE_TEST_CLIENT_BIN="$XQC_BUILD_DIR/tests/test_client -c $cc"
-export CASE_TEST_SERVER_BIN="$XQC_BUILD_DIR/tests/test_server -c $cc"
+# The native cases split each command string into words.
+export CASE_TEST_CLIENT_BIN="./client -c $cc"
+export CASE_TEST_SERVER_BIN="./server -c $cc"
 # shellcheck source=case_test/lib/common.sh
 source case_test/lib/common.sh
 # The normal runner uses sudo for SO_BINDTODEVICE. Already root here.
@@ -32,8 +33,11 @@ for name in "${cases[@]}"; do
         CASE_TEST_WORK_DIR=$(mktemp -d "$XQC_BUILD_DIR/$strategy.XXXXXX")
         echo "$CASE_TEST_WORK_DIR"
         case_test_enter_work_dir
+        ln -s "$XQC_BUILD_DIR/tests/test_client" client
+        ln -s "$XQC_BUILD_DIR/tests/test_server" server
         set +e
-        "case_fork_core_MP_$name" | tee result
+        "case_fork_core_MP_$name" > result
+        cat result
         set -e
         grep -Fq '[       OK ]' result
         if [[ $strategy == minrtt ]]; then

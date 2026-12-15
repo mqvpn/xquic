@@ -102,8 +102,8 @@ refill(xqc_bbr3_t *b, uint64_t delivered)
     enter(b, B3_REFILL);
 }
 
-/* §5.5.10.2 HandleLostPacket. Count only original transmissions still
- * in flight at loss detection. A PTO copy alone cannot arm undo. */
+/* §5.5.10.2 HandleLostPacket. Count each physical loss once.
+ * A lost PTO copy makes this epoch ineligible for undo. */
 void
 xqc_bbr3_loss(xqc_send_ctl_t *ctl, xqc_packet_out_t *p, uint64_t now)
 {
@@ -115,7 +115,7 @@ xqc_bbr3_loss(xqc_send_ctl_t *ctl, xqc_packet_out_t *p, uint64_t now)
     if (!b->recovery || p->po_sent_time > b->recovery) {
         b->recovery = now;
         b->loss_epoch++;
-        b->outstanding = 0;
+        b->outstanding = b->undo_blocked = 0;
         b->undo = B3_DRAIN; /* Neither STARTUP nor UP was interrupted. */
         b->saved_bw = b->bw_short;
         b->saved_short = b->inflight_short;
@@ -125,7 +125,11 @@ xqc_bbr3_loss(xqc_send_ctl_t *ctl, xqc_packet_out_t *p, uint64_t now)
         }
     }
     p->po_bbr3_loss_epoch = b->loss_epoch;
-    b->outstanding++;
+    if (p->po_origin && (p->po_path_flag & XQC_PATH_SPECIFIED_BY_PTO)) {
+        b->undo_blocked = 1;
+    } else {
+        b->outstanding++;
+    }
     if (ctl->path_timer_manager.log) {
         xqc_log(ctl->path_timer_manager.log, XQC_LOG_DEBUG,
                 "|bbr3_loss|path:%ui|time:%ui|size:%ud|tx:%ui|epoch:%ui|",
@@ -176,7 +180,7 @@ xqc_bbr3_acked(xqc_send_ctl_t *ctl, xqc_packet_out_t *p)
     xqc_bbr3_t *b = ctl->ctl_cong;
 
     if (!p->po_bbr3_loss_epoch || p->po_bbr3_loss_epoch != b->loss_epoch ||
-        !b->outstanding) {
+        b->undo_blocked || !b->outstanding) {
         return;
     }
     p->po_bbr3_loss_epoch = 0;
@@ -308,7 +312,9 @@ probe(xqc_bbr3_t *b, xqc_sample_t *s, uint32_t rate, int high)
 static void
 finish_rtt(xqc_bbr3_t *b, uint64_t now, uint64_t delivered)
 {
-    b->stamp = now;
+    /* A cross-path ACK can complete the probe without a local sample.
+     * Keep the sample expired, but avoid consecutive empty probes. */
+    b->awaiting_rtt = now > b->stamp && now - b->stamp > 10 * SECOND;
     b->cwnd = xqc_max(b->saved_cwnd, b->cwnd);
     reset_short(b);
     if (b->full) {
@@ -324,7 +330,7 @@ probe_rtt(xqc_bbr3_t *b, xqc_sample_t *s)
 {
     int expired =
         b->min_rtt && s->now > b->stamp && s->now - b->stamp > 10 * SECOND;
-    if (expired && !b->idle && b->mode != B3_RTT) {
+    if (expired && !b->awaiting_rtt && !b->idle && b->mode != B3_RTT) {
         b->rtt_cap = bdp(b, 50);
         b->saved_cwnd = b->recovery ? xqc_max(b->saved_cwnd, b->cwnd) : b->cwnd;
         b->done = b->rtt_round = 0;
@@ -335,6 +341,7 @@ probe_rtt(xqc_bbr3_t *b, xqc_sample_t *s)
     if (s->rtt && (expired || !b->min_rtt || s->rtt < b->min_rtt)) {
         b->min_rtt = s->rtt;
         b->stamp = s->now;
+        b->awaiting_rtt = 0;
     }
     if (s->delivered) {
         b->idle = 0;
@@ -390,10 +397,11 @@ int
 xqc_bbr3_hold(xqc_send_ctl_t *ctl, uint64_t now, uint64_t max_ack_us)
 {
     xqc_bbr3_t *b = ctl->ctl_cong;
+    uint64_t start = xqc_max(b->last_feedback, b->flight_start);
     if (!(b->options & XQC_BBR3_FLAG_FEEDBACK) || !b->last_feedback ||
         b->mode == B3_STARTUP || b->mode == B3_RTT || b->idle ||
-        !ctl->ctl_bytes_in_flight || now <= b->last_feedback ||
-        (now - b->last_feedback) / 2 < xqc_max(2000, max_ack_us)) {
+        !ctl->ctl_bytes_in_flight || now <= start ||
+        (now - start) / 2 < xqc_max(2000, max_ack_us)) {
         return 0;
     }
     if (!b->gap && ctl->path_timer_manager.log) {
@@ -420,16 +428,16 @@ xqc_bbr3_pto(xqc_send_ctl_t *ctl, uint64_t now)
 
 /* Require delivery of a post-timeout transmission. Do not undo real
  * congestion, re-use the seed twice or increase the pre-PTO flight. */
-static void
+static int
 resume_after_pto(xqc_bbr3_t *b, xqc_sample_t *s)
 {
     if (!b->pto_stamp || s->po_sent_time < b->pto_stamp) {
-        return;
+        return 0;
     }
     b->pto_stamp = 0;
     if (b->recovery || b->loss_pending || b->mode == B3_RTT ||
         b->pto_seed < 4 * b->mss) {
-        return;
+        return 0;
     }
     enter(b, B3_STARTUP);
     b->gain = b->cwnd_gain = 125;
@@ -444,11 +452,12 @@ resume_after_pto(xqc_bbr3_t *b, xqc_sample_t *s)
         xqc_log(s->send_ctl->path_timer_manager.log, XQC_LOG_DEBUG,
                 "|bbr3_resume|seed:%ud|time:%ui|", b->pto_seed, s->now);
     }
+    return 1;
 }
 
 /* §5.6 UpdateControlParameters */
 static void
-control(xqc_bbr3_t *b, xqc_sample_t *s)
+control(xqc_bbr3_t *b, xqc_sample_t *s, int resumed)
 {
     b->bw = xqc_min(b->max_bw, b->bw_short);
     uint32_t rate = sat((uint64_t)b->bw * b->gain * 99 / 10000);
@@ -464,7 +473,7 @@ control(xqc_bbr3_t *b, xqc_sample_t *s)
     if (b->mode == B3_UP) {
         budget += 2 * b->mss;
     }
-    uint32_t grown = sat((uint64_t)b->cwnd + s->acked);
+    uint32_t grown = resumed ? b->cwnd : sat((uint64_t)b->cwnd + s->acked);
     if (b->hystart) {
         /* Only grow a path that ran out of window. A scheduler can
          * leave an otherwise busy connection's path underfilled. */
@@ -530,7 +539,7 @@ observe_delay(xqc_bbr3_t *b, xqc_sample_t *s)
         if (b->excess < 8) {
             b->excess++;
         }
-    } else if (!b->hystart || low <= base) {
+    } else {
         b->excess = 0;
     }
 }
@@ -552,7 +561,7 @@ ack(void *cc, xqc_sample_t *s)
     uint32_t rate = s->interval ? sat(s->delivered * SECOND / s->interval) : 0;
     b->last_feedback = s->now;
     b->gap = 0;
-    resume_after_pto(b, s);
+    int resumed = resume_after_pto(b, s);
     unsigned previous = b->mode;
     (void)previous;
     b->latest_bw = xqc_max(rate, b->latest_bw);
@@ -671,7 +680,9 @@ ack(void *cc, xqc_sample_t *s)
         b->recovery = 0;
         b->cwnd = xqc_max(b->saved_cwnd, b->cwnd);
     }
-    control(b, s);
+    uint32_t prior_window = b->cwnd;
+    (void)prior_window;
+    control(b, s, resumed);
     if (b->round_start) {
         b->limited = 0;
     }
@@ -681,12 +692,14 @@ ack(void *cc, xqc_sample_t *s)
                 "short_bw:%ud|from:%ud|plateau:%ud|high_loss:%d|"
                 "rate:%ud|extra:%ud|long:%ud|short:%ud|acked:%ud|lost_"
                 "total:%ui|pg:%ud|cg:%ud|flight:%ud|window:%ud|min_us:%ui|"
-                "limited:%ud|pace:%ud|interval:%ui|",
+                "limited:%ud|pace:%ud|interval:%ui|hystart:%ud|resuming:%ud|"
+                "prior_window:%ud|",
                 s->send_ctl->ctl_path->path_id, s->now, (unsigned)b->mode,
                 b->round, b->max_bw, b->bw_short, previous, b->plateau, high,
                 rate, b->extra, b->longterm, b->inflight_short, s->acked,
                 b->lost, b->gain, b->cwnd_gain, s->bytes_inflight, b->cwnd,
-                b->min_rtt, s->is_app_limited, b->pacing, s->interval);
+                b->min_rtt, s->is_app_limited, b->pacing, s->interval,
+                (unsigned)b->hystart, (unsigned)b->resuming, prior_window);
     }
 }
 

@@ -31,18 +31,24 @@ for i, stack in enumerate(('picoquic','xquic')):
     for p, ax in enumerate(axes[i],1):
         ax.set_title(f'{stack}, {p} path' + ('s' if p==2 else ''))
         for j, cc in enumerate(arms):
+            label = cc
             for k, name in enumerate(names):
                 group = [r for key,r in rows.items() if key[:4]==(stack,p,name,cc)]
-                assert group, (stack,p,name,cc)
+                if not group:
+                    continue
                 x = k+(j-(len(arms)-1)/2)*.8/len(arms)
                 rates = [float(r['Mbps']) for r in group if r['valid']=='1']
-                ax.scatter([x]*len(rates),rates,color=f'C{j}',alpha=.65,label=cc if not k else None)
+                ax.scatter([x]*len(rates),rates,color=f'C{j}',alpha=.65,label=label)
+                label = None
                 if len(group)>len(rates):
                     ax.text(x,0,f'{len(group)-len(rates)}×',color='red',ha='center')
         ax.set_xticks(range(len(names)),names,rotation=18)
         ax.set_ylim(bottom=0)
         ax.grid(axis='y',alpha=.25)
         ax.set_ylabel('Body once / transaction (Mbps)')
-        ax.legend(fontsize=8,ncol=3,loc='best')
+        if ax.collections:
+            ax.legend(fontsize=8,ncol=3,loc='best')
+        else:
+            ax.text(.5, .5, 'No trials', ha='center', transform=ax.transAxes)
 fig.suptitle('Rapid ProbeBW • dots show completed runs, red counts mark failures')
 fig.savefig(out/'goodput.png',dpi=150)

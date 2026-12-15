@@ -31,16 +31,19 @@ def extract(path):
             info = re.search(rf'mp_state:{state}, .*stream_info:([^\n]+)', client)[1]
             paths = {pid: tuple(map(int, (tx, rx, srtt))) for pid, tx, rx, srtt in
                      re.findall(r'#(\d+)-\d+-\d+-(\d+)-(\d+)-(\d+)(?:-\d+)?(?=#|$)', info)}
-            a = paths['0']
+            if not paths:
+                raise ValueError(f'missing stream metrics {prefix}')
+            a = paths.get('0', (0, 0, None))
             if single and set(paths) != {'0'}:
                 raise ValueError(f'unexpected single-path stream {prefix}')
-            b = (0, 0, None) if single else paths['1']
+            b = paths.get('1', (0, 0, None))
             yield dict(block=int(key[0]), cc=key[1], strict=int(all(a[:2]) and (single or all(b[:2]))), original=int(row['valid']),
                        Mbps=int(row['bytes'])*8/int(row['us']),
                        client_loss=100*int(row['lost'])/int(row['sent']),
                        server_loss=100*int(counts[2])/int(counts[1]) if counts else None,
-                       A_ms=a[2]/1000, B_ms=None if single else b[2]/1000,
-                       B_tx_pct=100*b[0]/(a[0]+b[0]), B_rx_pct=100*b[1]/(a[1]+b[1]),
+                       A_ms=None if a[2] is None else a[2]/1000, B_ms=None if b[2] is None else b[2]/1000,
+                       B_tx_pct=100*b[0]/(a[0]+b[0]) if a[0]+b[0] else None,
+                       B_rx_pct=100*b[1]/(a[1]+b[1]) if a[1]+b[1] else None,
                        retx=int(row['retx']), cpu_s=float(row['cpu_s']),
                        rss_KiB=int(row['rss_KiB']),
                        drops=sum(v for k, v in diff.items() if k.endswith('drops')), **diff)

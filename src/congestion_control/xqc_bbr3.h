@@ -30,11 +30,12 @@ typedef struct {
     uint64_t rtt_window[7], sampled_at, up_start;
     uint32_t options, pto_seed, rapid_bw;
     uint8_t rapid_stale;
-    uint64_t last_feedback, pto_stamp, range_end, loss_snapshot;
+    uint64_t flight_start, last_feedback, pto_stamp, range_end, loss_snapshot;
     uint64_t hystart_lost, hystart_sent, hystart_ref;
     uint8_t range_space, hystart, resuming, gap;
     uint8_t delay_exit, delay_up, cursor, excess;
     uint8_t full, round_start, idle, stopping, check_loss, risky;
+    uint8_t undo_blocked, awaiting_rtt;
     uint8_t precaution, rtt_round, loss_pending, collapsed, limited;
 } xqc_bbr3_t;
 

@@ -6787,6 +6787,10 @@ int main(int argc, char *argv[]) {
             g_req_max = atoi(optarg);
             break;
         case 'c': /* Congestion Control Algorithm. r:reno b:bbr c:cubic B:bbr2 bbr+ bbr2+ P:copa */
+            if (optarg[0] == '3' || optarg[0] == 'D') {
+                fprintf(stderr, "Unsupported BBR3 option %s\n", optarg);
+                return 1;
+            }
             c_cong_ctl = strcmp(optarg, "bbr3") == 0 ? '3' : optarg[0];
 #ifdef XQC_ENABLE_BBR3
             bbr3_options = test_bbr3_options(optarg);

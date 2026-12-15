@@ -18,9 +18,9 @@ markers = dict(hystart='b->hystart = 1;', hold='b->gap = 1;', saved='b->pto_stam
                startup_loss='b->undo = B3_STARTUP;')
 
 
-def save(name, rows):
+def save(name, rows, columns=()):
     with (root/name).open('w', newline='') as f:
-        writer = csv.DictWriter(f, fieldnames=list(rows[0]))
+        writer = csv.DictWriter(f, fieldnames=columns or list(dict.fromkeys(k for row in rows for k in row)))
         writer.writeheader()
         writer.writerows(rows)
 
@@ -80,6 +80,6 @@ for name in profiles:
                                                           'A_ms','B_ms','cpu_s','drops')}))
     print(name, *(round(r.get('Mbps',0),2) for r in summary[-len(controllers):]))
 save('trials.csv', rows+failures)
-save('medians.csv', sorted(summary, key=len, reverse=True))
-save('paired.csv', pairs)
+save('medians.csv', summary)
+save('paired.csv', pairs, 'profile block cc ref pct Mbps client_loss server_loss A_ms B_ms cpu_s drops'.split())
 print('completed',len(rows),'strict',sum(r['strict'] for r in rows),'failed',len(failures))

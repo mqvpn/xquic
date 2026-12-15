@@ -66,7 +66,7 @@ done
 ip route
 server ip route
 if [[ ${PICOQUIC:-0} == 1 ]]; then
-    XQC_PEER_PID=$peer python3 -B scripts/bbr_pico.py "$build" "$out"
+    XQC_PEER_PID=$peer MP=${MP:-1} python3 -B scripts/bbr_pico.py "$build" "$out"
     exit
 fi
 read -r -a variants <<< "${CC_LIST:-bbr2+ bbr3 bbr3-delay}"
