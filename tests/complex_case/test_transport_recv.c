@@ -365,6 +365,13 @@ tr_run(int id)
         TR_CHECK(received->stream_data_in.merged_offset_end == 0);
         TR_CHECK(XQC_CONN_ERR_CODE(server.conn->conn_err)
                  == (!duplicate && !per_stream ? TRA_INTERNAL_ERROR : 0));
+        if (per_stream && !duplicate) {
+            /* the refused packet stays unacknowledged, so the peer resends it */
+            TR_CHECK(xqc_recv_record_largest(
+                         &server.conn->conn_initial_path->path_pn_ctl
+                              ->ctl_recv_record[XQC_PNS_APP_DATA])
+                     < pn);
+        }
         xqc_engine_remove_wakeup_queue(server.base.engine, server.conn);
         xqc_engine_add_active_queue(server.base.engine, server.conn);
         tr_pump(&client, &server, 100);
