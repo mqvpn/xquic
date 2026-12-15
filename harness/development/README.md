@@ -60,7 +60,7 @@ Separate the header, body, and footer with blank lines when present.
 For work based on `mqvpn-main` or `mqvpn-dev`, a conventional header
 (`type: subject` or `type(scope): subject`) is accepted alongside it (a
 fork-local exception to CONTRIBUTING.md). The check below does not know these
-exceptions, so this fork's CI does not run it.
+exceptions, so this fork's CI does not run it; skip it for such work.
 
 Run the same check as PR CI with the PR's base SHA, head SHA, and head branch.
 The check validates the branch name and the non-merge commits introduced by
