@@ -120,6 +120,7 @@ if(HAVE_CUNIT)
         ${UNIT_TEST_DIR}/xqc_tls_test.c
         ${UNIT_TEST_DIR}/xqc_crypto_test.c
         ${UNIT_TEST_DIR}/xqc_h3_test.c
+        ${UNIT_TEST_DIR}/xqc_h3_body_buf_test.c
         ${UNIT_TEST_DIR}/xqc_hq_test.c
         ${CMAKE_SOURCE_DIR}/demo/xqc_hq_request.c
         ${UNIT_TEST_DIR}/xqc_stable_test.c
@@ -148,7 +149,10 @@ if(HAVE_CUNIT)
         ${UNIT_TEST_DIR}/xqc_wlb_test.c
         ${UNIT_TEST_DIR}/xqc_conn_reapply_test.c
         ${UNIT_TEST_DIR}/xqc_send_ctl_test.c
+        ${UNIT_TEST_DIR}/xqc_new_path_test.c
         ${UNIT_TEST_DIR}/xqc_pmtud_test.c
+        ${UNIT_TEST_DIR}/xqc_path_outage_test.c
+        ${UNIT_TEST_DIR}/xqc_path_requeue_test.c
         ${UNIT_TEST_DIR}/xqc_vn_test.c
         ${UNIT_TEST_DIR}/xqc_frame_type_bit_test.c
         ${UNIT_TEST_DIR}/xqc_applimit_test.c
@@ -186,12 +190,13 @@ if(HAVE_CUNIT)
     # still builds with full warnings-as-errors.
     target_compile_options(run_tests PRIVATE -Wno-maybe-uninitialized)
 
-    # xqc_alloc_fail_test makes chosen allocations fail through the linker's
-    # --wrap (GNU ld and lld); elsewhere it does nothing.
+    # xqc_alloc_fail_test makes chosen allocations fail, and counts the
+    # allocations left behind, through the linker's --wrap (GNU ld and lld);
+    # elsewhere it does nothing.
     if(CMAKE_SYSTEM_NAME MATCHES "Linux")
         target_compile_definitions(run_tests PRIVATE XQC_TEST_ALLOC_WRAP)
         target_link_libraries(run_tests
-            "-Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc")
+            "-Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc,--wrap=free")
     endif()
 
     target_include_directories(run_tests

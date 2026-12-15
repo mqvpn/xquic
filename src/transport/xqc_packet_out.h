@@ -54,6 +54,7 @@ typedef enum {
     XQC_POF_INFLIGHT_CANCELED   = 1 << 23,  /* an inflight packet is dropped because of application cancelling. */
     XQC_POF_NO_PATH_PADDING     = 1 << 24,  /* skip path validation padding when limited by anti-amplification budget */
     XQC_POF_PATH_MIN_PADDING    = 1 << 25,  /* pad path validation packet only to RFC 9000 minimum datagram size */
+    XQC_POF_DGRAM_UNSENT        = 1 << 26, /* counted in sndq_dgram_unsent until sent or freed; FIXED: reset when copy */
 } xqc_packet_out_flag_t;
 
 typedef struct xqc_po_stream_frame_s {
@@ -90,6 +91,9 @@ typedef struct xqc_packet_out_s {
     /* Largest Acknowledged in ACK frame, initiated to be 0 */
     xqc_packet_number_t     po_largest_ack;
     xqc_usec_t              po_sent_time;
+    /* the largest acknowledged packet number below this one's, as far as
+     * the ACK frames that reached it in the unacked list tell, 0 if none */
+    xqc_packet_number_t     po_acked_below;
     xqc_frame_type_bit_t    po_frame_types;
 
     /* the stream related to stream frame */

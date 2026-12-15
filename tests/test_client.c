@@ -76,6 +76,7 @@ printf_null(const char *format, ...)
 #define XQC_MAX_LOG_LEN 2048
 
 #define XQC_TEST_CASE_MP_FROZEN_UNNEGOTIATED 1302
+#define XQC_TEST_CASE_MP_PATH_RESPONSE_LOST 1305
 #define XQC_TEST_CASE_H3_RESERVED_UNI_STREAM 1000
 #define XQC_TEST_CASE_H3_CLIENT_PUSH_STREAM 1001
 #define XQC_TEST_CASE_H3_RESERVED_REQUEST_FRAME 1002
@@ -339,6 +340,8 @@ size_t dgram2_size = 0;
 
 int dgram_drop_pkt1 = 0;
 int path_response_drop_pkt1 = 0;
+int mp_path_response_dropped = 0;
+int mp_path1_recv_count = 0;
 static unsigned char g_retry_original_initial[XQC_PACKET_TMP_BUF_LEN];
 static size_t g_retry_original_initial_len;
 static int g_retry_original_initial_saved;
@@ -576,12 +579,27 @@ static void xqc_client_ready_to_create_path(const xqc_cid_t *cid, void *conn_use
  *         delivering for the rest of the run, XQC_TEST_SILENT_RUN_US.
  *   1301: every path stops delivering for XQC_TEST_SILENT_ALL_US, then
  *         comes back for the rest of the run, XQC_TEST_SILENT_RUN_US.
+ *
+ * Cases 1311 and 1312 run the same blackhole under the WLB scheduler, with
+ * every datagram in one pinned flow, as a tunnel sends one inner TCP flow.
+ * The client counts the packets big enough to hold a datagram that it sends
+ * on the failed path; a PING probe is much smaller.
+ *   1311: the path stops delivering for XQC_TEST_WLB_OUTAGE_US, then comes
+ *         back. WLB has evicted it by then. The outage is long enough that
+ *         the path's own PTO, backed off, comes seconds after the path
+ *         heals, so only WLB's probe can bring the path back into use soon.
+ *   1312: the path stays dead for the rest of the run. Once WLB has
+ *         evicted it, no datagram may be sent on it, as it would be lost.
  */
 #define XQC_TEST_SILENT_DGRAM_SIZE      100
 #define XQC_TEST_SILENT_WARMUP          25
 #define XQC_TEST_SILENT_MARK_US         500000
 #define XQC_TEST_SILENT_ALL_US          1000000
 #define XQC_TEST_SILENT_RUN_US          4000000
+#define XQC_TEST_WLB_OUTAGE_US          4000000
+#define XQC_TEST_WLB_FLOW_HASH          0x1311
+/* WLB evicts a path after 3 PTOs, which takes well under this long on lo */
+#define XQC_TEST_WLB_EVICTED_US         1000000
 
 typedef struct xqc_test_silent_path_s {
     xqc_usec_t  mark_time;  /* 0 until the warm-up is over */
@@ -595,14 +613,47 @@ typedef struct xqc_test_silent_path_s {
     xqc_usec_t  last_echo;
     xqc_usec_t  max_gap;    /* longest time without an echo from start */
     xqc_usec_t  resumed;    /* first echo after end */
+    /* cases 1311-1312 */
+    xqc_usec_t  back;       /* first datagram sent on the path after end */
+    size_t      lost_dgrams; /* datagrams sent on it once it was evicted */
 } xqc_test_silent_path_t;
 
 static xqc_test_silent_path_t g_silent;
 
 static int
+xqc_client_wlb_case(void)
+{
+    return g_test_case == 1311 || g_test_case == 1312;
+}
+
+static int
 xqc_client_silent_case(void)
 {
-    return g_test_case == 1300 || g_test_case == 1301;
+    return g_test_case == 1300 || g_test_case == 1301
+           || xqc_client_wlb_case();
+}
+
+/* cases 1311-1312: a packet with a datagram in it, rather than a PING
+ * probe, sent on the failed path. Called before the packet is dropped. */
+static void
+xqc_client_wlb_on_send(uint64_t path_id, size_t size)
+{
+    xqc_usec_t now = xqc_now();
+
+    if (!xqc_client_wlb_case() || g_silent.start == 0
+        || path_id != g_silent.path_id || size < XQC_TEST_SILENT_DGRAM_SIZE)
+    {
+        return;
+    }
+
+    if (g_silent.end != 0 && now >= g_silent.end) {
+        if (g_silent.back == 0) {
+            g_silent.back = now;
+        }
+
+    } else if (now >= g_silent.start + XQC_TEST_WLB_EVICTED_US) {
+        g_silent.lost_dgrams++;
+    }
 }
 
 static int
@@ -617,6 +668,91 @@ xqc_client_silent_dropped(uint64_t path_id)
     }
 
     return g_silent.all_paths || path_id == g_silent.path_id;
+}
+
+/*
+ * Cases 1313 and 1314: a path stops delivering during a stream transfer.
+ * The client uploads a body and the server echoes it. Once the client has
+ * received XQC_TEST_DEAD_PATH_PKTS full-size short header packets on the
+ * initial path, every packet sent or received on that path is dropped
+ * without an error, as on a dead link, with echo data in flight on it.
+ *   1313: two paths; the count starts once the second path has answered,
+ *         so it is active. The initial path is dead for the rest of the
+ *         run, and the second path keeps working.
+ *   1314: one path; it is dead for XQC_TEST_DEAD_PATH_US, then comes back.
+ * Cases 1315 and 1316 run the same outages as 1313 and 1314, and check
+ * that the server's minrtt scheduler skips the dead path (1315) or keeps
+ * the only path (1316).
+ * Cases 1317 and 1318 use the backup scheduler, with the second path
+ * STANDBY: 1317 has the outage of 1313; in 1318 the initial path is dead
+ * for XQC_TEST_DEAD_PATH_US while the second path works, then comes back.
+ */
+#define XQC_TEST_DEAD_PATH_PKTS         20
+#define XQC_TEST_DEAD_PATH_PEER_PKTS    3
+#define XQC_TEST_DEAD_PATH_US           1000000
+
+static xqc_usec_t g_dead_path_start;
+static int g_dead_path_peer_pkts;   /* received on the second path */
+static int g_dead_path_full_pkts;   /* counted on the initial path */
+
+static int
+xqc_client_dead_path_case(void)
+{
+    return g_test_case >= 1313 && g_test_case <= 1318;
+}
+
+/* two paths: the count starts once the second path has answered */
+static int
+xqc_client_dead_path_two_paths(void)
+{
+    return g_test_case == 1313 || g_test_case == 1315
+           || g_test_case == 1317 || g_test_case == 1318;
+}
+
+/* the initial path is dead for the rest of the run */
+static int
+xqc_client_dead_path_forever(void)
+{
+    return g_test_case == 1313 || g_test_case == 1315 || g_test_case == 1317;
+}
+
+static int
+xqc_client_dead_path_dropped(uint64_t path_id)
+{
+    if (!xqc_client_dead_path_case() || g_dead_path_start == 0
+        || path_id != 0)
+    {
+        return 0;
+    }
+
+    return xqc_client_dead_path_forever()
+           || xqc_now() - g_dead_path_start < XQC_TEST_DEAD_PATH_US;
+}
+
+static void
+xqc_client_dead_path_on_recv(uint64_t path_id, const unsigned char *buf,
+    size_t size)
+{
+    if (!xqc_client_dead_path_case() || g_dead_path_start != 0) {
+        return;
+    }
+
+    if (path_id != 0) {
+        g_dead_path_peer_pkts++;
+        return;
+    }
+
+    if ((xqc_client_dead_path_two_paths()
+         && g_dead_path_peer_pkts < XQC_TEST_DEAD_PATH_PEER_PKTS)
+        || (buf[0] & 0x80) != 0 || size < 1000)
+    {
+        return;
+    }
+
+    if (++g_dead_path_full_pkts == XQC_TEST_DEAD_PATH_PKTS) {
+        g_dead_path_start = xqc_now();
+        printf("[stream]|dead_path|start|path:0|\n");
+    }
 }
 
 /* cases 804-805: a path that drops every datagram above 1300 bytes, which
@@ -634,6 +770,28 @@ xqc_client_mtu_dropped(const unsigned char *buf, size_t size)
      * above 1300 bytes got through, and drops every one of them from then on */
     if (g_test_case == 806) {
         return size > XQC_TEST_CASE_PATH_MTU && ++big_pkts > 300;
+    }
+
+    /* case 811: the path shrinks by 8 bytes, as a link turning to PPPoE
+     * does: once PMTUD has grown the packets and 300 datagrams above 1400
+     * bytes got through, only those up to the largest size so far minus 8
+     * do. Full packets without an ACK frame still fit, the ones with it
+     * (up to 16 bytes more) do not. Each drop is printed: the case counts
+     * them. */
+    if (g_test_case == 811) {
+        static size_t max_size = 0;
+        static int grown = 0;
+        if (grown < 300) {
+            max_size = size > max_size ? size : max_size;
+            grown += size > 1400;
+            return 0;
+        }
+        if (size > max_size - 8) {
+            static int dropped = 0;
+            printf("[case 811] dropped:%d size:%zu\n", ++dropped, size);
+            return 1;
+        }
+        return 0;
     }
 
     /* case 807: the path is smaller than the base size (1298) from the
@@ -727,6 +885,10 @@ xqc_client_silent_start(xqc_usec_t now)
         return;
     }
 
+    if (g_test_case == 1311) {
+        g_silent.end = now + XQC_TEST_WLB_OUTAGE_US;
+    }
+
     for (int i = 0; i < XQC_DEMO_MAX_PATH_COUNT; i++) {
         size_t bytes = g_client_path[i].send_size - g_silent.mark[i];
         if (bytes > most) {
@@ -748,6 +910,14 @@ xqc_client_silent_report(user_conn_t *user_conn, xqc_usec_t now)
            g_silent.resumed
            ? (int64_t) (g_silent.resumed - g_silent.end) / 1000
            : (int64_t) -1);
+
+    if (xqc_client_wlb_case()) {
+        printf("[dgram]|wlb_outage|lost_dgrams:%zu|back_ms:%"PRId64"|\n",
+               g_silent.lost_dgrams,
+               g_silent.back
+               ? (int64_t) (g_silent.back - g_silent.end) / 1000
+               : (int64_t) -1);
+    }
     xqc_conn_close(ctx.engine, &user_conn->cid);
 }
 
@@ -783,6 +953,10 @@ xqc_client_silent_epoch(user_conn_t *user_conn)
 
     if (user_conn->dgram_mss >= sizeof(dgram)) {
         memset(dgram, 0x31, sizeof(dgram));
+        if (xqc_client_wlb_case()) {
+            xqc_conn_set_dgram_flow_hash(user_conn->quic_conn,
+                                         XQC_TEST_WLB_FLOW_HASH);
+        }
         if (xqc_datagram_send(user_conn->quic_conn, dgram, sizeof(dgram),
                               &dgram_id, g_dgram_qos_level) == XQC_OK)
         {
@@ -1505,6 +1679,11 @@ xqc_client_write_socket(const unsigned char *buf, size_t size,
     memcpy(send_buf, buf, send_buf_size);
     xqc_test_record_udp_payload(size);
 
+    /* cases 1313-1318: the only path is path 0 */
+    if (xqc_client_dead_path_dropped(0)) {
+        return size;
+    }
+
     /* cases 804-808 */
     if (xqc_client_mtu_dropped(buf, size)) {
         return size;
@@ -1702,8 +1881,14 @@ xqc_client_write_socket_ex(uint64_t path_id,
         return XQC_SOCKET_ERROR;
     }
 
-    /* cases 1300-1301: the packet is lost without any error */
+    /* cases 1300-1301 and 1311-1312: the packet is lost without any error */
+    xqc_client_wlb_on_send(path_id, size);
     if (xqc_client_silent_dropped(path_id)) {
+        return size;
+    }
+
+    /* cases 1313-1318 */
+    if (xqc_client_dead_path_dropped(path_id)) {
         return size;
     }
 
@@ -2782,7 +2967,7 @@ xqc_client_masque_send_one_dgram(user_conn_t *user_conn)
     size_t frame_written = 0;
     xqc_int_t xret = xqc_h3_ext_masque_frame_udp(
         frame_buf, sizeof(frame_buf), &frame_written,
-        g_masque_stream_id, (const uint8_t *)payload, strlen(payload));
+        g_masque_stream_id, 0, (const uint8_t *)payload, strlen(payload));
     if (xret != XQC_OK) {
         printf("[masque-e2e] frame error: %d\n", xret);
         return -1;
@@ -5454,8 +5639,34 @@ xqc_client_socket_read_handler(user_conn_t *user_conn, int fd)
 
         if (TEST_DROP) continue;
 
-        /* cases 1300-1301 */
+        /* cases 1300-1301 and 1311-1312 */
         if (xqc_client_silent_dropped(path_id)) {
+            continue;
+        }
+
+        /* cases 1313-1318 */
+        if (xqc_client_dead_path_dropped(path_id)) {
+            continue;
+        }
+        xqc_client_dead_path_on_recv(path_id, packet_buf, recv_size);
+
+        /*
+         * case 1305: lose the PATH_RESPONSE answering the client's first
+         * PATH_CHALLENGE on path 1. The frame type cannot be read here: -N
+         * is refused with multipath (xqc_conn_handshake_complete() requires
+         * a 12-byte AEAD nonce). The server answers a PATH_CHALLENGE on a
+         * new path with its own PATH_CHALLENGE, then the PATH_RESPONSE, then
+         * the ACK, so the second datagram received on path 1 is dropped; the
+         * case checks in slog that the server's second packet on path 1 was
+         * the response.
+         */
+        if (g_test_case == XQC_TEST_CASE_MP_PATH_RESPONSE_LOST
+            && path_id == 1 && !mp_path_response_dropped
+            && ++mp_path1_recv_count == 2)
+        {
+            mp_path_response_dropped = 1;
+            printf("[mp-path-response-lost]|drop|path:%"PRIu64"|size:%zd|\n",
+                   path_id, recv_size);
             continue;
         }
 
@@ -5687,6 +5898,29 @@ xqc_client_timeout_callback(int fd, short what, void *arg)
     }*/
 
     if (xqc_now() - g_last_sock_op_time < (uint64_t)g_conn_timeout * 1000000) {
+        struct timeval tv;
+        tv.tv_sec = g_conn_timeout;
+        tv.tv_usec = 0;
+        event_add(user_conn->ev_timeout, &tv);
+        return;
+    }
+
+    /* cases 1319/1320: a small stream each time the connection has been
+     * quiet for g_conn_timeout, a few times over, so the initial path keeps
+     * the connection up at a light load while the STANDBY path idles past
+     * the path idle timeout. */
+    static int quiet_standby_rounds = 6;
+    if ((g_test_case == 1319 || g_test_case == 1320) && quiet_standby_rounds > 0) {
+        quiet_standby_rounds--;
+        user_stream_t *user_stream = calloc(1, sizeof(user_stream_t));
+        user_stream->user_conn = user_conn;
+        user_stream->stream = xqc_stream_create(ctx.engine, &(user_conn->cid), NULL, user_stream);
+        if (user_stream->stream == NULL) {
+            printf("xqc_stream_create error\n");
+            free(user_stream);
+            goto conn_close;
+        }
+        xqc_client_stream_send(user_stream->stream, user_stream);
         struct timeval tv;
         tv.tv_sec = g_conn_timeout;
         tv.tv_usec = 0;
@@ -7035,6 +7269,20 @@ int main(int argc, char *argv[]) {
         conn_settings.receive_timestamps_exponent = 0;
     }
 
+    /*
+     * cases 1307-1308: path IDs 0 and 1 only, as at the server, so that a
+     * third path finds none left; 1307 negotiates draft-21, 1308 keeps
+     * draft-10
+     */
+    if (g_test_case == 1307 || g_test_case == 1308) {
+        conn_settings.init_max_path_id = 1;
+    }
+
+    /* case 1309: draft-21 at the default path ID limits */
+    if (g_test_case == 1307 || g_test_case == 1309) {
+        conn_settings.multipath_version = XQC_MULTIPATH_3E;
+    }
+
     /* MASQUE E2E test cases */
     if (g_test_case == XQC_TEST_CASE_MASQUE_CONNECT_IP
         || g_test_case == XQC_TEST_CASE_MASQUE_CONNECT_IP_MP)
@@ -7193,9 +7441,18 @@ int main(int argc, char *argv[]) {
         conn_settings.max_pkt_out_size = 1500;
     }
 
-    /* cases 807-810: mqvpn's base size, and no search above it in 808 */
+    /* cases 1200 and 1203: a DATAGRAM backlog cap the burst stays under (1200)
+     * or goes far over (1203) */
+    if (g_test_case == 1200) {
+        conn_settings.max_dgram_unsent_packets = 4096;
+    }
+    if (g_test_case == 1203) {
+        conn_settings.max_dgram_unsent_packets = 8;
+    }
+
+    /* cases 807-811: mqvpn's base size, and no search above it in 808 */
     if (g_test_case == 807 || g_test_case == 808
-        || g_test_case == 809 || g_test_case == 810)
+        || g_test_case == 809 || g_test_case == 810 || g_test_case == 811)
     {
         conn_settings.max_pkt_out_size = 1298;
     }
@@ -7506,6 +7763,16 @@ int main(int argc, char *argv[]) {
         conn_settings.scheduler_callback  = xqc_backup_scheduler_cb;
     }
 
+    /* cases 1319/1320: a 3 s idle timeout, so the path idle timer runs out
+     * on the STANDBY path while the connection is up. 1319 leaves standby
+     * probing off (a quiet backup), 1320 turns it on. */
+    if (g_test_case == 1319 || g_test_case == 1320) {
+        conn_settings.idle_time_out = 3000;
+    }
+    if (g_test_case == 1320) {
+        conn_settings.standby_path_probe_timeout = 500;
+    }
+
     if (g_close_red_redundancy) {
         conn_settings.close_dgram_redundancy = XQC_RED_SET_CLOSE;
     }
@@ -7518,6 +7785,10 @@ int main(int argc, char *argv[]) {
 
     if (g_enable_fec) {
         conn_settings.scheduler_callback = xqc_backup_fec_scheduler_cb;
+    }
+
+    if (xqc_client_wlb_case()) {
+        conn_settings.scheduler_callback = xqc_wlb_scheduler_cb;
     }
 
    if (g_token_len > 0) {

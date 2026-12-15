@@ -71,9 +71,13 @@ xqc_test_mp21_make_conn(const xqc_test_mp21_conn_params_t *p)
     xqc_init_list_head(&conn->conn_paths_list);
     xqc_init_list_head(&conn->conn_closed_paths_list);
     /* mp21 L2: PATH_CIDS_BLOCKED handler walks conn->scid_set per-path
-     * cid_set_list; calloc-zeroed list head would crash list traversal. */
+     * cid_set_list; calloc-zeroed list head would crash list traversal.
+     * Both CID sets are valid, as after xqc_conn_create(), so that
+     * xqc_test_mp21_free_conn() can destroy what the tests add. */
     xqc_init_list_head(&conn->scid_set.cid_set_list);
     xqc_init_list_head(&conn->scid_set.abandoned_set_list);
+    xqc_init_list_head(&conn->dcid_set.cid_set_list);
+    xqc_init_list_head(&conn->dcid_set.abandoned_set_list);
 
     return conn;
 }
@@ -84,6 +88,9 @@ xqc_test_mp21_free_conn(xqc_connection_t *conn)
     if (conn == NULL) {
         return;
     }
+    /* the paths and CIDs that the tests added, as xqc_conn_destroy() */
+    xqc_destroy_cid_set(&conn->scid_set);
+    xqc_destroy_cid_set(&conn->dcid_set);
     if (conn->log) {
         free(conn->log);
     }
@@ -1591,6 +1598,123 @@ xqc_test_mp21_solo_frame_in_datagram_no_pv(void)
     xqc_test_mp21_free_conn(conn);
 }
 
+/* the wake_after of the last set_event_timer() call of the engine during
+ * the xqc_conn_create_path() of mp21_create_path_without_path_id(), 0 for
+ * none */
+static xqc_usec_t mp21_wake_after;
+
+static void
+mp21_record_event_timer(xqc_usec_t wake_after, void *engine_user_data)
+{
+    (void) engine_user_data;
+    mp21_wake_after = wake_after;
+}
+
+/*
+ * A client connection that negotiated multipath with version, at limits
+ * of 1 on both sides, asks for a new path and is refused. Without
+ * unused_path_id, path ID 1 has no connection ID sets: there is no path ID
+ * left. With it, path ID 1 has its sets, but no connection ID in them yet:
+ * the path ID is unused, and only its connection IDs are missing. The
+ * connection asks while it is quiet, in the wakeup queue until its next
+ * timer. The caller destroys the engine.
+ */
+static xqc_connection_t *
+mp21_create_path_without_path_id(xqc_multipath_version_t version,
+    int unused_path_id)
+{
+    uint64_t            path_id = 0;
+    xqc_connection_t   *conn;
+
+    conn = test_engine_connect();
+    CU_ASSERT_PTR_NOT_NULL_FATAL(conn);
+
+    conn->enable_multipath = XQC_CONN_MP_ENABLED;
+    conn->conn_settings.multipath_version = version;
+    conn->local_max_path_id = 1;
+    conn->remote_settings.init_max_path_id = 1;
+    conn->remote_max_path_id = 1;
+    conn->curr_max_path_id = 1;
+    if (unused_path_id) {
+        CU_ASSERT_EQUAL_FATAL(xqc_conn_add_path_cid_sets(conn, 1, 1), XQC_OK);
+    }
+
+    CU_ASSERT_FATAL((conn->conn_flag & XQC_CONN_FLAG_WAIT_WAKEUP) != 0);
+    conn->engine->eng_callback.set_event_timer = mp21_record_event_timer;
+    mp21_wake_after = 0;
+
+    CU_ASSERT_EQUAL(xqc_conn_create_path(conn->engine,
+                                         &conn->scid_set.user_scid,
+                                         &path_id, 0),
+                    -XQC_EMP_NO_AVAIL_PATH_ID);
+    CU_ASSERT_EQUAL(conn->conn_err, 0);
+    return conn;
+}
+
+/* draft-ietf-quic-multipath-21 Section 4.7: a path that cannot be opened
+ * for lack of a path ID is reported with PATHS_BLOCKED. */
+void
+xqc_test_mp21_paths_blocked_sent_on_draft21(void)
+{
+    xqc_connection_t   *conn;
+
+    conn = mp21_create_path_without_path_id(XQC_MULTIPATH_3E, 0);
+    CU_ASSERT_PTR_NOT_NULL(xqc_test_find_packet_with_frame(conn,
+                                           XQC_FRAME_BIT_PATHS_BLOCKED));
+    CU_ASSERT_NOT_EQUAL(conn->last_paths_blocked_sent_us, 0);
+    xqc_engine_destroy(conn->engine);
+}
+
+/* The PATHS_BLOCKED of a refused path leaves with the next run of the
+ * engine, as the packets of a new path do: the connection goes to the
+ * active queue, and the engine asks to run at once. On a quiet connection
+ * the frame would otherwise wait for the next timer of the connection, and
+ * so would the MAX_PATH_ID that answers it. */
+void
+xqc_test_mp21_paths_blocked_wakes_conn(void)
+{
+    xqc_connection_t   *conn;
+
+    conn = mp21_create_path_without_path_id(XQC_MULTIPATH_3E, 0);
+    CU_ASSERT_PTR_NOT_NULL(xqc_test_find_packet_with_frame(conn,
+                                           XQC_FRAME_BIT_PATHS_BLOCKED));
+    CU_ASSERT_TRUE((conn->conn_flag & XQC_CONN_FLAG_TICKING) != 0);
+    CU_ASSERT_EQUAL(mp21_wake_after, 1);
+    xqc_engine_destroy(conn->engine);
+}
+
+/* draft-ietf-quic-multipath-21 Section 3.2.1 has PATHS_BLOCKED for an
+ * endpoint that has no unused path ID left: a refusal while an unused path
+ * ID waits for its connection IDs sends none, and the ready_to_create_path
+ * notification is still due once they arrive. */
+void
+xqc_test_mp21_paths_blocked_not_sent_below_limit(void)
+{
+    xqc_connection_t   *conn;
+
+    conn = mp21_create_path_without_path_id(XQC_MULTIPATH_3E, 1);
+    CU_ASSERT_PTR_NULL(xqc_test_find_packet_with_frame(conn,
+                                       XQC_FRAME_BIT_PATHS_BLOCKED));
+    CU_ASSERT_EQUAL(conn->last_paths_blocked_sent_us, 0);
+    CU_ASSERT_TRUE((conn->conn_flag & XQC_CONN_FLAG_MP_WAIT_MP_READY) != 0);
+    xqc_engine_destroy(conn->engine);
+}
+
+/* Draft-10 has no PATHS_BLOCKED frame, and a draft-10 peer closes the
+ * connection on a frame type it does not know (RFC 9000 Section 12.4):
+ * the path is refused without one. */
+void
+xqc_test_mp21_paths_blocked_not_sent_on_draft10(void)
+{
+    xqc_connection_t   *conn;
+
+    conn = mp21_create_path_without_path_id(XQC_MULTIPATH_10, 0);
+    CU_ASSERT_PTR_NULL(xqc_test_find_packet_with_frame(conn,
+                                       XQC_FRAME_BIT_PATHS_BLOCKED));
+    CU_ASSERT_EQUAL(conn->last_paths_blocked_sent_us, 0);
+    xqc_engine_destroy(conn->engine);
+}
+
 /* mp21 L2 M3 — MAX_PATH_ID credit grant tests. Tests exercise the
  * xqc_try_grant_max_path_id() gate directly so they don't depend on a
  * fully-wired send queue. PATHS_BLOCKED end-to-end emission is covered
@@ -1709,10 +1833,7 @@ xqc_test_mp21_max_path_id_grant_rate_limited(void)
 
 /* Forge a minimal PATH_CHALLENGE-bearing QUIC packet view, with the
  * UDP-datagram size faked via packet_in->buf_size. The wire payload
- * is the 1-byte frame type followed by 8 bytes of opaque data; the
- * receive-side MTU check inspects buf_size (the bytes-from-pos count)
- * not the parsed-payload length, so a short payload is sufficient to
- * trigger the validation.
+ * is the 1-byte frame type followed by 8 bytes of opaque data.
  */
 static void
 mp21_forge_path_challenge_packet_in(xqc_packet_in_t *pi, unsigned char *frame_buf,
@@ -1731,19 +1852,14 @@ mp21_forge_path_challenge_packet_in(xqc_packet_in_t *pi, unsigned char *frame_bu
     pi->pi_path_id = path_id;
 }
 
-/* G-P2 (draft-21 §3.1 ¶6): a PATH_CHALLENGE received on a datagram
- * smaller than the 1200B minimum MTU MUST cause the receiver to
- * explicitly close the path via PATH_ABANDON. */
+/* draft-21 §3.1 ¶6 and RFC 9000 Section 8.2.1: a sub-1200 PATH_CHALLENGE on
+ * a new path still validating (a peer short of anti-amplification budget,
+ * which validates the 1200-byte MTU later) is answered, and the path keeps
+ * validating. */
 void
-xqc_test_mp21_path_challenge_1200b_validation(void)
+xqc_test_mp21_path_challenge_small_on_validating_path(void)
 {
-    xqc_test_mp21_conn_params_t p = {
-        .local_max_path_id = 4,
-        .remote_max_path_id = 4,
-        .scid_len = 8,
-        .dcid_len = 8,
-    };
-    xqc_connection_t *conn = xqc_test_mp21_make_conn(&p);
+    xqc_connection_t *conn = test_engine_connect();
     CU_ASSERT_PTR_NOT_NULL_FATAL(conn);
     conn->enable_multipath = 1;
 
@@ -1755,17 +1871,18 @@ xqc_test_mp21_path_challenge_1200b_validation(void)
     /* RFC 9000 §19.17: PATH_CHALLENGE = 1 type byte + 8 data bytes. */
     unsigned char frame_buf[1 + XQC_PATH_CHALLENGE_DATA_LEN];
     xqc_packet_in_t pi;
-
-    /* Sub-1200 datagram → path state advances to CLOSING (explicit close). */
     mp21_forge_path_challenge_packet_in(&pi, frame_buf, sizeof(frame_buf),
-                                        /*fake_datagram_size=*/1199, path->path_id);
+                                        /*fake_datagram_size=*/38, path->path_id);
 
-    xqc_int_t ret = xqc_process_path_challenge_frame(conn, &pi);
-    CU_ASSERT_EQUAL(ret, XQC_OK);
-    CU_ASSERT(path->path_state >= XQC_PATH_STATE_CLOSING);
+    CU_ASSERT_EQUAL(xqc_process_path_challenge_frame(conn, &pi), XQC_OK);
+    xqc_packet_out_t *po =
+        xqc_test_find_packet_with_frame(conn, XQC_FRAME_BIT_PATH_RESPONSE);
+    CU_ASSERT_PTR_NOT_NULL_FATAL(po);
+    CU_ASSERT_EQUAL(po->po_path_id, path->path_id);
+    CU_ASSERT_EQUAL(path->path_state, XQC_PATH_STATE_VALIDATING);
 
     xqc_test_helper_path_destroy(path);
-    xqc_test_mp21_free_conn(conn);
+    xqc_engine_destroy(conn->engine);
 }
 
 /* RFC 9000 Section 8.2.1: a sub-1200 PATH_CHALLENGE on an ACTIVE path (a
