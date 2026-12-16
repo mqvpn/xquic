@@ -824,6 +824,7 @@ after_decoder:
         || xqc_fec_blk_precedes(conn->fec_ctl->fec_max_fin_blk_id, block_id))
     {
         conn->fec_ctl->fec_max_fin_blk_id = block_id;
+        xqc_fec_ctl_flush_stale_blks(conn->fec_ctl);
     }
 }
 xqc_int_t

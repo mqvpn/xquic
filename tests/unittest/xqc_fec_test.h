@@ -6,13 +6,13 @@
 #define _XQC_FEC_TEST_H_INCLUDED_
 
 void xqc_test_fec();
+void xqc_test_fec_block_number_wrap(void);
+void xqc_test_fec_block_number_wrap_late_block(void);
+void xqc_test_fec_block_number_wrap_window(void);
+void xqc_test_fec_block_number_wrap_stale_block(void);
 void xqc_test_fec_final_scheme(void);
 void xqc_test_fec_final_scheme_out_of_range(void);
 
 void xqc_test_fec_repair_frame_past_packet(void);
-
-void xqc_test_fec_block_number_wrap(void);
-void xqc_test_fec_block_number_wrap_late_block(void);
-void xqc_test_fec_block_number_wrap_window(void);
 
 #endif 

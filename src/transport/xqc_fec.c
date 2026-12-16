@@ -14,6 +14,8 @@
 /* scheme values that fit in the 32-bit scheme sets of xqc_set_final_scheme() */
 #define XQC_FEC_SCHEME_SET_BITS 32
 #define MAX_FEC_CODE_RATE      (20)
+/* a quarter of the block number space, see xqc_fec_ctl_flush_stale_blks() */
+#define XQC_FEC_STALE_BLK_DISTANCE ((XQC_FEC_MAX_BLOCK_NUM + 1) / 4)
 
 /* the bit of a scheme in a scheme set, or 0 for a value that has none */
 static uint32_t
@@ -834,6 +836,35 @@ xqc_fec_blk_precedes(uint64_t block_id, uint64_t other_block_id)
     return distance != 0 && distance <= XQC_FEC_MAX_BLOCK_NUM / 2;
 }
 
+void
+xqc_fec_ctl_flush_stale_blks(xqc_fec_ctl_t *fec_ctl)
+{
+    uint64_t           stale_end;
+    xqc_list_head_t   *pos, *next;
+    xqc_fec_src_syb_t *src_symbol;
+    xqc_fec_rpr_syb_t *rpr_symbol;
+
+    /* the blocks that precede this number are stale */
+    stale_end
+        = (uint64_t)fec_ctl->fec_max_fin_blk_id - XQC_FEC_STALE_BLK_DISTANCE;
+
+    xqc_list_for_each_safe(pos, next, &fec_ctl->fec_recv_src_syb_list)
+    {
+        src_symbol = xqc_list_entry(pos, xqc_fec_src_syb_t, fec_list);
+        if (xqc_fec_blk_precedes(src_symbol->block_id, stale_end)) {
+            xqc_remove_src_symbol_from_list(fec_ctl, src_symbol);
+        }
+    }
+
+    xqc_list_for_each_safe(pos, next, &fec_ctl->fec_recv_rpr_syb_list)
+    {
+        rpr_symbol = xqc_list_entry(pos, xqc_fec_rpr_syb_t, fec_list);
+        if (xqc_fec_blk_precedes(rpr_symbol->block_id, stale_end)) {
+            xqc_remove_rpr_symbol_from_list(fec_ctl, rpr_symbol);
+        }
+    }
+}
+
 xqc_int_t
 xqc_fec_ctl_init_recv_params(xqc_fec_ctl_t *fec_ctl, uint64_t block_id)
 {
@@ -1292,36 +1323,38 @@ xqc_int_t
 xqc_get_min_src_blk_num(xqc_connection_t *conn)
 {
     xqc_list_head_t   *pos;
-    xqc_fec_src_syb_t *src_symbol;
-    xqc_int_t          oldest = -1;
+    xqc_fec_src_syb_t *src_symbol, *oldest = NULL;
 
     xqc_list_for_each(pos, &conn->fec_ctl->fec_recv_src_syb_list)
     {
         src_symbol = xqc_list_entry(pos, xqc_fec_src_syb_t, fec_list);
-        if (oldest == -1 || xqc_fec_blk_precedes(src_symbol->block_id, oldest))
+        if (oldest == NULL
+            || xqc_fec_blk_precedes(src_symbol->block_id, oldest->block_id))
         {
-            oldest = src_symbol->block_id;
+            oldest = src_symbol;
         }
     }
-    return oldest;
+
+    return oldest == NULL ? -1 : oldest->block_id;
 }
 
 xqc_int_t
 xqc_get_min_rpr_blk_num(xqc_connection_t *conn)
 {
     xqc_list_head_t   *pos;
-    xqc_fec_rpr_syb_t *rpr_symbol;
-    xqc_int_t          oldest = -1;
+    xqc_fec_rpr_syb_t *rpr_symbol, *oldest = NULL;
 
     xqc_list_for_each(pos, &conn->fec_ctl->fec_recv_rpr_syb_list)
     {
         rpr_symbol = xqc_list_entry(pos, xqc_fec_rpr_syb_t, fec_list);
-        if (oldest == -1 || xqc_fec_blk_precedes(rpr_symbol->block_id, oldest))
+        if (oldest == NULL
+            || xqc_fec_blk_precedes(rpr_symbol->block_id, oldest->block_id))
         {
-            oldest = rpr_symbol->block_id;
+            oldest = rpr_symbol;
         }
     }
-    return oldest;
+
+    return oldest == NULL ? -1 : oldest->block_id;
 }
 
 
