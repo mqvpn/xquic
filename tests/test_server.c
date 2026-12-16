@@ -3753,6 +3753,19 @@ main(int argc, char *argv[])
         conn_settings.max_streams_bidi = 1;
     }
 
+    /*
+     * cases 1303/1304: path IDs 0 and 1 only, below the client's limit;
+     * 1303 grants more path IDs on PATHS_BLOCKED. Case 1306 keeps the
+     * default limit of 8 and grants up to 16, the client's own limit.
+     */
+    if (g_test_case == 1303 || g_test_case == 1304) {
+        conn_settings.init_max_path_id = 1;
+    }
+
+    if (g_test_case == 1303 || g_test_case == 1306) {
+        conn_settings.max_path_id_grant_max_value = 16;
+    }
+
     xqc_config_t config;
     if (xqc_engine_get_default_config(&config, XQC_ENGINE_SERVER) < 0) {
         return -1;
