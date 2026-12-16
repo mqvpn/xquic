@@ -872,6 +872,125 @@ xqc_test_wlb_recovery_queued_return_sheds_flow(void)
     wlb_test_teardown(&f);
 }
 
+#define WLB_TEST_LIGHT_GAP_US 20000
+
+/* A light flow, `steps` steps of 100 ms of it: one datagram every 20 ms,
+ * acknowledged at once. The paths stay application-limited, and a round of
+ * WLB_QUANTUM_TOTAL payload opportunities lasts 2 s, longer than the gap
+ * between two passes. *pinned is the path of the flow's last datagram. */
+static void
+wlb_test_run_light_flow(wlb_test_fixture_t *f, uint32_t flow, int steps,
+                        uint64_t *pinned)
+{
+    int datagrams = steps * (int)(WLB_TEST_STEP_US / WLB_TEST_LIGHT_GAP_US);
+
+    for (int i = 0; i < datagrams; i++) {
+        uint64_t path_id = wlb_test_invoke(f, flow);
+
+        CU_ASSERT_NOT_EQUAL(path_id, UINT64_MAX);
+        for (int j = 0; j < f->n_paths_owned; j++) {
+            if (f->paths[j].path_id == path_id) {
+                wlb_test_record_delivery(f, j, WLB_TEST_PACKET_BYTES);
+                *pinned = path_id;
+            }
+        }
+        wlb_test_clock_advance(WLB_TEST_LIGHT_GAP_US);
+    }
+}
+
+/* Two equal links, application-limited. A light flow is pinned to path 0
+ * for 3 s, path 0 goes silent for 4.5 s, long enough for path 1 to end its
+ * warm-up while it carries the flow, and comes back half a second ahead of
+ * a sweep with srtt `srtt_back`. The flow is pinned back to it at once.
+ * The clock is left at the sweep, which runs the first pass. */
+static void
+wlb_test_light_flow_return(wlb_test_fixture_t *f, uint32_t flow,
+                           xqc_usec_t srtt_back, uint64_t *pinned)
+{
+    wlb_test_add_path(f, 0, 25000, 64 * 1024, 0);
+    wlb_test_add_path(f, 1, 25000, 64 * 1024, 0);
+    for (int i = 0; i < 2; i++) {
+        f->send_ctls[i].ctl_minrtt = 25000;
+        f->send_ctls[i].ctl_app_limited = 1;
+    }
+
+    wlb_test_run_light_flow(f, flow, 30, pinned);
+    CU_ASSERT_EQUAL(*pinned, 0);
+
+    f->send_ctls[0].ctl_pto_count = 3;
+    wlb_test_run_light_flow(f, flow, 45, pinned);
+    CU_ASSERT_EQUAL(*pinned, 1);
+
+    f->send_ctls[0].ctl_pto_count = 0;
+    f->send_ctls[0].ctl_srtt = srtt_back;
+    wlb_test_run_light_flow(f, flow, 5, pinned);
+    CU_ASSERT_EQUAL(*pinned, 0);
+}
+
+/* The returned path comes back with srtt ten times its floor, as after the
+ * RTT reset of persistent congestion: the first pass reads a queue and, the
+ * path being the returned one, lets it keep the flow. The srtt is back at
+ * its floor by the next pass, a second later, before the light flow has
+ * ended a round: that pass weighs the paths afresh, equal, and leaves the
+ * flow where it is. */
+void
+xqc_test_wlb_recovery_light_flow_keeps_drained_return(void)
+{
+    wlb_test_fixture_t f;
+    wlb_test_setup(&f);
+
+    const uint32_t flow = 0x4e000001;
+    uint64_t pinned = UINT64_MAX;
+
+    wlb_test_light_flow_return(&f, flow, 250000, &pinned);
+
+    /* the sweep sees the return; the first pass */
+    wlb_test_run_light_flow(&f, flow, 5, &pinned);
+    CU_ASSERT_EQUAL(pinned, 0);
+
+    f.send_ctls[0].ctl_srtt = 25000;
+
+    /* the second pass */
+    wlb_test_run_light_flow(&f, flow, 10, &pinned);
+    CU_ASSERT_EQUAL(pinned, 0);
+
+    wlb_test_run_light_flow(&f, flow, 100, &pinned);
+    CU_ASSERT_EQUAL(pinned, 0);
+
+    wlb_test_teardown(&f);
+}
+
+/* The returned path comes back without a queue and keeps the flow at the
+ * first pass. A standing queue builds on it before the next pass, srtt ten
+ * times its floor: that pass weighs the paths afresh and moves the flow to
+ * the other path. */
+void
+xqc_test_wlb_recovery_light_flow_leaves_queued_return(void)
+{
+    wlb_test_fixture_t f;
+    wlb_test_setup(&f);
+
+    const uint32_t flow = 0x4f000001;
+    uint64_t pinned = UINT64_MAX;
+
+    wlb_test_light_flow_return(&f, flow, 25000, &pinned);
+
+    /* the sweep sees the return; the first pass */
+    wlb_test_run_light_flow(&f, flow, 5, &pinned);
+    CU_ASSERT_EQUAL(pinned, 0);
+
+    f.send_ctls[0].ctl_srtt = 250000;
+
+    /* the second pass */
+    wlb_test_run_light_flow(&f, flow, 10, &pinned);
+    CU_ASSERT_EQUAL(pinned, 1);
+
+    wlb_test_run_light_flow(&f, flow, 100, &pinned);
+    CU_ASSERT_EQUAL(pinned, 1);
+
+    wlb_test_teardown(&f);
+}
+
 /* rev6: the n_paths==1 fast path must NOT pin the flow — otherwise when a
  * secondary path appears later, the flow is stuck on paths[0] forever
  * (a path that appears without a loss moves no pin).
