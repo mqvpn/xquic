@@ -158,6 +158,15 @@ xqc_int_t xqc_fec_ctl_init_send_params(xqc_connection_t *conn, uint8_t bm_idx);
 
 xqc_int_t xqc_fec_ctl_init_recv_params(xqc_fec_ctl_t *fec_ctl, uint64_t block_id);
 
+/*
+ * Block numbers are 24 bits wide (XQC_FEC_MAX_BLOCK_NUM), and the sender
+ * starts them again from its block mode once they near the end
+ * (xqc_fec_ctl_init_send_params()). The receiver orders them as serial
+ * numbers (RFC 1982): a block precedes another one when the other follows
+ * it by less than half the number space.
+ */
+xqc_bool_t xqc_fec_blk_precedes(uint64_t block_id, uint64_t other_block_id);
+
 unsigned char *xqc_get_fec_scheme_str(xqc_fec_schemes_e scheme);
 
 unsigned char *xqc_get_fec_mp_mode_str(xqc_fec_ctl_t *fec_ctl);
