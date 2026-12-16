@@ -163,3 +163,11 @@ following beyond what upstream documents:
   `xqc_h3_ctx_destroy()` as well.
 - mqvpn maps its INFO log level to xquic WARN; WARN-level logging must not
   be per-packet.
+
+## Experimental BBRv3
+
+The optional XQC_ENABLE_BBR3 controller follows draft-ietf-ccwg-bbr-07.
+Each send_ctl owns the model. The loss detector passes physical packet
+snapshots before recycling. Cross-path ACKs can sample delivery without
+refreshing the RTT filter. See [validation status](../../docs/bbr3/README.md)
+before using the experimental callback.

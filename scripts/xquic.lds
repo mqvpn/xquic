@@ -69,6 +69,7 @@ XQUIC_VERS_1.0 {
         xqc_conn_get_stats;
         xqc_bbr_cb;
         xqc_bbr2_cb;
+        xqc_bbr3_cb;
         xqc_reno_cb;
         xqc_cubic_cb;
         xqc_minrtt_scheduler_cb;

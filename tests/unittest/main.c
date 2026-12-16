@@ -27,6 +27,16 @@
 #include "xqc_reno_test.h"
 #include "xqc_cubic_test.h"
 #include "xqc_bbr2_test.h"
+#ifdef XQC_ENABLE_BBR3
+void xqc_test_bbr3(void);
+void xqc_test_bbr3_options(void);
+void xqc_test_bbr3_delay(void);
+void xqc_test_bbr3_rapid(void);
+void xqc_test_bbr3_loss(void);
+void xqc_test_bbr3_mp(void);
+void xqc_test_bbr3_trace(void);
+void xqc_test_bbr3_events(void);
+#endif
 #include "xqc_bbr_test.h"
 #include "xqc_packet_test.h"
 #include "xqc_stream_frame_test.h"
@@ -491,6 +501,16 @@ main(int argc, char *argv[])
         || !CU_add_test(pSuite, "xqc_test_cubic_loss_ssthresh_min_clamp",
                         xqc_test_cubic_loss_ssthresh_min_clamp)
         || !CU_add_test(pSuite, "xqc_test_cubic_init_cwnd", xqc_test_cubic_init_cwnd)
+#ifdef XQC_ENABLE_BBR3
+        || !CU_add_test(pSuite, "xqc_test_bbr3", xqc_test_bbr3)
+        || !CU_add_test(pSuite, "xqc_test_bbr3_options", xqc_test_bbr3_options)
+        || !CU_add_test(pSuite, "xqc_test_bbr3_rapid", xqc_test_bbr3_rapid)
+        || !CU_add_test(pSuite, "xqc_test_bbr3_delay", xqc_test_bbr3_delay)
+        || !CU_add_test(pSuite, "xqc_test_bbr3_loss", xqc_test_bbr3_loss)
+        || !CU_add_test(pSuite, "xqc_test_bbr3_mp", xqc_test_bbr3_mp)
+        || !CU_add_test(pSuite, "xqc_test_bbr3_trace", xqc_test_bbr3_trace)
+        || !CU_add_test(pSuite, "xqc_test_bbr3_events", xqc_test_bbr3_events)
+#endif
         || !CU_add_test(pSuite, "xqc_test_bbr2_probe_wait_fast_convergence", xqc_test_bbr2_probe_wait_fast_convergence)
         || !CU_add_test(pSuite, "xqc_test_bbr2_probe_wait_bounds", xqc_test_bbr2_probe_wait_bounds)
         || !CU_add_test(pSuite, "xqc_test_bbr_rttvar_compensation", xqc_test_bbr_rttvar_compensation)

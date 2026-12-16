@@ -961,6 +961,7 @@ typedef enum {
  */
 typedef struct xqc_cc_params_s {
     uint32_t customize_on;
+    /** BBRv3 uses a fixed initial window of 10 x 1200 bytes. */
     uint32_t init_cwnd;
     uint32_t min_cwnd;
     uint32_t expect_bw;
@@ -1094,6 +1095,19 @@ typedef struct xqc_congestion_control_callback_s {
 
 #ifdef XQC_ENABLE_RENO
 XQC_EXPORT_PUBLIC_API XQC_EXTERN const xqc_cong_ctrl_callback_t xqc_reno_cb;
+#endif
+#ifdef XQC_ENABLE_BBR3
+/* Experimental RTT exits for STARTUP and ProbeBW UP. */
+#define XQC_BBR3_FLAG_DELAY_EXIT 0x100u
+#define XQC_BBR3_FLAG_HYSTART    0x200u
+#define XQC_BBR3_FLAG_FEEDBACK   0x400u
+#define XQC_BBR3_FLAG_PTO_SEED   0x800u
+#define XQC_BBR3_FLAG_RANGES     0x1000u
+/* Independent exits. DELAY_EXIT still enables both. */
+#define XQC_BBR3_FLAG_DELAY_STARTUP 0x2000u
+#define XQC_BBR3_FLAG_DELAY_UP      0x4000u
+#define XQC_BBR3_FLAG_RAPID         0x8000u
+XQC_EXPORT_PUBLIC_API XQC_EXTERN const xqc_cong_ctrl_callback_t xqc_bbr3_cb;
 #endif
 #ifdef XQC_ENABLE_BBR2
 XQC_EXPORT_PUBLIC_API XQC_EXTERN const xqc_cong_ctrl_callback_t xqc_bbr2_cb;
