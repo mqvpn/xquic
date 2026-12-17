@@ -26,6 +26,12 @@ case_transport_stream_stream_full_budget_duplicate()
     "${binary}" -x 757
 }
 
+case_transport_stream_conn_window_stalled_reader()
+{
+    local binary="$(case_test_build_dir "${ROOT_DIR}")/tests/test_transport_recv"
+    "${binary}" -x 758
+}
+
 case_transport_stream_stream_full_budget_new_frame()
 {
     local binary="$(case_test_build_dir "${ROOT_DIR}")/tests/test_transport_recv"
@@ -1162,6 +1168,8 @@ case_test_case "conn_full_budget_new_frame" --id 756 \
     --run case_transport_stream_conn_full_budget_new_frame
 case_test_case "stream_full_budget_duplicate" --id 757 \
     --run case_transport_stream_stream_full_budget_duplicate
+case_test_case "conn_window_stalled_reader" --id 758 \
+    --run case_transport_stream_conn_window_stalled_reader
 case_test_case "stream_full_budget_new_frame" --id 759 \
     --run case_transport_stream_stream_full_budget_new_frame
 

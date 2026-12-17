@@ -719,6 +719,8 @@ xqc_conn_init_trans_settings(xqc_connection_t *conn)
                            ls->max_streams_uni * ls->max_stream_data_uni;
         }
     }
+    /* no more window than the node cap can buffer (RFC 9000 Section 21.7) */
+    ls->max_data = xqc_min(ls->max_data, xqc_conn_recv_window_limit(conn));
 
     ls->max_idle_timeout = conn->conn_settings.idle_time_out;
 

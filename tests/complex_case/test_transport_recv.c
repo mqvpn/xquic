@@ -21,7 +21,12 @@
 #define TR_CONN_DUPLICATE 755
 #define TR_CONN_NEW 756
 #define TR_STREAM_DUPLICATE 757
+#define TR_CONN_WINDOW 758
 #define TR_STREAM_NEW 759
+
+/* case 758: the server's node cap and its window, 512 bytes a node */
+#define TR_WINDOW_FRAMES 2048
+#define TR_WINDOW_BYTES (TR_WINDOW_FRAMES * 512)
 
 #define TR_CHECK(expr)                                                         \
     do {                                                                       \
@@ -235,6 +240,23 @@ tr_response_count(tr_endpoint_t *server)
     return count;
 }
 
+/* Send through flow control until the server read `total`, for `ms` ms. */
+static void
+tr_send_until(tr_endpoint_t *client, tr_endpoint_t *server,
+              xqc_stream_t *stream, uint64_t *sent, uint64_t total, int ms)
+{
+    static unsigned char data[16384];
+    for (int t = 0; t < ms && server->read_bytes < total; t += 10) {
+        ssize_t n = 1;
+        while (n > 0 && *sent < total && client->conn != NULL) {
+            n = xqc_stream_send(stream, data,
+                                xqc_min(sizeof(data), total - *sent), 0);
+            *sent += n > 0 ? n : 0;
+        }
+        tr_pump(client, server, 10);
+    }
+}
+
 static int
 tr_run(int id)
 {
@@ -248,6 +270,10 @@ tr_run(int id)
     client.base.socket.fd = server.base.socket.fd = -1;
     TR_CHECK(tr_init(&server, XQC_ENGINE_SERVER) == XQC_OK);
     TR_CHECK(tr_init(&client, XQC_ENGINE_CLIENT) == XQC_OK);
+    if (id == TR_CONN_WINDOW) {
+        server.base.engine->default_conn_settings.max_buffered_stream_frames
+            = TR_WINDOW_FRAMES;
+    }
     const xqc_cid_t *cid = xqc_connect(
         client.base.engine, &client.base.engine->default_conn_settings, NULL, 0,
         "localhost", 0, &ssl, (struct sockaddr *)&server.base.local,
@@ -300,6 +326,38 @@ tr_run(int id)
         TR_CHECK(client.conn->conn_initial_path->path_send_ctl
                      ->ctl_largest_acked[XQC_PNS_APP_DATA]
                  >= pn);
+    } else if (id == TR_CONN_WINDOW) {
+        /*
+         * A reader that stops must not let its peer reach the node cap: the
+         * window holds the peer to TR_WINDOW_BYTES of unread data, which
+         * packet-sized frames store in fewer nodes than the cap. The second
+         * round stalls again after reading has resized the window.
+         */
+        uint64_t sent = 0;
+        for (int round = 1; round <= 2; round++) {
+            uint64_t total = round * 4 * (uint64_t)TR_WINDOW_BYTES;
+            server.read_enabled = 0;
+            tr_send_until(&client, &server, stream, &sent, total, 1000);
+            TR_CHECK(client.conn != NULL && server.conn != NULL);
+            fprintf(
+                stderr,
+                "stall|round:%d|sent:%llu|unread:%llu|nodes:%llu|err:%d|\n",
+                round, (unsigned long long)sent,
+                (unsigned long long)(server.conn->conn_flow_ctl.fc_data_recved
+                                     - server.conn->conn_flow_ctl.fc_data_read),
+                (unsigned long long)server.conn->buffered_stream_frame_count,
+                server.closing_error);
+            TR_CHECK(client.closing_error == 0 && server.closing_error == 0);
+            TR_CHECK(sent < total);
+            TR_CHECK(server.conn->conn_flow_ctl.fc_data_recved
+                         - server.conn->conn_flow_ctl.fc_data_read
+                     <= TR_WINDOW_BYTES);
+            server.read_enabled = 1;
+            xqc_engine_remove_wakeup_queue(server.base.engine, server.conn);
+            xqc_engine_add_active_queue(server.base.engine, server.conn);
+            tr_send_until(&client, &server, stream, &sent, total, 10000);
+            TR_CHECK(sent == total && server.read_bytes == total);
+        }
     } else {
         int per_stream = id == TR_STREAM_DUPLICATE || id == TR_STREAM_NEW;
         int duplicate = id == TR_CONN_DUPLICATE || id == TR_STREAM_DUPLICATE;
@@ -417,7 +475,7 @@ main(int argc, char **argv)
     int id = atoi(argv[2]);
     if (id != TR_PATH_NORMAL && id != TR_PATH_FULL && id != TR_CONN_DUPLICATE
         && id != TR_CONN_NEW && id != TR_STREAM_DUPLICATE
-        && id != TR_STREAM_NEW)
+        && id != TR_CONN_WINDOW && id != TR_STREAM_NEW)
     {
         return 2;
     }

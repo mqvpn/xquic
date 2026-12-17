@@ -596,6 +596,8 @@ xqc_stream_do_recv_conn_flow_ctl(xqc_stream_t *stream)
         fc->fc_recv_windows_size =
             xqc_max(fc->fc_recv_windows_size, XQC_CONN_RATE_WIN(conn, max_srtt));
     }
+    fc->fc_recv_windows_size
+        = xqc_min(fc->fc_recv_windows_size, xqc_conn_recv_window_limit(conn));
 
     /*
      * Extend credit net of unread bytes; waiting for DATA_BLOCKED is not
@@ -648,6 +650,8 @@ xqc_stream_do_recv_conn_flow_ctl(xqc_stream_t *stream)
                     "|conn_level|fc_win_update|old_fc_win:%ui|fc_win:%ui|", old_fc_win,
                     fc->fc_recv_windows_size);
         }
+        fc->fc_recv_windows_size = xqc_min(fc->fc_recv_windows_size,
+                                           xqc_conn_recv_window_limit(conn));
 
         available_window = fc->fc_max_data_can_recv - fc->fc_data_read;
         if (fc->fc_recv_windows_size > available_window) {

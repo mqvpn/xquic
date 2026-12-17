@@ -957,6 +957,8 @@ main(int argc, char *argv[])
         || !CU_add_test(pSuite, "xqc_test_conn_credit_repeated_reset_is_not_rechecked", xqc_test_conn_credit_repeated_reset_is_not_rechecked)
         || !CU_add_test(pSuite, "xqc_test_conn_window_resize_boundary_is_strictly_more_than_half", xqc_test_conn_window_resize_boundary_is_strictly_more_than_half)
         || !CU_add_test(pSuite, "xqc_test_conn_window_not_resized_by_reads_with_receive_rate", xqc_test_conn_window_not_resized_by_reads_with_receive_rate)
+        || !CU_add_test(pSuite, "xqc_test_conn_window_limited_by_frame_cap",
+                        xqc_test_conn_window_limited_by_frame_cap)
         || !CU_add_test(pSuite, "xqc_test_flow_ctl_fin_without_credit",
                         xqc_test_flow_ctl_fin_without_credit)
         || !CU_add_test(pSuite, "xqc_test_flow_ctl_fin_blocked",
