@@ -14,6 +14,7 @@ void xqc_test_datagram_backlog_cap();
 void xqc_test_datagram_backlog_time_cap();
 void xqc_test_datagram_backlog_time_cap_bounds();
 void xqc_test_datagram_backlog_time_cap_working_paths();
+void xqc_test_datagram_backlog_time_cap_path_share();
 void xqc_test_datagram_backlog_cap_ignores_stream();
 void xqc_test_datagram_backlog_cap_skips_0rtt_resend();
 void xqc_test_datagram_backlog_cap_refill_not_app_limited();

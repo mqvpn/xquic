@@ -1528,7 +1528,8 @@ typedef struct xqc_conn_settings_s {
      * down (256 packets are 30 ms at 100 Mbit/s); this one bounds it in
      * time, whatever their rate, and the application keeps the rest, where
      * it can serve its flows in turn. A path works while it is active, not
-     * frozen, and not timing out.
+     * frozen, and not timing out, and is given no more of the backlog than
+     * it sends in that time.
      */
     uint32_t max_dgram_unsent_time_us;
     /**

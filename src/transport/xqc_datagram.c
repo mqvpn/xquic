@@ -19,6 +19,10 @@
  * computed: one pacing granularity, as old as the estimates it reads */
 #define XQC_DGRAM_UNSENT_CAP_AGE_US 1000
 
+/* The fewest bytes, in packets, that a path holds under
+ * max_dgram_unsent_time_us (xqc_datagram_path_backlog_full) */
+#define XQC_DGRAM_PATH_MIN_PACKETS 2
+
 /*
  * The DATAGRAM backlog cap, 0 for none: max_dgram_unsent_packets, and with
  * max_dgram_unsent_time_us, the packets that the working paths
@@ -70,6 +74,32 @@ xqc_datagram_backlog_cap_expire(xqc_connection_t *conn, xqc_usec_t now)
         sq->sndq_dgram_cap_valid = XQC_FALSE;
         sq->sndq_dgram_cap_time = now;
     }
+}
+
+/*
+ * A path takes DATAGRAMs from the connection queue while those it holds go
+ * out within max_dgram_unsent_time_us at its bandwidth estimate (and at
+ * least XQC_DGRAM_PATH_MIN_PACKETS of them). The backlog cap counts the
+ * datagrams of every path: one path's queue beyond that time would keep
+ * the backlog full, and the application waiting, while the other paths
+ * have nothing to send. A datagram that no path takes waits in the
+ * connection queue for the first path with room.
+ */
+xqc_bool_t
+xqc_datagram_path_backlog_full(xqc_path_ctx_t *path)
+{
+    xqc_connection_t *conn = path->parent_conn;
+    uint64_t          time_us = conn->conn_settings.max_dgram_unsent_time_us;
+    uint64_t          limit;
+
+    if (time_us == 0) {
+        return XQC_FALSE;
+    }
+    limit = xqc_send_ctl_get_est_bw(path->path_send_ctl) / 1000 * time_us
+            / 1000;
+    limit = xqc_max(limit, (uint64_t)XQC_DGRAM_PATH_MIN_PACKETS
+                           * xqc_conn_get_mss(conn));
+    return path->path_schedule_bytes >= limit;
 }
 
 /* The DATAGRAM backlog cap (xqc_datagram_backlog_cap) is reached. */

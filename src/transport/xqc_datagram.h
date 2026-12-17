@@ -37,6 +37,10 @@ xqc_bool_t xqc_datagram_notify_backlog_drained(xqc_connection_t *conn);
  * again from the paths' estimates. */
 void xqc_datagram_backlog_cap_expire(xqc_connection_t *conn, xqc_usec_t now);
 
+/* The datagrams scheduled on the path go out in max_dgram_unsent_time_us
+ * or more at its bandwidth estimate: it takes no more for now. */
+xqc_bool_t xqc_datagram_path_backlog_full(xqc_path_ctx_t *path);
+
 xqc_int_t xqc_datagram_notify_loss(xqc_connection_t *conn, xqc_packet_out_t *po);
 
 void xqc_datagram_notify_ack(xqc_connection_t *conn, xqc_packet_out_t *po);

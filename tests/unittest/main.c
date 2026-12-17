@@ -1211,6 +1211,8 @@ main(int argc, char *argv[])
                         xqc_test_datagram_backlog_time_cap_bounds)
         || !CU_add_test(pSuite, "xqc_test_datagram_backlog_time_cap_working_paths",
                         xqc_test_datagram_backlog_time_cap_working_paths)
+        || !CU_add_test(pSuite, "xqc_test_datagram_backlog_time_cap_path_share",
+                        xqc_test_datagram_backlog_time_cap_path_share)
         || !CU_add_test(pSuite, "xqc_test_datagram_backlog_cap_ignores_stream",
                         xqc_test_datagram_backlog_cap_ignores_stream)
         || !CU_add_test(pSuite, "xqc_test_datagram_backlog_cap_skips_0rtt_resend",

@@ -556,6 +556,91 @@ xqc_test_datagram_backlog_time_cap_working_paths()
     xqc_engine_destroy(conn->engine);
 }
 
+/* the DATAGRAM packets in a path's send buffer */
+static int
+xqc_test_dgram_scheduled_on(xqc_path_ctx_t *path)
+{
+    xqc_list_head_t  *pos;
+    xqc_packet_out_t *po;
+    int               n = 0;
+
+    xqc_list_for_each(pos, &path->path_schedule_buf[XQC_SEND_TYPE_NORMAL]) {
+        po = xqc_list_entry(pos, xqc_packet_out_t, po_list);
+        n += (po->po_frame_types & XQC_FRAME_BIT_DATAGRAM) ? 1 : 0;
+    }
+    return n;
+}
+
+/*
+ * Two paths of 100 packets per 10 ms (cwnd / srtt) and a backlog of 100
+ * DATAGRAMs of nearly a full packet each, under a time cap of time_us or,
+ * with 0, a packet cap of 100; one pass of the scheduler, nothing sent. The
+ * datagrams each path then holds, those left in the connection queue, the
+ * size of each packet and the MSS the estimates are counted in.
+ */
+static void
+xqc_test_dgram_share(uint32_t time_us, int *s0, int *s1, int *queued,
+    uint64_t *size, uint64_t *mss)
+{
+    xqc_connection_t *conn;
+    xqc_path_ctx_t   *p1;
+    xqc_packet_out_t *po;
+    unsigned char     data[1200] = {0};
+    uint64_t          id;
+    size_t            len;
+    int               n;
+
+    conn = xqc_test_dgram_time_cap_conn(100, time_us ? 0 : 100, time_us);
+    p1 = xqc_test_dgram_time_cap_add_path(conn, 100);
+    *mss = xqc_conn_get_mss(conn);
+    len = xqc_min(sizeof(data), *mss - 64);
+    conn->engine->eng_flag |= XQC_ENG_FLAG_RUNNING;
+    for (n = 0; n < 300; n++) {
+        if (xqc_datagram_send(conn, data, len, &id, XQC_DATA_QOS_HIGH)
+            != XQC_OK)
+        {
+            break;
+        }
+    }
+    conn->engine->eng_flag &= ~XQC_ENG_FLAG_RUNNING;
+    CU_ASSERT_EQUAL(n, 100);
+    po = xqc_test_first_unsent_dgram(conn);
+    CU_ASSERT_FATAL(po != NULL);
+    *size = po->po_used_size;
+
+    xqc_conn_schedule_packets_to_paths(conn);
+    *s0 = xqc_test_dgram_scheduled_on(conn->conn_initial_path);
+    *s1 = xqc_test_dgram_scheduled_on(p1);
+    *queued = (int)xqc_send_queue_get_dgram_unsent_num(conn->conn_send_queue)
+              - *s0 - *s1;
+    xqc_engine_destroy(conn->engine);
+}
+
+/*
+ * Under the time cap a path takes from the connection queue the datagrams
+ * it sends in that time at its estimate: at a cap of 5 ms the first of two
+ * equal paths stops at 5 ms of its 100 packets per 10 ms, in bytes, and the
+ * second takes the rest, where the first alone would take nearly all of the
+ * 100, its window having room for them. Without the time cap, only the
+ * window limits a path.
+ */
+void
+xqc_test_datagram_backlog_time_cap_path_share()
+{
+    int      s0, s1, queued;
+    uint64_t size, mss;
+
+    xqc_test_dgram_share(5000, &s0, &s1, &queued, &size, &mss);
+    CU_ASSERT_EQUAL(s0, (50 * mss + size - 1) / size);
+    CU_ASSERT_EQUAL(s1, 100 - s0);
+    CU_ASSERT_EQUAL(queued, 0);
+
+    xqc_test_dgram_share(0, &s0, &s1, &queued, &size, &mss);
+    CU_ASSERT_EQUAL(s0 + s1, 100);
+    CU_ASSERT(s0 > 50);
+    CU_ASSERT_EQUAL(queued, 0);
+}
+
 /* unsent stream packets do not hold DATAGRAM writes back: 3 of each, a cap
  * of 4, and the write goes through */
 void
