@@ -9,6 +9,7 @@
 #include "xqc_common_test.h"
 #include "xqc_test_clock.h"
 #include "src/transport/xqc_conn.h"
+#include "src/transport/xqc_engine.h"
 #include "src/transport/xqc_cid.h"
 #include "src/transport/xqc_multipath.h"
 
@@ -1279,6 +1280,25 @@ xqc_test_tls_process_truncated_crypto_handshake()
     }
     CU_ASSERT(ttbuf_cli->new_session_ticket != NULL);
     CU_ASSERT(ttbuf_cli->new_session_ticket_len > 0);
+
+    /* Exercise the client configuration copy with a real ticket. */
+    for (int resume = 0; resume <= 1; resume++) {
+        xqc_engine_t *engine = test_create_engine();
+        CU_ASSERT_PTR_NOT_NULL_FATAL(engine);
+        xqc_conn_settings_t cs = {.proto_version = XQC_VERSION_V1};
+        xqc_conn_ssl_config_t ssl = {0};
+        if (resume) {
+            ssl.session_ticket_data = (char *)ttbuf_cli->new_session_ticket;
+            ssl.session_ticket_len = ttbuf_cli->new_session_ticket_len;
+        }
+        const xqc_cid_t *cid = xqc_connect(engine, &cs, NULL, 0,
+            "test.xquic.com", 0, &ssl, NULL, 0, "transport", NULL);
+        CU_ASSERT_PTR_NOT_NULL_FATAL(cid);
+        xqc_connection_t *conn = xqc_engine_conns_hash_find(engine, cid, 's');
+        CU_ASSERT_PTR_NOT_NULL_FATAL(conn);
+        CU_ASSERT_EQUAL(xqc_tls_is_ready_to_send_early_data(conn->tls), resume);
+        xqc_engine_destroy(engine);
+    }
 
     /* 0-RTT and Resumption */
     tls_config.session_ticket = ttbuf_cli->new_session_ticket;
