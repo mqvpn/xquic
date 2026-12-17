@@ -133,4 +133,10 @@ void xqc_test_effective_pto_count_bounds(void);
 void xqc_test_effective_pto_count_pmtud_probes_idle(void);
 void xqc_test_effective_pto_count_silent_path_after_probes(void);
 
+/*
+ * The ACK Delay of an ACK frame tells the congestion controller whether the
+ * RTT sample of that ACK holds a delay of the peer (RFC 9000 13.2.5).
+ */
+void xqc_test_send_ctl_rtt_sample_ack_delay(void);
+
 #endif
