@@ -32,10 +32,32 @@ typedef struct xqc_send_queue_s {
     xqc_bool_t                  sndq_full;
     /* a DATAGRAM write was refused at max_dgram_unsent_packets */
     xqc_bool_t                  sndq_dgram_backlog_full;
+    /* the application writes from dgram_write_notify, after its writes were
+     * refused at the cap (xqc_datagram_notify_backlog_drained) */
+    xqc_bool_t                  sndq_dgram_refilling;
     /* DATAGRAM packets written and not sent yet (XQC_POF_DGRAM_UNSENT) */
     uint64_t                    sndq_dgram_unsent;
+    /* the backlog cap of max_dgram_unsent_time_us while
+     * sndq_dgram_cap_valid, and the start of the engine pass that marked it
+     * to compute (xqc_datagram_backlog_cap_expire) */
+    uint64_t                    sndq_dgram_cap;
+    xqc_bool_t                  sndq_dgram_cap_valid;
+    xqc_usec_t                  sndq_dgram_cap_time;
 
 } xqc_send_queue_t;
+
+
+/*
+ * The application holds DATAGRAMs that the backlog cap refused, or writes
+ * them from dgram_write_notify: the sender's cap, not the application,
+ * limits what the paths are given.
+ */
+static inline xqc_bool_t
+xqc_send_queue_dgram_held(xqc_send_queue_t *send_queue)
+{
+    return send_queue->sndq_dgram_backlog_full
+           || send_queue->sndq_dgram_refilling;
+}
 
 
 static inline int

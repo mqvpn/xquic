@@ -21,6 +21,7 @@
 #include "src/transport/xqc_packet_out.h"
 #include "src/transport/xqc_send_ctl.h"
 #include "src/transport/xqc_send_queue.h"
+#include "src/transport/xqc_datagram.h"
 #include "src/transport/xqc_timer.h"
 #include "src/transport/xqc_pacing.h"
 #include "src/congestion_control/xqc_bbr.h"
@@ -701,6 +702,98 @@ xqc_test_applimit_pacer_restart_write_patterns(void)
                                   * XQC_MSS);
         }
     }
+
+    xqc_monotonic_timestamp = saved;
+    xqc_engine_destroy(conn->engine);
+}
+
+/*
+ * T10. While the application holds DATAGRAMs that the backlog cap
+ * (max_dgram_unsent_packets) refused, a path that the scheduler leaves unfed
+ * while a datagram waits in the connection queue is still marked, as in T1:
+ * it would not get that datagram with a larger backlog either. Path 0 is
+ * cwnd-full, path 1 STANDBY under the backup scheduler; the cap of 1 holds
+ * one datagram and refused the next.
+ */
+void
+xqc_test_applimit_dgram_held_unfed_path(void)
+{
+    xqc_connection_t *conn = applimit_conn_create(&xqc_backup_scheduler_cb);
+    xqc_path_ctx_t   *p0 = conn->conn_initial_path;
+    xqc_path_ctx_t   *p1 = applimit_add_standby_path(conn);
+    xqc_send_queue_t *sq = conn->conn_send_queue;
+    unsigned char     data[100] = {0};
+    uint64_t          id;
+
+    conn->enable_multipath = 1;
+    conn->conn_flag |= XQC_CONN_FLAG_CAN_SEND_1RTT
+                       | XQC_CONN_FLAG_UPPER_CONN_EXIST;
+    conn->remote_settings.max_datagram_frame_size = 1200;
+    conn->dgram_mss = 1200;
+    conn->conn_settings.max_dgram_unsent_packets = 1;
+    p0->path_send_ctl->ctl_bytes_in_flight = applimit_cwnd(p0->path_send_ctl);
+
+    conn->engine->eng_flag |= XQC_ENG_FLAG_RUNNING;
+    CU_ASSERT_EQUAL(xqc_datagram_send(conn, data, sizeof(data), &id,
+                                      XQC_DATA_QOS_HIGH), XQC_OK);
+    CU_ASSERT_EQUAL(xqc_datagram_send(conn, data, sizeof(data), &id,
+                                      XQC_DATA_QOS_HIGH), -XQC_EAGAIN);
+    conn->engine->eng_flag &= ~XQC_ENG_FLAG_RUNNING;
+    p1->path_send_ctl->ctl_app_limited = 0;
+
+    applimit_engine_pass(conn, 0);
+
+    CU_ASSERT(sq->sndq_dgram_backlog_full);
+    CU_ASSERT(!xqc_list_empty(&sq->sndq_send_packets));
+    CU_ASSERT(p1->path_send_ctl->ctl_app_limited > 0);
+    CU_ASSERT_EQUAL(p0->path_send_ctl->ctl_app_limited, 0);
+
+    xqc_engine_destroy(conn->engine);
+}
+
+/*
+ * T11. While the cap holds the application back and the connection queue is
+ * empty, the datagram the cap let in waiting for path 0's pacer, the
+ * STANDBY path 1, which the backup scheduler leaves unfed whatever the
+ * backlog, is still marked; path 0, its datagram held by its pacer, is
+ * not.
+ */
+void
+xqc_test_applimit_dgram_held_standby_path(void)
+{
+    xqc_connection_t *conn = applimit_conn_create(&xqc_backup_scheduler_cb);
+    xqc_path_ctx_t   *p0 = conn->conn_initial_path;
+    xqc_path_ctx_t   *p1 = applimit_add_standby_path(conn);
+    xqc_send_queue_t *sq = conn->conn_send_queue;
+    xqc_timestamp_pt  saved = applimit_clock_install();
+    unsigned char     data[100] = {0};
+    uint64_t          id;
+
+    conn->enable_multipath = 1;
+    conn->conn_flag |= XQC_CONN_FLAG_CAN_SEND_1RTT
+                       | XQC_CONN_FLAG_UPPER_CONN_EXIST;
+    conn->remote_settings.max_datagram_frame_size = 1200;
+    conn->dgram_mss = 1200;
+    conn->conn_settings.max_dgram_unsent_packets = 1;
+
+    conn->engine->eng_flag |= XQC_ENG_FLAG_RUNNING;
+    CU_ASSERT_EQUAL(xqc_datagram_send(conn, data, sizeof(data), &id,
+                                      XQC_DATA_QOS_HIGH), XQC_OK);
+    CU_ASSERT_EQUAL(xqc_datagram_send(conn, data, sizeof(data), &id,
+                                      XQC_DATA_QOS_HIGH), -XQC_EAGAIN);
+    conn->engine->eng_flag &= ~XQC_ENG_FLAG_RUNNING;
+    p0->path_send_ctl->ctl_app_limited = 0;
+    p1->path_send_ctl->ctl_app_limited = 0;
+    p0->path_send_ctl->ctl_pacing.bytes_budget = 0;
+    p0->path_send_ctl->ctl_pacing.last_sent_time = applimit_now;
+
+    applimit_engine_pass(conn, 0);
+
+    CU_ASSERT(sq->sndq_dgram_backlog_full);
+    CU_ASSERT(xqc_list_empty(&sq->sndq_send_packets));
+    CU_ASSERT(p0->path_schedule_bytes > 0);
+    CU_ASSERT_EQUAL(p0->path_send_ctl->ctl_app_limited, 0);
+    CU_ASSERT(p1->path_send_ctl->ctl_app_limited > 0);
 
     xqc_monotonic_timestamp = saved;
     xqc_engine_destroy(conn->engine);

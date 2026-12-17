@@ -192,6 +192,8 @@ xqc_server_set_conn_settings(xqc_engine_t *engine, const xqc_conn_settings_t *se
         settings->max_stream_unsent_packets;
     engine->default_conn_settings.max_dgram_unsent_packets =
         settings->max_dgram_unsent_packets;
+    engine->default_conn_settings.max_dgram_unsent_time_us =
+        settings->max_dgram_unsent_time_us;
     engine->default_conn_settings.max_stream_frame_buffered_cnt =
         settings->max_stream_frame_buffered_cnt;
     engine->default_conn_settings.linger = settings->linger;

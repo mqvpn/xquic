@@ -7,6 +7,7 @@
 #include "src/transport/xqc_send_ctl.h"
 #include "src/transport/xqc_packet_out.h"
 #include "src/transport/xqc_packet.h"
+#include "src/transport/xqc_send_queue.h"
 #ifdef XQC_ENABLE_BBR3
 #include "src/congestion_control/xqc_bbr3.h"
 #endif
@@ -204,6 +205,7 @@ xqc_sample_check_app_limited(xqc_sample_t *sampler, xqc_send_ctl_t *send_ctl, xq
             xqc_list_empty(&send_queue->sndq_pto_probe_packets));
 
     if (not_cwnd_limited    /* We are not limited by CWND. */
+        && !xqc_send_queue_dgram_held(send_queue)  /* Nor by the DATAGRAM backlog cap. */
         && xqc_list_empty(&send_queue->sndq_send_packets)  /* We have no packet to send. */
         && xqc_list_empty(&send_queue->sndq_lost_packets)  /* All lost packets have been retransmitted. */
         && xqc_list_empty(&send_queue->sndq_pto_probe_packets)
@@ -235,11 +237,21 @@ xqc_sample_check_app_limited(xqc_sample_t *sampler, xqc_send_ctl_t *send_ctl, xq
  * scheduler gave to other paths wait in the connection queues. Re-marked on
  * every pass because ACK processing clears the marker once delivered passes
  * it. No pacer refill: on every pass it would defeat pacing.
+ *
+ * Not while the DATAGRAM backlog cap holds the application's datagrams back
+ * and the connection queue is empty: the cap, not the application, limited
+ * what the paths were given, as the window does, and the application gives
+ * them more from dgram_write_notify, in this pass
+ * (xqc_engine_dgram_notify_after_send) or once the backlog has drained. A
+ * path the scheduler leaves unfed while a packet waits in the connection
+ * queue, and a STANDBY path, which a scheduler may leave unfed whatever the
+ * backlog, are still marked.
  */
 void
 xqc_sample_check_app_limited_after_send(xqc_send_ctl_t *send_ctl)
 {
     xqc_connection_t *conn = send_ctl->ctl_conn;
+    xqc_send_queue_t *sq = conn->conn_send_queue;
     uint64_t cwnd = send_ctl->ctl_cong_callback->
                     xqc_cong_ctl_get_cwnd(send_ctl->ctl_cong);
     uint32_t mss = xqc_conn_get_mss(conn);
@@ -251,7 +263,11 @@ xqc_sample_check_app_limited_after_send(xqc_send_ctl_t *send_ctl)
     }
 
     if (send_ctl->ctl_path->path_schedule_bytes > 0
-        || send_ctl->ctl_bytes_in_flight + mss > cwnd)
+        || send_ctl->ctl_bytes_in_flight + mss > cwnd
+        || (xqc_send_queue_dgram_held(sq)
+            && xqc_list_empty(&sq->sndq_send_packets)
+            && send_ctl->ctl_path->app_path_status
+               != XQC_APP_PATH_STATUS_STANDBY))
     {
         return;
     }

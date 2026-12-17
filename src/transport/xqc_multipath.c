@@ -881,8 +881,19 @@ xqc_path_requeue_unacked_on_pto(xqc_path_ctx_t *path)
     }
 }
 
-/* Is another active path still working, i.e. not frozen, without a socket
- * error, and with fewer than XQC_PATH_REQUEUE_PTO_THRESH PTOs in a row? */
+/* Is the path working, i.e. active, not frozen, without a socket error, and
+ * with fewer than XQC_PATH_REQUEUE_PTO_THRESH PTOs in a row? */
+xqc_bool_t
+xqc_path_is_working(xqc_path_ctx_t *path)
+{
+    return path->path_state == XQC_PATH_STATE_ACTIVE
+        && path->app_path_status != XQC_APP_PATH_STATUS_FROZEN
+        && !(path->path_flag & XQC_PATH_FLAG_SOCKET_ERROR)
+        && xqc_send_ctl_get_effective_pto_count(path->path_send_ctl)
+           < XQC_PATH_REQUEUE_PTO_THRESH;
+}
+
+/* Is another path still working (xqc_path_is_working)? */
 xqc_bool_t
 xqc_path_has_working_alternative(xqc_path_ctx_t *path)
 {
@@ -892,13 +903,7 @@ xqc_path_has_working_alternative(xqc_path_ctx_t *path)
 
     xqc_list_for_each_safe(pos, next, &conn->conn_paths_list) {
         other = xqc_list_entry(pos, xqc_path_ctx_t, path_list);
-        if (other != path
-            && other->path_state == XQC_PATH_STATE_ACTIVE
-            && other->app_path_status != XQC_APP_PATH_STATUS_FROZEN
-            && !(other->path_flag & XQC_PATH_FLAG_SOCKET_ERROR)
-            && xqc_send_ctl_get_effective_pto_count(other->path_send_ctl)
-               < XQC_PATH_REQUEUE_PTO_THRESH)
-        {
+        if (other != path && xqc_path_is_working(other)) {
             return XQC_TRUE;
         }
     }
@@ -919,12 +924,11 @@ xqc_path_is_dead_with_alternative(xqc_path_ctx_t *path)
         && xqc_path_has_working_alternative(path);
 }
 
-/* Is a path that is not STANDBY still working, i.e. active, not frozen,
- * without a socket error, and with fewer than XQC_PATH_REQUEUE_PTO_THRESH
- * PTOs in a row? Unlike xqc_path_has_working_alternative(), another STANDBY
- * path does not count: an idle backup has a PTO count of 0 whether its
- * link works or not. */
-static xqc_bool_t
+/* Is another path that is not STANDBY still working (xqc_path_is_working)?
+ * Unlike xqc_path_has_working_alternative(), another STANDBY path does not
+ * count: an idle backup has a PTO count of 0 whether its link works or
+ * not. */
+xqc_bool_t
 xqc_path_has_working_primary(xqc_path_ctx_t *path)
 {
     xqc_connection_t *conn = path->parent_conn;
@@ -934,12 +938,8 @@ xqc_path_has_working_primary(xqc_path_ctx_t *path)
     xqc_list_for_each_safe(pos, next, &conn->conn_paths_list) {
         other = xqc_list_entry(pos, xqc_path_ctx_t, path_list);
         if (other != path
-            && other->path_state == XQC_PATH_STATE_ACTIVE
             && other->app_path_status != XQC_APP_PATH_STATUS_STANDBY
-            && other->app_path_status != XQC_APP_PATH_STATUS_FROZEN
-            && !(other->path_flag & XQC_PATH_FLAG_SOCKET_ERROR)
-            && xqc_send_ctl_get_effective_pto_count(other->path_send_ctl)
-               < XQC_PATH_REQUEUE_PTO_THRESH)
+            && xqc_path_is_working(other))
         {
             return XQC_TRUE;
         }

@@ -11,8 +11,16 @@ void xqc_test_datagram_frame_path_pinning();
 void xqc_test_receive_dgram_at_valid_encryption_level();
 void xqc_test_reject_dgram_at_invalid_encryption_level();
 void xqc_test_datagram_backlog_cap();
+void xqc_test_datagram_backlog_time_cap();
+void xqc_test_datagram_backlog_time_cap_bounds();
+void xqc_test_datagram_backlog_time_cap_working_paths();
+void xqc_test_datagram_backlog_time_cap_path_share();
+void xqc_test_datagram_backlog_time_cap_lone_path();
 void xqc_test_datagram_backlog_cap_ignores_stream();
 void xqc_test_datagram_backlog_cap_skips_0rtt_resend();
+void xqc_test_datagram_backlog_cap_refill_not_app_limited();
+void xqc_test_datagram_backlog_cap_refill_paced();
 void xqc_test_datagram_backlog_cap_renotify_after_send();
+void xqc_test_datagram_backlog_time_cap_age();
 
 #endif /* _XQC_DATAGRAM_TEST_H_INCLUDED_ */

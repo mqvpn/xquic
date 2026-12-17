@@ -608,6 +608,61 @@ else
 fi
 }
 
+case_fork_core_datagram_backlog_time_cap_refuses_then_recovers()
+{
+# DATAGRAM backlog cap in time (case ID 1206): with max_dgram_unsent_time_us
+# 1 and max_dgram_unsent_packets 4096, writes are refused with -XQC_EAGAIN at
+# the time cap's floor of 16 packets, each refusal is followed by
+# dgram_write_notify, and the client still sends all of 1 MB, which is
+# echoed back
+case_test_start_server ${SERVER_BIN} -l d -Q 65535 -e -U 1 -x 1206 > svr_stdlog
+rm -rf tp_localhost test_session xqc_token
+clear_log
+echo -e "datagram backlog time cap refuses then recovers ...\c"
+${CLIENT_BIN} -l d -T 1 -s 1048576 -U 1 -Q 65535 -x 1206 > stdlog
+refused=`grep -c "retry_datagram_send_later" stdlog`
+notified=`grep -c "\[dgram\]|dgram_write|" stdlog`
+at_cap=`grep -a -c "|datagram backlog full|dgram_unsent:16|cap:16|" clog`
+dgram_res=`grep -o "recv_dgram_bytes:[0-9]*|sent_dgram_bytes:[0-9]*|lost_dgram_bytes:[0-9]*" stdlog`
+errlog=`grep_err_log`
+if [ -z "$errlog" ] && [ "$refused" -gt 0 ] && [ "$at_cap" -eq "$refused" ] \
+    && [ "$notified" -ge "$refused" ] \
+    && [ "$dgram_res" == "recv_dgram_bytes:1048576|sent_dgram_bytes:1048576|lost_dgram_bytes:0" ]; then
+    echo ">>>>>>>> pass:1"
+    case_print_result "datagram_backlog_time_cap_refuses_then_recovers" "pass"
+else
+    echo ">>>>>>>> pass:0 (refused:${refused} at_cap:${at_cap} notified:${notified} ${dgram_res} errlog:${errlog:+y})"
+    case_print_result "datagram_backlog_time_cap_refuses_then_recovers" "fail"
+fi
+}
+
+case_fork_core_datagram_backlog_time_cap_keeps_packet_cap()
+{
+# DATAGRAM backlog cap in time above the packet cap (case ID 1207): with
+# max_dgram_unsent_time_us 1000000 and max_dgram_unsent_packets 8, writes
+# are still refused at the packet cap of 8, and all of 1 MB is sent and
+# echoed back
+case_test_start_server ${SERVER_BIN} -l d -Q 65535 -e -U 1 -x 1207 > svr_stdlog
+rm -rf tp_localhost test_session xqc_token
+clear_log
+echo -e "datagram backlog time cap keeps the packet cap ...\c"
+${CLIENT_BIN} -l d -T 1 -s 1048576 -U 1 -Q 65535 -x 1207 > stdlog
+refused=`grep -c "retry_datagram_send_later" stdlog`
+notified=`grep -c "\[dgram\]|dgram_write|" stdlog`
+at_cap=`grep -a -c "|datagram backlog full|dgram_unsent:8|cap:8|" clog`
+dgram_res=`grep -o "recv_dgram_bytes:[0-9]*|sent_dgram_bytes:[0-9]*|lost_dgram_bytes:[0-9]*" stdlog`
+errlog=`grep_err_log`
+if [ -z "$errlog" ] && [ "$refused" -gt 0 ] && [ "$at_cap" -eq "$refused" ] \
+    && [ "$notified" -ge "$refused" ] \
+    && [ "$dgram_res" == "recv_dgram_bytes:1048576|sent_dgram_bytes:1048576|lost_dgram_bytes:0" ]; then
+    echo ">>>>>>>> pass:1"
+    case_print_result "datagram_backlog_time_cap_keeps_packet_cap" "pass"
+else
+    echo ">>>>>>>> pass:0 (refused:${refused} at_cap:${at_cap} notified:${notified} ${dgram_res} errlog:${errlog:+y})"
+    case_print_result "datagram_backlog_time_cap_keeps_packet_cap" "fail"
+fi
+}
+
 # 1313: reliable-stream failover, also runnable independently.
 case_fork_core_MP_dead_path_stream_data_resent_on_working_path()
 {
@@ -982,6 +1037,8 @@ case_test_case "pmtud_smaller_second_path_validates" --id 809 --mode self-report
 case_test_case "pmtud_new_path_starts_at_base" --id 810 --mode self-reporting --run case_fork_core_pmtud_new_path_starts_at_base
 case_test_case "datagram_backlog_cap_not_reached" --id 1200 --mode self-reporting --run case_fork_core_datagram_backlog_cap_not_reached
 case_test_case "datagram_backlog_cap_refuses_then_recovers" --id 1203 --mode self-reporting --run case_fork_core_datagram_backlog_cap_refuses_then_recovers
+case_test_case "datagram_backlog_time_cap_refuses_then_recovers" --id 1206 --mode self-reporting --run case_fork_core_datagram_backlog_time_cap_refuses_then_recovers
+case_test_case "datagram_backlog_time_cap_keeps_packet_cap" --id 1207 --mode self-reporting --run case_fork_core_datagram_backlog_time_cap_keeps_packet_cap
 case_test_case "MP_minrtt_skips_dead_path" --id 1315 --mode self-reporting --run case_fork_core_MP_minrtt_skips_dead_path
 case_test_case "MP_minrtt_keeps_only_path_through_outage" --id 1316 --mode self-reporting --run case_fork_core_MP_minrtt_keeps_only_path_through_outage
 case_test_case "MP_backup_skips_dead_primary" --id 1317 --mode self-reporting --run case_fork_core_MP_backup_skips_dead_primary

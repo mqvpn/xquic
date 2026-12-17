@@ -12,15 +12,114 @@
 #include "src/transport/xqc_engine.h"
 
 
-/* The DATAGRAM backlog cap (max_dgram_unsent_packets) is reached. */
+/* The fewest packets that max_dgram_unsent_time_us caps the backlog at */
+#define XQC_DGRAM_UNSENT_MIN_PACKETS 16
+
+/* How long the backlog cap of max_dgram_unsent_time_us stays in use once
+ * computed: one pacing granularity, as old as the estimates it reads */
+#define XQC_DGRAM_UNSENT_CAP_AGE_US 1000
+
+/* The fewest bytes, in packets, that a path holds under
+ * max_dgram_unsent_time_us (xqc_datagram_path_backlog_full) */
+#define XQC_DGRAM_PATH_MIN_PACKETS 2
+
+/*
+ * The DATAGRAM backlog cap, 0 for none: max_dgram_unsent_packets, and with
+ * max_dgram_unsent_time_us, the packets that the working paths
+ * (xqc_path_is_working) send in that time at their bandwidth estimates, at
+ * least XQC_DGRAM_UNSENT_MIN_PACKETS. A frozen or dead path sends no new
+ * data, and its estimate dates from before it stopped.
+ *
+ * The estimates change as ACKs arrive, not with each write: the time cap is
+ * computed at its first use and kept for XQC_DGRAM_UNSENT_CAP_AGE_US of
+ * engine passes (xqc_datagram_backlog_cap_expire), rather than walking the
+ * paths for each datagram written; an application that writes a datagram
+ * per engine pass makes as many passes as writes.
+ */
+static uint64_t
+xqc_datagram_backlog_cap(xqc_connection_t *conn)
+{
+    xqc_send_queue_t *sq = conn->conn_send_queue;
+    uint64_t          cap = conn->conn_settings.max_dgram_unsent_packets;
+    uint64_t          time_us = conn->conn_settings.max_dgram_unsent_time_us;
+    uint64_t          bw = 0, timed;
+    xqc_list_head_t  *pos, *next;
+    xqc_path_ctx_t   *path;
+
+    if (time_us == 0) {
+        return cap;
+    }
+    if (sq->sndq_dgram_cap_valid) {
+        return sq->sndq_dgram_cap;
+    }
+    xqc_list_for_each_safe(pos, next, &conn->conn_paths_list) {
+        path = xqc_list_entry(pos, xqc_path_ctx_t, path_list);
+        if (xqc_path_is_working(path)) {
+            bw += xqc_send_ctl_get_est_bw(path->path_send_ctl);
+        }
+    }
+    timed = bw / xqc_conn_get_mss(conn) * time_us / 1000000;
+    timed = xqc_max(timed, XQC_DGRAM_UNSENT_MIN_PACKETS);
+    sq->sndq_dgram_cap = cap ? xqc_min(cap, timed) : timed;
+    sq->sndq_dgram_cap_valid = XQC_TRUE;
+    return sq->sndq_dgram_cap;
+}
+
+void
+xqc_datagram_backlog_cap_expire(xqc_connection_t *conn, xqc_usec_t now)
+{
+    xqc_send_queue_t *sq = conn->conn_send_queue;
+
+    if (now >= sq->sndq_dgram_cap_time + XQC_DGRAM_UNSENT_CAP_AGE_US) {
+        sq->sndq_dgram_cap_valid = XQC_FALSE;
+        sq->sndq_dgram_cap_time = now;
+    }
+}
+
+/*
+ * A path takes DATAGRAMs from the connection queue while those it holds go
+ * out within max_dgram_unsent_time_us at its bandwidth estimate (and at
+ * least XQC_DGRAM_PATH_MIN_PACKETS of them). The backlog cap counts the
+ * datagrams of every path: one path's queue beyond that time would keep
+ * the backlog full, and the application waiting, while the other paths
+ * have nothing to send. A datagram that no path takes waits in the
+ * connection queue for the first path with room. A path that no other
+ * path can relieve, none other working but STANDBY ones
+ * (xqc_path_has_working_primary), takes the whole backlog: what it was
+ * refused would wait for it alone, in the connection queue, until the next
+ * engine pass.
+ */
+xqc_bool_t
+xqc_datagram_path_backlog_full(xqc_path_ctx_t *path)
+{
+    xqc_connection_t *conn = path->parent_conn;
+    uint64_t          time_us = conn->conn_settings.max_dgram_unsent_time_us;
+    uint64_t          limit;
+
+    if (time_us == 0) {
+        return XQC_FALSE;
+    }
+    limit = xqc_send_ctl_get_est_bw(path->path_send_ctl) / 1000 * time_us
+            / 1000;
+    limit = xqc_max(limit, (uint64_t)XQC_DGRAM_PATH_MIN_PACKETS
+                           * xqc_conn_get_mss(conn));
+    /* reached, unless no other path could take the datagram: the walk
+     * over the paths comes last */
+    return path->path_schedule_bytes >= limit
+           && xqc_path_has_working_primary(path);
+}
+
+/* The DATAGRAM backlog cap (xqc_datagram_backlog_cap) is reached. */
 static xqc_bool_t
 xqc_datagram_backlog_full(xqc_connection_t *conn)
 {
-    uint32_t cap = conn->conn_settings.max_dgram_unsent_packets;
+    uint64_t cap = xqc_datagram_backlog_cap(conn);
 
     if (cap && xqc_send_queue_get_dgram_unsent_num(conn->conn_send_queue) >= cap) {
-        xqc_log(conn->log, XQC_LOG_DEBUG, "|datagram backlog full|dgram_unsent:%ui|cap:%ud|",
-                xqc_send_queue_get_dgram_unsent_num(conn->conn_send_queue), cap);
+        xqc_log(conn->log, XQC_LOG_DEBUG,
+                "|datagram backlog full|dgram_unsent:%ui|cap:%ui|",
+                xqc_send_queue_get_dgram_unsent_num(conn->conn_send_queue),
+                cap);
         conn->conn_send_queue->sndq_dgram_backlog_full = XQC_TRUE;
         return XQC_TRUE;
     }
@@ -33,16 +132,20 @@ xqc_bool_t
 xqc_datagram_notify_backlog_drained(xqc_connection_t *conn)
 {
     xqc_send_queue_t *sq = conn->conn_send_queue;
-    uint32_t cap = conn->conn_settings.max_dgram_unsent_packets;
+    uint64_t cap;
 
     if (!sq->sndq_dgram_backlog_full) {
         return XQC_FALSE;
     }
+    cap = xqc_datagram_backlog_cap(conn);
     if (cap && xqc_send_queue_get_dgram_unsent_num(sq) > cap / 2) {
         return XQC_FALSE;
     }
+    /* a write refused in the callback sets the flag again */
     sq->sndq_dgram_backlog_full = XQC_FALSE;
+    sq->sndq_dgram_refilling = XQC_TRUE;
     xqc_datagram_notify_write(conn);
+    sq->sndq_dgram_refilling = XQC_FALSE;
     return XQC_TRUE;
 }
 
