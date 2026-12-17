@@ -20,5 +20,6 @@ void xqc_test_datagram_backlog_cap_renotify_after_send();
 void xqc_test_datagram_backlog_cap_renotify_batched();
 void xqc_test_datagram_backlog_cap_renotify_mmsg_disabled();
 void xqc_test_dgram_mss_zero_notified_once();
+void xqc_test_datagram_backlog_time_cap_age(void);
 
 #endif /* _XQC_DATAGRAM_TEST_H_INCLUDED_ */
