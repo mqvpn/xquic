@@ -16,6 +16,8 @@ void xqc_test_datagram_backlog_time_cap_bounds(void);
 void xqc_test_datagram_backlog_time_cap_working_paths(void);
 void xqc_test_datagram_backlog_cap_ignores_stream();
 void xqc_test_datagram_backlog_cap_skips_0rtt_resend();
+void xqc_test_datagram_backlog_cap_refill_not_app_limited(void);
+void xqc_test_datagram_backlog_cap_refill_paced(void);
 void xqc_test_datagram_backlog_cap_renotify_after_send();
 void xqc_test_datagram_backlog_cap_renotify_batched();
 void xqc_test_datagram_backlog_cap_renotify_mmsg_disabled();
