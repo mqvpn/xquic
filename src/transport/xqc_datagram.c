@@ -17,8 +17,10 @@
 
 /*
  * The DATAGRAM backlog cap, 0 for none: max_dgram_unsent_packets, and with
- * max_dgram_unsent_time_us, the packets that the active paths send in that
- * time at their bandwidth estimates, at least XQC_DGRAM_UNSENT_MIN_PACKETS.
+ * max_dgram_unsent_time_us, the packets that the working paths
+ * (xqc_path_is_working) send in that time at their bandwidth estimates, at
+ * least XQC_DGRAM_UNSENT_MIN_PACKETS. A frozen or dead path sends no new
+ * data, and its estimate dates from before it stopped.
  */
 static uint64_t
 xqc_datagram_backlog_cap(xqc_connection_t *conn)
@@ -34,7 +36,7 @@ xqc_datagram_backlog_cap(xqc_connection_t *conn)
     }
     xqc_list_for_each_safe(pos, next, &conn->conn_paths_list) {
         path = xqc_list_entry(pos, xqc_path_ctx_t, path_list);
-        if (path->path_state == XQC_PATH_STATE_ACTIVE) {
+        if (xqc_path_is_working(path)) {
             bw += xqc_send_ctl_get_est_bw(path->path_send_ctl);
         }
     }

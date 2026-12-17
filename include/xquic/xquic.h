@@ -1521,13 +1521,14 @@ typedef struct xqc_conn_settings_s {
     uint32_t max_dgram_unsent_packets;
     /**
      * Also caps the DATAGRAM packets written but not sent yet at what the
-     * active paths send in this many microseconds at their bandwidth
+     * working paths send in this many microseconds at their bandwidth
      * estimates, and at no fewer than 16 packets. 0 (default) = the cap of
      * max_dgram_unsent_packets alone. Every datagram waits behind all of
      * them, so a cap in packets alone lets that wait grow as the paths slow
      * down (256 packets are 30 ms at 100 Mbit/s); this one bounds it in
      * time, whatever their rate, and the application keeps the rest, where
-     * it can serve its flows in turn.
+     * it can serve its flows in turn. A path works while it is active, not
+     * frozen, and not timing out.
      */
     uint32_t max_dgram_unsent_time_us;
     /**

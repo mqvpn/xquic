@@ -481,6 +481,80 @@ xqc_test_datagram_backlog_time_cap_bounds()
     xqc_engine_destroy(conn->engine);
 }
 
+/* xqc_path_create has no public prototype, see xqc_test_path_hard_cap.c */
+extern xqc_path_ctx_t *xqc_path_create(xqc_connection_t *conn,
+    xqc_cid_t *scid, xqc_cid_t *dcid, uint64_t path_id);
+
+/*
+ * A second ACTIVE path on a connection of xqc_test_dgram_time_cap_conn(),
+ * with the same bandwidth estimate as the first: an srtt of 10 ms and a
+ * cwnd of cwnd_pkts packets.
+ */
+static xqc_path_ctx_t *
+xqc_test_dgram_time_cap_add_path(xqc_connection_t *conn, uint64_t cwnd_pkts)
+{
+    xqc_path_ctx_t *path;
+    xqc_send_ctl_t *ctl;
+    xqc_cid_t       cid;
+
+    conn->enable_multipath = 1;
+    conn->local_max_path_id = 1;
+    CU_ASSERT_FATAL(xqc_generate_cid(conn->engine, NULL, &cid, 0) == XQC_OK);
+    cid.path_id = 1;
+    CU_ASSERT_FATAL(xqc_cid_set_add_path(&conn->scid_set, 1) == XQC_OK);
+    CU_ASSERT_FATAL(xqc_cid_set_insert_cid(&conn->scid_set, &cid,
+                                           XQC_CID_UNUSED, 2, 1) == XQC_OK);
+    CU_ASSERT_FATAL(xqc_cid_set_add_path(&conn->dcid_set, 1) == XQC_OK);
+    CU_ASSERT_FATAL(xqc_cid_set_insert_cid(&conn->dcid_set, &cid,
+                                           XQC_CID_UNUSED, 2, 1) == XQC_OK);
+
+    path = xqc_path_create(conn, NULL, NULL, 1);
+    CU_ASSERT_PTR_NOT_NULL_FATAL(path);
+    xqc_set_path_state(path, XQC_PATH_STATE_ACTIVE);
+    ctl = path->path_send_ctl;
+    CU_ASSERT_FATAL(ctl->ctl_cong_callback == &xqc_cubic_cb);
+    ((xqc_cubic_t *)ctl->ctl_cong)->cwnd = cwnd_pkts * xqc_conn_get_mss(conn);
+    ctl->ctl_srtt = 10000;
+    return path;
+}
+
+/*
+ * The time cap counts the paths that work: two paths of 100 packets per
+ * 10 ms take 200 DATAGRAMs at a cap of 10 ms. A frozen path, one with a
+ * socket error, and one whose PTO fired XQC_PATH_REQUEUE_PTO_THRESH times in
+ * a row carry no new data, and their estimates date from before they
+ * stopped: with one of them, the other path alone takes 100.
+ */
+void
+xqc_test_datagram_backlog_time_cap_working_paths()
+{
+    xqc_connection_t *conn;
+    xqc_path_ctx_t   *path;
+
+    conn = xqc_test_dgram_time_cap_conn(100, 0, 10000);
+    xqc_test_dgram_time_cap_add_path(conn, 100);
+    CU_ASSERT_EQUAL(xqc_test_dgram_writes_until_full(conn, 300), 200);
+    xqc_engine_destroy(conn->engine);
+
+    conn = xqc_test_dgram_time_cap_conn(100, 0, 10000);
+    path = xqc_test_dgram_time_cap_add_path(conn, 100);
+    path->app_path_status = XQC_APP_PATH_STATUS_FROZEN;
+    CU_ASSERT_EQUAL(xqc_test_dgram_writes_until_full(conn, 300), 100);
+    xqc_engine_destroy(conn->engine);
+
+    conn = xqc_test_dgram_time_cap_conn(100, 0, 10000);
+    path = xqc_test_dgram_time_cap_add_path(conn, 100);
+    path->path_flag |= XQC_PATH_FLAG_SOCKET_ERROR;
+    CU_ASSERT_EQUAL(xqc_test_dgram_writes_until_full(conn, 300), 100);
+    xqc_engine_destroy(conn->engine);
+
+    conn = xqc_test_dgram_time_cap_conn(100, 0, 10000);
+    path = xqc_test_dgram_time_cap_add_path(conn, 100);
+    path->path_send_ctl->ctl_pto_count = XQC_PATH_REQUEUE_PTO_THRESH;
+    CU_ASSERT_EQUAL(xqc_test_dgram_writes_until_full(conn, 300), 100);
+    xqc_engine_destroy(conn->engine);
+}
+
 /* unsent stream packets do not hold DATAGRAM writes back: 3 of each, a cap
  * of 4, and the write goes through */
 void
