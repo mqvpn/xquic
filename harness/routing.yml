@@ -647,6 +647,17 @@ modules:
           reset_ticket_policy_changed: [harness/spec/transport/reliable-stream-reset.md]
 
   congestion_control:
+    features:
+      bbr3:
+        paths:
+          - src/congestion_control/xqc_bbr3.*
+        feature_flags:
+          - XQC_ENABLE_BBR3=ON
+        validation:
+          level: targeted
+          unit:
+            - xqc_test_bbr3
+            - xqc_test_bbr3_loss
     paths:
       - src/congestion_control/*
     references:

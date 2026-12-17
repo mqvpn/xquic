@@ -7,6 +7,7 @@ set (xquic_VERSION_MAJOR 0)
 set (xquic_VERSION_MINOR 1)
 set (CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 
+option (XQC_ENABLE_BBR3 "Experimental draft-ietf-ccwg-bbr-07" OFF)
 option (XQC_ENABLE_BBR2 "enable bbr2" OFF)
 option (XQC_ENABLE_COPA "enable copa" OFF)
 option (XQC_ENABLE_RENO "enable reno" OFF)
@@ -403,6 +404,10 @@ if(XQC_ENABLE_RENO)
         ${CONGESTION_CONTROL_SOURCES}
         "src/congestion_control/xqc_new_reno.c"
     )
+endif()
+
+if(XQC_ENABLE_BBR3)
+    list(APPEND CONGESTION_CONTROL_SOURCES "src/congestion_control/xqc_bbr3.c")
 endif()
 
 if(XQC_ENABLE_BBR2)
