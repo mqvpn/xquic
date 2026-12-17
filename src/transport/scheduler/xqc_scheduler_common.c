@@ -3,6 +3,7 @@
 #include "src/transport/xqc_packet_out.h"
 #include "src/transport/xqc_send_ctl.h"
 #include "src/transport/xqc_conn.h"
+#include "src/transport/xqc_datagram.h"
 #include "src/common/xqc_time.h"
 
 xqc_bool_t
@@ -15,6 +16,15 @@ xqc_scheduler_check_path_can_send(xqc_path_ctx_t *path, xqc_packet_out_t *packet
     if (check_cwnd && (!xqc_send_packet_cwnd_allows(send_ctl, packet_out, schedule_bytes, 0)))
     {
         xqc_log(send_ctl->ctl_conn->log, XQC_LOG_DEBUG, "|path:%ui|blocked by cwnd|", path->path_id);
+        return XQC_FALSE;
+    }
+
+    /* nor by its share of the DATAGRAM backlog under a time cap */
+    if (check_cwnd && (packet_out->po_flag & XQC_POF_DGRAM_UNSENT)
+        && xqc_datagram_path_backlog_full(path))
+    {
+        xqc_log(send_ctl->ctl_conn->log, XQC_LOG_DEBUG,
+                "|path:%ui|datagram share full|", path->path_id);
         return XQC_FALSE;
     }
 
