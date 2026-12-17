@@ -513,6 +513,10 @@ main(int argc, char *argv[])
 #endif
         || !CU_add_test(pSuite, "xqc_test_bbr2_probe_wait_fast_convergence", xqc_test_bbr2_probe_wait_fast_convergence)
         || !CU_add_test(pSuite, "xqc_test_bbr2_probe_wait_bounds", xqc_test_bbr2_probe_wait_bounds)
+        || !CU_add_test(pSuite, "xqc_test_bbr2_rttvar_compensation_slow_path",
+                        xqc_test_bbr2_rttvar_compensation_slow_path)
+        || !CU_add_test(pSuite, "xqc_test_bbr2_rttvar_compensation_own_queue",
+                        xqc_test_bbr2_rttvar_compensation_own_queue)
         || !CU_add_test(pSuite, "xqc_test_bbr_rttvar_compensation", xqc_test_bbr_rttvar_compensation)
         || !CU_add_test(pSuite, "xqc_test_cubic_persistent_congestion_reset",
                         xqc_test_cubic_persistent_congestion_reset)
