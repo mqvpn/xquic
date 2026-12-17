@@ -83,7 +83,11 @@ xqc_datagram_backlog_cap_expire(xqc_connection_t *conn, xqc_usec_t now)
  * datagrams of every path: one path's queue beyond that time would keep
  * the backlog full, and the application waiting, while the other paths
  * have nothing to send. A datagram that no path takes waits in the
- * connection queue for the first path with room.
+ * connection queue for the first path with room. A path that no other
+ * path can relieve, none other working but STANDBY ones
+ * (xqc_path_has_working_primary), takes the whole backlog: what it was
+ * refused would wait for it alone, in the connection queue, until the next
+ * engine pass.
  */
 xqc_bool_t
 xqc_datagram_path_backlog_full(xqc_path_ctx_t *path)
@@ -99,7 +103,10 @@ xqc_datagram_path_backlog_full(xqc_path_ctx_t *path)
             / 1000;
     limit = xqc_max(limit, (uint64_t)XQC_DGRAM_PATH_MIN_PACKETS
                            * xqc_conn_get_mss(conn));
-    return path->path_schedule_bytes >= limit;
+    /* reached, unless no other path could take the datagram: the walk
+     * over the paths comes last */
+    return path->path_schedule_bytes >= limit
+           && xqc_path_has_working_primary(path);
 }
 
 /* The DATAGRAM backlog cap (xqc_datagram_backlog_cap) is reached. */

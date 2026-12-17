@@ -417,6 +417,8 @@ xqc_bool_t xqc_path_is_working(xqc_path_ctx_t *path);
 
 xqc_bool_t xqc_path_has_working_alternative(xqc_path_ctx_t *path);
 
+xqc_bool_t xqc_path_has_working_primary(xqc_path_ctx_t *path);
+
 xqc_bool_t xqc_path_is_dead_with_alternative(xqc_path_ctx_t *path);
 
 xqc_bool_t xqc_path_is_quiet_standby(xqc_path_ctx_t *path);

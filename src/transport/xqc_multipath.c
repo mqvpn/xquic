@@ -928,7 +928,7 @@ xqc_path_is_dead_with_alternative(xqc_path_ctx_t *path)
  * Unlike xqc_path_has_working_alternative(), another STANDBY path does not
  * count: an idle backup has a PTO count of 0 whether its link works or
  * not. */
-static xqc_bool_t
+xqc_bool_t
 xqc_path_has_working_primary(xqc_path_ctx_t *path)
 {
     xqc_connection_t *conn = path->parent_conn;
