@@ -522,6 +522,10 @@ main(int argc, char *argv[])
                         xqc_test_bbr_init_cwnd)
         || !CU_add_test(pSuite, "xqc_test_bbr_init_cwnd_override",
                         xqc_test_bbr_init_cwnd_override)
+        || !CU_add_test(pSuite, "xqc_test_bbr_rttvar_compensation_slow_path",
+                        xqc_test_bbr_rttvar_compensation_slow_path)
+        || !CU_add_test(pSuite, "xqc_test_bbr_rttvar_compensation_own_queue",
+                        xqc_test_bbr_rttvar_compensation_own_queue)
         || !CU_add_test(pSuite, "xqc_test_short_header_parse_cid", xqc_test_short_header_packet_parse_cid)
         || !CU_add_test(pSuite, "xqc_test_long_header_parse_cid", xqc_test_long_header_packet_parse_cid)
         || !CU_add_test(pSuite, "xqc_test_client_discards_received_zero_rtt",
