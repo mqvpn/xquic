@@ -857,3 +857,68 @@ xqc_test_datagram_backlog_cap_renotify_after_send()
     xqc_engine_destroy(client);
     xqc_engine_destroy(server);
 }
+
+/* the clock of xqc_test_datagram_backlog_time_cap_age */
+static xqc_usec_t g_dp_clock_now;
+
+static xqc_usec_t
+xqc_test_dp_clock(void)
+{
+    return g_dp_clock_now;
+}
+
+/*
+ * The time cap follows the paths' estimates, computed at most once a
+ * millisecond: the writes and the engine passes of the millisecond after a
+ * computation are measured against it. A path that sends 100 packets per
+ * 10 ms (cwnd / srtt) takes 100 DATAGRAMs at a cap of 10 ms. Its window
+ * doubled, a pass half a millisecond later sends them and the backlog takes
+ * 100 again; after a pass a millisecond later, 200.
+ */
+void
+xqc_test_datagram_backlog_time_cap_age()
+{
+    xqc_engine_t     *client, *server;
+    xqc_connection_t *conn = xqc_test_dp_connect(&client, &server, 0);
+    xqc_send_queue_t *sq = conn->conn_send_queue;
+    xqc_send_ctl_t   *ctl = conn->conn_initial_path->path_send_ctl;
+    xqc_cubic_t      *cubic = (xqc_cubic_t *)ctl->ctl_cong;
+    xqc_timestamp_pt  saved = xqc_monotonic_timestamp;
+    uint64_t          mss = xqc_conn_get_mss(conn);
+
+    CU_ASSERT_FATAL(ctl->ctl_cong_callback == &xqc_cubic_cb);
+    /* 2 ms after the handshake's last pass, so the next pass starts a
+     * millisecond of its own */
+    g_dp_clock_now = saved() + 2000;
+    xqc_monotonic_timestamp = xqc_test_dp_clock;
+    conn->conn_settings.max_dgram_unsent_time_us = 10000;
+    cubic->cwnd = 100 * mss;
+    ctl->ctl_srtt = 10000;
+    g_dp_notified = 0;
+    g_dp_rounds = 0;
+
+    xqc_engine_conn_logic(client, conn);
+    CU_ASSERT_FATAL(conn->conn_state != XQC_CONN_STATE_CLOSED);
+    CU_ASSERT_EQUAL(xqc_test_dgram_writes_until_full(conn, 300), 100);
+    cubic->cwnd = 200 * mss;
+
+    /* each pass sends the backlog and notifies; the application writes
+     * nothing */
+    g_dp_clock_now += 500;
+    xqc_engine_conn_logic(client, conn);
+    CU_ASSERT_FATAL(conn->conn_state != XQC_CONN_STATE_CLOSED);
+    CU_ASSERT_EQUAL(xqc_send_queue_get_dgram_unsent_num(sq), 0);
+    CU_ASSERT_EQUAL(xqc_test_dgram_writes_until_full(conn, 300), 100);
+
+    g_dp_clock_now += 500;
+    xqc_engine_conn_logic(client, conn);
+    CU_ASSERT_FATAL(conn->conn_state != XQC_CONN_STATE_CLOSED);
+    CU_ASSERT_EQUAL(xqc_send_queue_get_dgram_unsent_num(sq), 0);
+    CU_ASSERT_EQUAL(xqc_test_dgram_writes_until_full(conn, 300), 200);
+    CU_ASSERT_EQUAL(g_dp_notified, 2);
+
+    xqc_monotonic_timestamp = saved;
+    g_dp_client_conn = NULL;
+    xqc_engine_destroy(client);
+    xqc_engine_destroy(server);
+}

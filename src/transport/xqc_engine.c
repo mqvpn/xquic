@@ -705,6 +705,7 @@ xqc_engine_process_conn(xqc_connection_t *conn, xqc_usec_t now)
     xqc_bool_t wait_scid, wait_dcid;
 
     xqc_conn_timer_expire(conn, now);
+    xqc_datagram_backlog_cap_expire(conn, now);
 
     /* notify closing event as soon as possible */
     xqc_conn_closing_notify(conn);

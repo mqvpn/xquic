@@ -15,24 +15,38 @@
 /* The fewest packets that max_dgram_unsent_time_us caps the backlog at */
 #define XQC_DGRAM_UNSENT_MIN_PACKETS 16
 
+/* How long the backlog cap of max_dgram_unsent_time_us stays in use once
+ * computed: one pacing granularity, as old as the estimates it reads */
+#define XQC_DGRAM_UNSENT_CAP_AGE_US 1000
+
 /*
  * The DATAGRAM backlog cap, 0 for none: max_dgram_unsent_packets, and with
  * max_dgram_unsent_time_us, the packets that the working paths
  * (xqc_path_is_working) send in that time at their bandwidth estimates, at
  * least XQC_DGRAM_UNSENT_MIN_PACKETS. A frozen or dead path sends no new
  * data, and its estimate dates from before it stopped.
+ *
+ * The estimates change as ACKs arrive, not with each write: the time cap is
+ * computed at its first use and kept for XQC_DGRAM_UNSENT_CAP_AGE_US of
+ * engine passes (xqc_datagram_backlog_cap_expire), rather than walking the
+ * paths for each datagram written; an application that writes a datagram
+ * per engine pass makes as many passes as writes.
  */
 static uint64_t
 xqc_datagram_backlog_cap(xqc_connection_t *conn)
 {
-    uint64_t         cap = conn->conn_settings.max_dgram_unsent_packets;
-    uint64_t         time_us = conn->conn_settings.max_dgram_unsent_time_us;
-    uint64_t         bw = 0, timed;
-    xqc_list_head_t *pos, *next;
-    xqc_path_ctx_t  *path;
+    xqc_send_queue_t *sq = conn->conn_send_queue;
+    uint64_t          cap = conn->conn_settings.max_dgram_unsent_packets;
+    uint64_t          time_us = conn->conn_settings.max_dgram_unsent_time_us;
+    uint64_t          bw = 0, timed;
+    xqc_list_head_t  *pos, *next;
+    xqc_path_ctx_t   *path;
 
     if (time_us == 0) {
         return cap;
+    }
+    if (sq->sndq_dgram_cap_valid) {
+        return sq->sndq_dgram_cap;
     }
     xqc_list_for_each_safe(pos, next, &conn->conn_paths_list) {
         path = xqc_list_entry(pos, xqc_path_ctx_t, path_list);
@@ -42,7 +56,20 @@ xqc_datagram_backlog_cap(xqc_connection_t *conn)
     }
     timed = bw / xqc_conn_get_mss(conn) * time_us / 1000000;
     timed = xqc_max(timed, XQC_DGRAM_UNSENT_MIN_PACKETS);
-    return cap ? xqc_min(cap, timed) : timed;
+    sq->sndq_dgram_cap = cap ? xqc_min(cap, timed) : timed;
+    sq->sndq_dgram_cap_valid = XQC_TRUE;
+    return sq->sndq_dgram_cap;
+}
+
+void
+xqc_datagram_backlog_cap_expire(xqc_connection_t *conn, xqc_usec_t now)
+{
+    xqc_send_queue_t *sq = conn->conn_send_queue;
+
+    if (now >= sq->sndq_dgram_cap_time + XQC_DGRAM_UNSENT_CAP_AGE_US) {
+        sq->sndq_dgram_cap_valid = XQC_FALSE;
+        sq->sndq_dgram_cap_time = now;
+    }
 }
 
 /* The DATAGRAM backlog cap (xqc_datagram_backlog_cap) is reached. */

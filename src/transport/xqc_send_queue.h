@@ -34,6 +34,12 @@ typedef struct xqc_send_queue_s {
     xqc_bool_t                  sndq_dgram_backlog_full;
     /* DATAGRAM packets written and not sent yet (XQC_POF_DGRAM_UNSENT) */
     uint64_t                    sndq_dgram_unsent;
+    /* the backlog cap of max_dgram_unsent_time_us while
+     * sndq_dgram_cap_valid, and the start of the engine pass that marked it
+     * to compute (xqc_datagram_backlog_cap_expire) */
+    uint64_t                    sndq_dgram_cap;
+    xqc_bool_t                  sndq_dgram_cap_valid;
+    xqc_usec_t                  sndq_dgram_cap_time;
 
 } xqc_send_queue_t;
 
