@@ -22,9 +22,16 @@
 #define XQC_BBR2_UNSIGNED_INF ~0U
 #define XQC_BBR2_CYCLE_LENGTH 8
 
-/* Window of min rtt filter, in sec */
-static const uint32_t xqc_bbr2_minrtt_win_size_us = 2500000;
-static const uint32_t xqc_bbr2_probe_minrtt_win_size_us = 2500000;
+/*
+ * Windows of the min_rtt filter and of the probe_rtt_min_us filter, whose
+ * expiry starts PROBE_RTT, in usec: min_rtt_win_sec and probe_rtt_win_ms of
+ * Google's BBRv2. The min_rtt window is the longer one, so that a PROBE_RTT
+ * sizes its cwnd from a min_rtt measured before it, not from the RTT samples
+ * that ended the probe window, which hold any queue standing at that time
+ * (draft-ietf-ccwg-bbr-07 Section 5.3.4.1).
+ */
+static const uint32_t xqc_bbr2_minrtt_win_size_us = 10000000;
+static const uint32_t xqc_bbr2_probe_minrtt_win_size_us = 5000000;
 /* Minimum time spent in bbr2_PROBE_RTT, in usec */
 static const uint32_t xqc_bbr2_probertt_time_us = 200000;
 /* Initial rtt before any samples are received, in usec */
