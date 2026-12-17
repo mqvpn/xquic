@@ -2020,6 +2020,132 @@ xqc_test_send_ctl_pc_loss_timer(void)
 }
 
 
+/*
+ * A client of engine as test_engine_connect() makes it, with the WLB
+ * scheduler, whose ClientHello has left flight as its ACK would take it
+ * out: nothing is in flight and the server has not validated the client's
+ * address (RFC 9002 Section 6.2.2.1).
+ */
+static xqc_connection_t *
+xqc_test_client_probe_conn(void)
+{
+    xqc_engine_t          *engine = test_create_engine();
+    xqc_conn_settings_t    settings;
+    xqc_conn_ssl_config_t  ssl_config;
+    const xqc_cid_t       *cid;
+    xqc_connection_t      *conn;
+    xqc_send_queue_t      *sq;
+    xqc_list_head_t       *pos, *next;
+    xqc_packet_out_t      *po;
+
+    if (engine == NULL) {
+        return NULL;
+    }
+
+    memset(&settings, 0, sizeof(settings));
+    settings.proto_version = XQC_VERSION_V1;
+    settings.scheduler_callback = xqc_wlb_scheduler_cb;
+    memset(&ssl_config, 0, sizeof(ssl_config));
+    cid = xqc_connect(engine, &settings, NULL, 0, "", 0, &ssl_config,
+                      NULL, 0, "transport", NULL);
+    if (cid == NULL) {
+        xqc_engine_destroy(engine);
+        return NULL;
+    }
+    conn = xqc_engine_conns_hash_find(engine, cid, 's');
+
+    sq = conn->conn_send_queue;
+    xqc_list_for_each_safe(pos, next, &sq->sndq_unacked_packets[XQC_PNS_INIT]) {
+        po = xqc_list_entry(pos, xqc_packet_out_t, po_list);
+        xqc_send_ctl_decrease_inflight(conn, po);
+        xqc_send_queue_remove_unacked(po, sq);
+        xqc_send_queue_insert_free(po, &sq->sndq_free_packets, sq);
+    }
+
+    return conn;
+}
+
+
+/* Initial packets with a PING frame in the list */
+static int
+xqc_test_client_probe_count(xqc_list_head_t *head)
+{
+    xqc_list_head_t  *pos;
+    xqc_packet_out_t *po;
+    int               n = 0;
+
+    xqc_list_for_each(pos, head) {
+        po = xqc_list_entry(pos, xqc_packet_out_t, po_list);
+        if (po->po_pkt.pkt_type == XQC_PTYPE_INIT
+            && (po->po_frame_types & XQC_FRAME_BIT_PING))
+        {
+            n++;
+        }
+    }
+
+    return n;
+}
+
+
+/*
+ * RFC 9002 Section 6.2.2.1: until the server has validated its address, a
+ * client sends an Initial on each PTO when it has no Handshake keys, even
+ * with nothing in flight. The probe goes on the path whose PTO fired, as
+ * other probes do: WLB keeps packets off a path after three PTOs, and
+ * during the handshake that path is the only one, so the scheduler left
+ * the probe in the send list until the handshake ended.
+ */
+void
+xqc_test_send_ctl_client_probe_skips_scheduler(void)
+{
+    xqc_connection_t *conn = xqc_test_client_probe_conn();
+    CU_ASSERT_FATAL(conn != NULL);
+    xqc_path_ctx_t   *path = conn->conn_initial_path;
+    xqc_send_ctl_t   *send_ctl = path->path_send_ctl;
+    xqc_send_queue_t *sq = conn->conn_send_queue;
+
+    CU_ASSERT_EQUAL(send_ctl->ctl_bytes_in_flight, 0);
+    send_ctl->ctl_pto_count = 3;
+    xqc_timer_loss_detection_timeout(XQC_TIMER_LOSS_DETECTION,
+                                     xqc_monotonic_timestamp(), send_ctl);
+    CU_ASSERT_EQUAL(send_ctl->ctl_pto_count, 4);
+
+    xqc_conn_schedule_packets_to_paths(conn);
+    CU_ASSERT_EQUAL(xqc_test_client_probe_count(
+        &path->path_schedule_buf[XQC_SEND_TYPE_PTO_PROBE]), 1);
+    CU_ASSERT_EQUAL(xqc_test_client_probe_count(&sq->sndq_send_packets), 0);
+
+    xqc_engine_destroy(conn->engine);
+}
+
+
+/*
+ * Once the server has validated the client's address, here with the
+ * handshake confirmed, a PTO with nothing in flight sends no probe and does
+ * not count.
+ */
+void
+xqc_test_send_ctl_client_no_probe_after_validation(void)
+{
+    xqc_connection_t *conn = xqc_test_client_probe_conn();
+    CU_ASSERT_FATAL(conn != NULL);
+    xqc_path_ctx_t   *path = conn->conn_initial_path;
+    xqc_send_ctl_t   *send_ctl = path->path_send_ctl;
+    xqc_send_queue_t *sq = conn->conn_send_queue;
+
+    conn->conn_flag |= XQC_CONN_FLAG_HANDSHAKE_CONFIRMED;
+    send_ctl->ctl_pto_count = 3;
+    xqc_timer_loss_detection_timeout(XQC_TIMER_LOSS_DETECTION,
+                                     xqc_monotonic_timestamp(), send_ctl);
+    CU_ASSERT_EQUAL(send_ctl->ctl_pto_count, 3);
+    CU_ASSERT_EQUAL(
+        xqc_test_client_probe_count(&sq->sndq_pto_probe_packets), 0);
+    CU_ASSERT_EQUAL(xqc_test_client_probe_count(&sq->sndq_send_packets), 0);
+
+    xqc_engine_destroy(conn->engine);
+}
+
+
 /* the packet leaves the path at t0 + ms with that number */
 static void
 xqc_test_pc_sent(xqc_path_ctx_t *path, xqc_packet_out_t *po,

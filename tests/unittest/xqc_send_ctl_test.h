@@ -101,6 +101,8 @@ void xqc_test_send_ctl_pc_acked_in_between(void);
 void xqc_test_send_ctl_pc_needs_sample_and_confirmation(void);
 void xqc_test_send_ctl_pc_lost_close_together(void);
 void xqc_test_send_ctl_pc_loss_timer(void);
+void xqc_test_send_ctl_client_probe_skips_scheduler(void);
+void xqc_test_send_ctl_client_no_probe_after_validation(void);
 void xqc_test_send_ctl_pc_lost_pmtud_probe(void);
 void xqc_test_send_ctl_pc_per_path(void);
 void xqc_test_send_ctl_pc_pto_copies(void);
