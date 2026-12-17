@@ -1372,6 +1372,7 @@ xqc_send_ctl_update_rtt(xqc_send_ctl_t *send_ctl, xqc_usec_t *latest_rtt,
     }
 
     send_ctl->ctl_latest_rtt = *latest_rtt;
+    send_ctl->ctl_latest_rtt_ack_delay = ack_delay;
     xqc_send_ctl_latest_rtt_tracking(send_ctl, latest_rtt);
 
     /* Based on {{RFC6298}}. */

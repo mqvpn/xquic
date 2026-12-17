@@ -110,6 +110,8 @@ typedef struct xqc_send_ctl_s {
                                 ctl_rttvar,
                                 ctl_minrtt,
                                 ctl_latest_rtt;
+    /* the ACK Delay of the ACK frame that gave ctl_latest_rtt */
+    xqc_usec_t                  ctl_latest_rtt_ack_delay;
     xqc_usec_t                  ctl_first_rtt_sample_time; /* The time when the conn gets the first RTT sample. */
 
     /* data record - latest rtt */

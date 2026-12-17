@@ -512,6 +512,8 @@ main(int argc, char *argv[])
         || !CU_add_test(pSuite, "xqc_test_bbr3_events", xqc_test_bbr3_events)
 #endif
         || !CU_add_test(pSuite, "xqc_test_bbr2_probe_wait_fast_convergence", xqc_test_bbr2_probe_wait_fast_convergence)
+        || !CU_add_test(pSuite, "xqc_test_bbr2_min_rtt_delayed_ack",
+                        xqc_test_bbr2_min_rtt_delayed_ack)
         || !CU_add_test(pSuite, "xqc_test_bbr2_probe_wait_bounds", xqc_test_bbr2_probe_wait_bounds)
         || !CU_add_test(pSuite, "xqc_test_bbr_rttvar_compensation", xqc_test_bbr_rttvar_compensation)
         || !CU_add_test(pSuite, "xqc_test_cubic_persistent_congestion_reset",
@@ -520,6 +522,8 @@ main(int argc, char *argv[])
                         xqc_test_cubic_reordered_ack_in_recovery)
         || !CU_add_test(pSuite, "xqc_test_bbr_init_cwnd",
                         xqc_test_bbr_init_cwnd)
+        || !CU_add_test(pSuite, "xqc_test_bbr_min_rtt_delayed_ack",
+                        xqc_test_bbr_min_rtt_delayed_ack)
         || !CU_add_test(pSuite, "xqc_test_bbr_init_cwnd_override",
                         xqc_test_bbr_init_cwnd_override)
         || !CU_add_test(pSuite, "xqc_test_short_header_parse_cid", xqc_test_short_header_packet_parse_cid)
@@ -1118,6 +1122,8 @@ main(int argc, char *argv[])
                         xqc_test_effective_pto_count_pmtud_probes_idle)
         || !CU_add_test(pSuite, "xqc_test_effective_pto_count_silent_path_after_probes",
                         xqc_test_effective_pto_count_silent_path_after_probes)
+        || !CU_add_test(pSuite, "xqc_test_send_ctl_rtt_sample_ack_delay",
+                        xqc_test_send_ctl_rtt_sample_ack_delay)
         /* RFC 9000 §6.2 Version Negotiation abort suite */
         || !CU_add_test(pSuite, "xqc_test_vn_abort_on_unsupported_version", xqc_test_vn_abort_on_unsupported_version)
         || !CU_add_test(pSuite, "xqc_test_vn_downgrade_protection_when_version_matches", xqc_test_vn_downgrade_protection_when_version_matches)
