@@ -7474,6 +7474,20 @@ int main(int argc, char *argv[]) {
         conn_settings.max_dgram_unsent_packets = 8;
     }
 
+    /*
+     * cases 1206 and 1207: a DATAGRAM backlog cap in time so short that it
+     * holds the backlog at its floor of 16 packets, under a packet cap of
+     * 4096 (1206), and a packet cap of 8 under a time cap of 1 s (1207)
+     */
+    if (g_test_case == 1206) {
+        conn_settings.max_dgram_unsent_packets = 4096;
+        conn_settings.max_dgram_unsent_time_us = 1;
+    }
+    if (g_test_case == 1207) {
+        conn_settings.max_dgram_unsent_packets = 8;
+        conn_settings.max_dgram_unsent_time_us = 1000000;
+    }
+
     /* cases 807-811: mqvpn's base size, and no search above it in 808 */
     if (g_test_case == 807 || g_test_case == 808
         || g_test_case == 809 || g_test_case == 810 || g_test_case == 811)

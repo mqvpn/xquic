@@ -32,6 +32,11 @@ void xqc_datagram_notify_write(xqc_connection_t *conn);
  * Returns XQC_TRUE when it notified. */
 xqc_bool_t xqc_datagram_notify_backlog_drained(xqc_connection_t *conn);
 
+/* An engine pass of the connection begins at now: once the backlog cap of
+ * max_dgram_unsent_time_us is a millisecond old, its next use computes it
+ * again from the paths' estimates. */
+void xqc_datagram_backlog_cap_expire(xqc_connection_t *conn, xqc_usec_t now);
+
 xqc_int_t xqc_datagram_notify_loss(xqc_connection_t *conn, xqc_packet_out_t *po);
 
 void xqc_datagram_notify_ack(xqc_connection_t *conn, xqc_packet_out_t *po);
