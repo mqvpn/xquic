@@ -19,6 +19,8 @@
 #include "src/transport/xqc_packet_out.h"
 #include "src/transport/xqc_frame_parser.h"
 #include "src/transport/xqc_recv_record.h"
+#include "src/transport/xqc_send_ctl.h"
+#include "src/transport/xqc_send_queue.h"
 
 
 #define XQC_TEST_SHORT_HEADER_PACKET_A "\x40\xAB\x3f\x12\x0a\xcd\xef\x00\x89"
@@ -226,6 +228,18 @@ xqc_test_set_event_timer(xqc_msec_t wake_after, void *engine_user_data)
     return;
 }
 
+/*
+ * A server must have it: without it, xquic never accepts the connection, so
+ * it starts a new TLS instance for each Initial, and sends nothing, through
+ * the conn_send_packet_before_accept callback these engines do not have.
+ */
+static int
+xqc_test_server_accept(xqc_engine_t *engine, xqc_connection_t *conn,
+    const xqc_cid_t *cid, void *user_data)
+{
+    return 0;
+}
+
 xqc_engine_t *
 test_create_engine_buf_server(test_ctx *tctx)
 {
@@ -242,6 +256,7 @@ test_create_engine_buf_server(test_ctx *tctx)
     };
 
     xqc_transport_callbacks_t tcbs = {
+        .server_accept = xqc_test_server_accept,
         .write_socket = xqc_test_server_write,
     };
 
@@ -458,6 +473,224 @@ finish:
             xqc_conn_close(svr_tctx.engine, &svr_tctx.cid);
         }
         xqc_engine_destroy(svr_tctx.engine);
+    }
+}
+
+
+/*
+ * RFC 9000 Section 13.2.1: the server acknowledges the client's Initial at
+ * once. The Initial with its ServerHello carries the ACK, so the client gets
+ * it even when the anti-amplification limit (here one time the received
+ * bytes) holds back every later packet of the server's flight.
+ */
+void
+xqc_test_ack_server_hello_carries_ack(void)
+{
+    test_ctx              cli = {0};
+    test_ctx              svr = {0};
+    xqc_conn_settings_t   conn_settings;
+    xqc_conn_ssl_config_t conn_ssl_config;
+    struct sockaddr_in6   peer_addr;
+    struct sockaddr_in6   local_addr;
+    xqc_packet_out_t     *po = NULL;
+    xqc_list_head_t      *pos;
+    const xqc_cid_t      *cid;
+
+    svr.engine = test_create_engine_buf_server(&svr);
+    cli.engine = test_create_engine_buf_client(&cli);
+    CU_ASSERT(svr.engine != NULL && cli.engine != NULL);
+    if (svr.engine == NULL || cli.engine == NULL) {
+        goto finish;
+    }
+    svr.engine->default_conn_settings.anti_amplification_limit = 1;
+
+    memset(&conn_settings, 0, sizeof(conn_settings));
+    conn_settings.proto_version = XQC_VERSION_V1;
+    memset(&conn_ssl_config, 0, sizeof(conn_ssl_config));
+    cid = xqc_connect(cli.engine, &conn_settings, NULL, 0, "", 0,
+                      &conn_ssl_config, NULL, 0, "transport", &cli);
+    CU_ASSERT(cid != NULL && cli.c != NULL);
+    if (cid == NULL || cli.c == NULL) {
+        goto finish;
+    }
+
+    memset(&peer_addr, 0, sizeof(peer_addr));
+    memset(&local_addr, 0, sizeof(local_addr));
+    svr.buf_len = 0;
+    xqc_engine_packet_process(svr.engine, (unsigned char *)cli.buf, cli.buf_len,
+                              (struct sockaddr *)&local_addr,
+                              sizeof(local_addr), (struct sockaddr *)&peer_addr,
+                              sizeof(peer_addr), xqc_now(), &svr);
+    CU_ASSERT(svr.c != NULL && svr.buf_len != 0);
+    if (svr.c == NULL || svr.buf_len == 0) {
+        goto finish;
+    }
+
+    /* the server's only datagram so far is its first Initial */
+    CU_ASSERT_TRUE(xqc_send_ctl_check_anti_amplification(
+        svr.c->conn_initial_path->path_send_ctl, 0));
+    xqc_list_for_each(
+        pos, &svr.c->conn_send_queue->sndq_unacked_packets[XQC_PNS_INIT])
+    {
+        po = xqc_list_entry(pos, xqc_packet_out_t, po_list);
+        break;
+    }
+    CU_ASSERT_PTR_NOT_NULL(po);
+    if (po != NULL) {
+        CU_ASSERT(po->po_frame_types & XQC_FRAME_BIT_CRYPTO);
+        CU_ASSERT(po->po_frame_types & XQC_FRAME_BIT_ACK);
+    }
+
+    xqc_engine_packet_process(cli.engine, (unsigned char *)svr.buf, svr.buf_len,
+                              (struct sockaddr *)&local_addr,
+                              sizeof(local_addr), (struct sockaddr *)&peer_addr,
+                              sizeof(peer_addr), xqc_now(), &cli);
+    CU_ASSERT_TRUE(xqc_send_ctl_ack_received_in_pns(
+        cli.c->conn_initial_path->path_send_ctl, XQC_PNS_INIT));
+    CU_ASSERT_NOT_EQUAL(
+        cli.c->conn_initial_path->path_send_ctl->ctl_first_rtt_sample_time, 0);
+
+finish:
+    if (cli.engine != NULL) {
+        if (cli.c != NULL) {
+            xqc_conn_close(cli.engine, &cli.cid);
+        }
+        xqc_engine_destroy(cli.engine);
+    }
+
+    if (svr.engine != NULL) {
+        if (svr.c != NULL) {
+            xqc_conn_close(svr.engine, &svr.cid);
+        }
+        xqc_engine_destroy(svr.engine);
+    }
+}
+
+/* a queued packet with CRYPTO frames of that type, full or not */
+static xqc_packet_out_t *
+xqc_test_ack_queue_crypto(xqc_connection_t *conn, xqc_pkt_type_t pkt_type,
+    xqc_bool_t full)
+{
+    xqc_packet_out_t *po = xqc_write_new_packet(conn, pkt_type);
+
+    if (po == NULL) {
+        return NULL;
+    }
+    po->po_frame_types |= XQC_FRAME_BIT_CRYPTO;
+    if (full) {
+        po->po_used_size = po->po_buf_size - po->po_reserved_size;
+
+    } else {
+        po->po_used_size += 64;
+    }
+    xqc_send_queue_move_to_high_pri(&po->po_list, conn->conn_send_queue);
+    return po;
+}
+
+/* packet numbers first to last, by step, received in pns, to acknowledge */
+static void
+xqc_test_ack_received(xqc_connection_t *conn, xqc_pkt_num_space_t pns,
+    xqc_packet_number_t first, xqc_packet_number_t last,
+    xqc_packet_number_t step)
+{
+    xqc_path_ctx_t      *path = conn->conn_initial_path;
+    xqc_pn_ctl_t        *pn_ctl = xqc_get_pn_ctl(conn, path);
+    xqc_packet_number_t  pn;
+
+    for (pn = first; pn <= last; pn += step) {
+        xqc_recv_record_add(&pn_ctl->ctl_recv_record[pns], pn);
+    }
+    path->path_send_ctl->ctl_largest_recv_time[pns] = xqc_monotonic_timestamp();
+    path->path_flag |= XQC_PATH_FLAG_SHOULD_ACK_INIT << pns;
+}
+
+/* packets of that type in the high priority queue that carry an ACK */
+static int
+xqc_test_ack_count(xqc_connection_t *conn, xqc_pkt_type_t pkt_type)
+{
+    xqc_list_head_t  *pos;
+    xqc_packet_out_t *po;
+    int               n = 0;
+
+    xqc_list_for_each(pos, &conn->conn_send_queue->sndq_send_packets_high_pri)
+    {
+        po = xqc_list_entry(pos, xqc_packet_out_t, po_list);
+        if (po->po_pkt.pkt_type == pkt_type
+            && (po->po_frame_types & XQC_FRAME_BIT_ACK))
+        {
+            n++;
+        }
+    }
+
+    return n;
+}
+
+/*
+ * The Handshake ACK goes into the first queued Handshake packet, a client's
+ * Finished for example, not into the Initial queued before it, and no
+ * Handshake packet is made for it alone.
+ */
+void
+xqc_test_ack_finished_carries_hsk_ack(void)
+{
+    xqc_connection_t *conn = test_engine_connect();
+    xqc_packet_out_t *init;
+    xqc_packet_out_t *hsk;
+    unsigned int      used_size;
+
+    CU_ASSERT_PTR_NOT_NULL_FATAL(conn);
+    init = xqc_test_ack_queue_crypto(conn, XQC_PTYPE_INIT, XQC_FALSE);
+    hsk = xqc_test_ack_queue_crypto(conn, XQC_PTYPE_HSK, XQC_FALSE);
+    CU_ASSERT_PTR_NOT_NULL_FATAL(init);
+    CU_ASSERT_PTR_NOT_NULL_FATAL(hsk);
+    used_size = hsk->po_used_size;
+
+    xqc_test_ack_received(conn, XQC_PNS_HSK, 0, 2, 1);
+    CU_ASSERT_EQUAL(xqc_write_ack_or_mp_ack_or_ext_ack_to_packets(conn),
+                    XQC_OK);
+
+    CU_ASSERT(hsk->po_frame_types & XQC_FRAME_BIT_ACK);
+    CU_ASSERT_EQUAL(hsk->po_ack_offset, used_size);
+    CU_ASSERT(hsk->po_used_size > used_size);
+    CU_ASSERT_FALSE(init->po_frame_types & XQC_FRAME_BIT_ACK);
+    CU_ASSERT_EQUAL(xqc_test_ack_count(conn, XQC_PTYPE_HSK), 1);
+    CU_ASSERT_EQUAL(xqc_test_ack_count(conn, XQC_PTYPE_INIT), 0);
+
+    xqc_engine_destroy(conn->engine);
+}
+
+/*
+ * A queued Initial or Handshake packet with CRYPTO frames that cannot take
+ * the ACK frame, not even in the space reserved for one, keeps its size: the
+ * ACK goes into a packet of its own.
+ */
+void
+xqc_test_ack_full_crypto_packet_unchanged(void)
+{
+    static const xqc_pkt_type_t types[] = {XQC_PTYPE_INIT, XQC_PTYPE_HSK};
+    static const xqc_pkt_num_space_t spaces[] = {XQC_PNS_INIT, XQC_PNS_HSK};
+    xqc_connection_t *conn;
+    xqc_packet_out_t *crypto;
+    unsigned int      used_size;
+    int               i;
+
+    for (i = 0; i < 2; i++) {
+        conn = test_engine_connect();
+        CU_ASSERT_PTR_NOT_NULL_FATAL(conn);
+        crypto = xqc_test_ack_queue_crypto(conn, types[i], XQC_TRUE);
+        CU_ASSERT_PTR_NOT_NULL_FATAL(crypto);
+        used_size = crypto->po_used_size;
+
+        /* every other packet number: an ACK frame with 11 ranges */
+        xqc_test_ack_received(conn, spaces[i], 1, 21, 2);
+        CU_ASSERT_EQUAL(xqc_write_ack_or_mp_ack_or_ext_ack_to_packets(conn),
+                        XQC_OK);
+
+        CU_ASSERT_FALSE(crypto->po_frame_types & XQC_FRAME_BIT_ACK);
+        CU_ASSERT_EQUAL(crypto->po_used_size, used_size);
+        CU_ASSERT_EQUAL(xqc_test_ack_count(conn, types[i]), 1);
+
+        xqc_engine_destroy(conn->engine);
     }
 }
 
