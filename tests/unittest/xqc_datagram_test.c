@@ -16,6 +16,7 @@
 #include "src/transport/xqc_multipath.h"
 #include "src/transport/xqc_multipath.h"
 #include "src/transport/xqc_send_queue.h"
+#include "src/congestion_control/xqc_cubic.h"
 #include "xqc_common_test.h"
 
 static void xqc_test_init_dgram_packet(xqc_packet_in_t *packet_in,
@@ -352,6 +353,131 @@ xqc_test_datagram_backlog_cap()
                     XQC_OK);
     CU_ASSERT(!sq->sndq_dgram_backlog_full);
 
+    xqc_engine_destroy(conn->engine);
+}
+
+/*
+ * A test connection for max_dgram_unsent_time_us: DATAGRAMs allowed, its one
+ * path active with an srtt of 10 ms and a cwnd of cwnd_pkts packets, so a
+ * bandwidth estimate (cwnd / srtt, Cubic's) of cwnd_pkts packets per 10 ms.
+ */
+static xqc_connection_t *
+xqc_test_dgram_time_cap_conn(uint64_t cwnd_pkts, uint32_t cap_pkts,
+    uint32_t cap_us)
+{
+    xqc_connection_t *conn = test_engine_connect();
+    xqc_send_ctl_t   *ctl;
+
+    CU_ASSERT_FATAL(conn != NULL);
+    conn->conn_flag |= XQC_CONN_FLAG_CAN_SEND_1RTT
+                       | XQC_CONN_FLAG_UPPER_CONN_EXIST;
+    conn->remote_settings.max_datagram_frame_size = 1200;
+    conn->dgram_mss = 1200;
+    conn->conn_settings.max_dgram_unsent_packets = cap_pkts;
+    conn->conn_settings.max_dgram_unsent_time_us = cap_us;
+    conn->app_proto_cbs.dgram_cbs.datagram_write_notify =
+        xqc_test_dgram_write_notify_cb;
+    g_dgram_write_notified = 0;
+
+    conn->conn_initial_path->path_state = XQC_PATH_STATE_ACTIVE;
+    ctl = conn->conn_initial_path->path_send_ctl;
+    CU_ASSERT_FATAL(ctl->ctl_cong_callback == &xqc_cubic_cb);
+    ((xqc_cubic_t *)ctl->ctl_cong)->cwnd = cwnd_pkts * xqc_conn_get_mss(conn);
+    ctl->ctl_srtt = 10000;
+    return conn;
+}
+
+/*
+ * The number of DATAGRAM writes taken before one gets -XQC_EAGAIN, written
+ * as from inside the engine, so nothing is sent (the test conn has no peer).
+ */
+static uint64_t
+xqc_test_dgram_writes_until_full(xqc_connection_t *conn, uint64_t max)
+{
+    unsigned char data[100] = {0};
+    uint64_t      id, n;
+
+    conn->engine->eng_flag |= XQC_ENG_FLAG_RUNNING;
+    for (n = 0; n < max; n++) {
+        if (xqc_datagram_send(conn, data, sizeof(data), &id, XQC_DATA_QOS_HIGH)
+            != XQC_OK)
+        {
+            break;
+        }
+    }
+    conn->engine->eng_flag &= ~XQC_ENG_FLAG_RUNNING;
+    return n;
+}
+
+/*
+ * max_dgram_unsent_time_us caps the backlog at what the paths send in that
+ * time: a path that sends 100 packets per 10 ms (cwnd / srtt) takes 100
+ * DATAGRAMs at a cap of 10 ms, 50 at 5 ms, below a packet cap of 256, and
+ * dgram_write_notify comes once half of that cap has gone out.
+ */
+void
+xqc_test_datagram_backlog_time_cap()
+{
+    xqc_connection_t *conn = xqc_test_dgram_time_cap_conn(100, 256, 10000);
+    xqc_send_queue_t *sq = conn->conn_send_queue;
+    xqc_packet_out_t *po;
+
+    CU_ASSERT_EQUAL(xqc_test_dgram_writes_until_full(conn, 300), 100);
+    CU_ASSERT_EQUAL(xqc_send_queue_get_dgram_unsent_num(sq), 100);
+    CU_ASSERT(sq->sndq_dgram_backlog_full);
+
+    /* 51 left is above half the cap: no notify; 50 is half: notified */
+    while (xqc_send_queue_get_dgram_unsent_num(sq) > 51) {
+        po = xqc_test_first_unsent_dgram(conn);
+        CU_ASSERT_FATAL(po != NULL);
+        xqc_list_del_init(&po->po_list);
+        xqc_send_queue_insert_free(po, &sq->sndq_free_packets, sq);
+    }
+    CU_ASSERT(!xqc_datagram_notify_backlog_drained(conn));
+    CU_ASSERT_EQUAL(g_dgram_write_notified, 0);
+    po = xqc_test_first_unsent_dgram(conn);
+    CU_ASSERT_FATAL(po != NULL);
+    xqc_list_del_init(&po->po_list);
+    xqc_send_queue_insert_free(po, &sq->sndq_free_packets, sq);
+    CU_ASSERT(xqc_datagram_notify_backlog_drained(conn));
+    CU_ASSERT_EQUAL(g_dgram_write_notified, 1);
+    xqc_engine_destroy(conn->engine);
+
+    conn = xqc_test_dgram_time_cap_conn(100, 256, 5000);
+    CU_ASSERT_EQUAL(xqc_test_dgram_writes_until_full(conn, 300), 50);
+    xqc_engine_destroy(conn->engine);
+}
+
+/*
+ * The bounds of the time cap: the packet cap still holds below it, the time
+ * cap holds alone without a packet cap, it never goes below 16 packets (a
+ * path too slow, or none active, to estimate more), and 0 leaves the packet
+ * cap alone.
+ */
+void
+xqc_test_datagram_backlog_time_cap_bounds()
+{
+    xqc_connection_t *conn;
+
+    conn = xqc_test_dgram_time_cap_conn(100, 8, 10000);
+    CU_ASSERT_EQUAL(xqc_test_dgram_writes_until_full(conn, 300), 8);
+    xqc_engine_destroy(conn->engine);
+
+    conn = xqc_test_dgram_time_cap_conn(100, 0, 10000);
+    CU_ASSERT_EQUAL(xqc_test_dgram_writes_until_full(conn, 300), 100);
+    xqc_engine_destroy(conn->engine);
+
+    conn = xqc_test_dgram_time_cap_conn(1, 256, 10000);
+    CU_ASSERT_EQUAL(xqc_test_dgram_writes_until_full(conn, 300), 16);
+    xqc_engine_destroy(conn->engine);
+
+    conn = xqc_test_dgram_time_cap_conn(100, 256, 10000);
+    conn->conn_initial_path->path_state = XQC_PATH_STATE_CLOSED;
+    CU_ASSERT_EQUAL(xqc_test_dgram_writes_until_full(conn, 300), 16);
+    xqc_engine_destroy(conn->engine);
+
+    conn = xqc_test_dgram_time_cap_conn(100, 256, 0);
+    CU_ASSERT_EQUAL(xqc_test_dgram_writes_until_full(conn, 300), 256);
     xqc_engine_destroy(conn->engine);
 }
 

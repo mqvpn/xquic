@@ -1205,6 +1205,10 @@ main(int argc, char *argv[])
         || !CU_add_test(pSuite, "xqc_test_datagram_send_on_path", xqc_test_datagram_send_on_path)
         || !CU_add_test(pSuite, "xqc_test_datagram_frame_path_pinning", xqc_test_datagram_frame_path_pinning)
         || !CU_add_test(pSuite, "xqc_test_datagram_backlog_cap", xqc_test_datagram_backlog_cap)
+        || !CU_add_test(pSuite, "xqc_test_datagram_backlog_time_cap",
+                        xqc_test_datagram_backlog_time_cap)
+        || !CU_add_test(pSuite, "xqc_test_datagram_backlog_time_cap_bounds",
+                        xqc_test_datagram_backlog_time_cap_bounds)
         || !CU_add_test(pSuite, "xqc_test_datagram_backlog_cap_ignores_stream",
                         xqc_test_datagram_backlog_cap_ignores_stream)
         || !CU_add_test(pSuite, "xqc_test_datagram_backlog_cap_skips_0rtt_resend",

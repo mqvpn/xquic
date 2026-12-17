@@ -12,15 +12,48 @@
 #include "src/transport/xqc_engine.h"
 
 
-/* The DATAGRAM backlog cap (max_dgram_unsent_packets) is reached. */
+/* The fewest packets that max_dgram_unsent_time_us caps the backlog at */
+#define XQC_DGRAM_UNSENT_MIN_PACKETS 16
+
+/*
+ * The DATAGRAM backlog cap, 0 for none: max_dgram_unsent_packets, and with
+ * max_dgram_unsent_time_us, the packets that the active paths send in that
+ * time at their bandwidth estimates, at least XQC_DGRAM_UNSENT_MIN_PACKETS.
+ */
+static uint64_t
+xqc_datagram_backlog_cap(xqc_connection_t *conn)
+{
+    uint64_t         cap = conn->conn_settings.max_dgram_unsent_packets;
+    uint64_t         time_us = conn->conn_settings.max_dgram_unsent_time_us;
+    uint64_t         bw = 0, timed;
+    xqc_list_head_t *pos, *next;
+    xqc_path_ctx_t  *path;
+
+    if (time_us == 0) {
+        return cap;
+    }
+    xqc_list_for_each_safe(pos, next, &conn->conn_paths_list) {
+        path = xqc_list_entry(pos, xqc_path_ctx_t, path_list);
+        if (path->path_state == XQC_PATH_STATE_ACTIVE) {
+            bw += xqc_send_ctl_get_est_bw(path->path_send_ctl);
+        }
+    }
+    timed = bw / xqc_conn_get_mss(conn) * time_us / 1000000;
+    timed = xqc_max(timed, XQC_DGRAM_UNSENT_MIN_PACKETS);
+    return cap ? xqc_min(cap, timed) : timed;
+}
+
+/* The DATAGRAM backlog cap (xqc_datagram_backlog_cap) is reached. */
 static xqc_bool_t
 xqc_datagram_backlog_full(xqc_connection_t *conn)
 {
-    uint32_t cap = conn->conn_settings.max_dgram_unsent_packets;
+    uint64_t cap = xqc_datagram_backlog_cap(conn);
 
     if (cap && xqc_send_queue_get_dgram_unsent_num(conn->conn_send_queue) >= cap) {
-        xqc_log(conn->log, XQC_LOG_DEBUG, "|datagram backlog full|dgram_unsent:%ui|cap:%ud|",
-                xqc_send_queue_get_dgram_unsent_num(conn->conn_send_queue), cap);
+        xqc_log(conn->log, XQC_LOG_DEBUG,
+                "|datagram backlog full|dgram_unsent:%ui|cap:%ui|",
+                xqc_send_queue_get_dgram_unsent_num(conn->conn_send_queue),
+                cap);
         conn->conn_send_queue->sndq_dgram_backlog_full = XQC_TRUE;
         return XQC_TRUE;
     }
@@ -33,11 +66,12 @@ xqc_bool_t
 xqc_datagram_notify_backlog_drained(xqc_connection_t *conn)
 {
     xqc_send_queue_t *sq = conn->conn_send_queue;
-    uint32_t cap = conn->conn_settings.max_dgram_unsent_packets;
+    uint64_t cap;
 
     if (!sq->sndq_dgram_backlog_full) {
         return XQC_FALSE;
     }
+    cap = xqc_datagram_backlog_cap(conn);
     if (cap && xqc_send_queue_get_dgram_unsent_num(sq) > cap / 2) {
         return XQC_FALSE;
     }
