@@ -1266,6 +1266,49 @@ xqc_test_conn_window_not_resized_by_reads_with_receive_rate(void)
     xqc_engine_destroy(conn->engine);
 }
 
+/*
+ * The receive window stays within 512 bytes per node of the node cap: at
+ * creation, when a resize would grow it to 1.5 stream windows, and when a
+ * receive rate grows it; a cap too large to multiply leaves it unlimited.
+ */
+void
+xqc_test_conn_window_limited_by_frame_cap(void)
+{
+    xqc_connection_t    *conn = test_engine_connect();
+    xqc_stream_t        *stream;
+    xqc_conn_flow_ctl_t *fc;
+
+    CU_ASSERT_PTR_NOT_NULL_FATAL(conn);
+    stream = xqc_test_fc_stream(conn);
+    fc = &conn->conn_flow_ctl;
+    CU_ASSERT_EQUAL(conn->local_settings.max_data, 32 * 1024 * 1024);
+
+    conn->conn_settings.max_buffered_stream_frames = 2048;
+    stream->stream_flow_ctl.fc_stream_recv_window_size = XQC_MAX_RECV_WINDOW;
+    fc->fc_recv_windows_size = 1024 * 1024;
+    fc->fc_last_window_update_time = 0;
+    fc->fc_last_window_update_read = 0;
+    fc->fc_data_read = fc->fc_data_recved = 600 * 1024;
+    fc->fc_max_data_can_recv = 600 * 1024;
+    CU_ASSERT_EQUAL(xqc_stream_do_recv_conn_flow_ctl(stream), XQC_OK);
+    CU_ASSERT_EQUAL(fc->fc_recv_windows_size, 1024 * 1024);
+    CU_ASSERT_EQUAL(fc->fc_max_data_can_recv, (600 + 1024) * 1024);
+
+    /* the rate asks for 16 MiB; with the 10 MiB limit granted, none is due */
+    conn->conn_settings.max_buffered_stream_frames = 20480;
+    conn->conn_settings.max_body_buf_per_stream = 1;
+    conn->conn_settings.recv_rate_bytes_per_sec = 1000 * 1000 * 1000;
+    conn->conn_initial_path->path_send_ctl->ctl_srtt = 60000;
+    fc->fc_max_data_can_recv = fc->fc_data_recved + 10 * 1024 * 1024;
+    CU_ASSERT_EQUAL(xqc_stream_do_recv_conn_flow_ctl(stream), XQC_OK);
+    CU_ASSERT_EQUAL(fc->fc_recv_windows_size, 10 * 1024 * 1024);
+
+    conn->conn_settings.max_buffered_stream_frames = (uint64_t)1 << 55;
+    CU_ASSERT(xqc_conn_recv_window_limit(conn) > XQC_MAX_FLOW_CONTROL_WINDOW);
+
+    xqc_engine_destroy(conn->engine);
+}
+
 /* A repeated plain RESET_STREAM (a retransmission) is not checked against the
    limits again: the first one already used its increase, and a receive rate
    that shrank the window leaves less credit than that increase. */

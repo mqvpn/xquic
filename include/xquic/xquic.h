@@ -1949,8 +1949,10 @@ typedef struct xqc_conn_settings_s {
     /**
      * Maximum number of buffered STREAM frame nodes across all application
      * streams on this connection (RFC 9000 Section 21.7). The count includes
-     * out-of-order frames and in-order frames awaiting application reads.
-     * This node limit applies independently of byte-based flow control.
+     * out-of-order frames and in-order frames awaiting application reads;
+     * a frame past the limit closes the connection. The connection receive
+     * window is limited to 512 bytes per node (32 MiB at the default), which
+     * contiguous data fills with about half this many nodes.
      * A value of 0 uses the engine default (initially 65536 nodes).
      */
     uint64_t                    max_buffered_stream_frames;

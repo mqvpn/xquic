@@ -875,6 +875,15 @@ xqc_conn_get_mss(xqc_connection_t *conn)
     return xqc_min(conn->pkt_out_size + XQC_ACK_SPACE, XQC_MSS);
 }
 
+/* the most receive window the connection grants, saturating */
+static inline uint64_t
+xqc_conn_recv_window_limit(xqc_connection_t *conn)
+{
+    return xqc_min(conn->conn_settings.max_buffered_stream_frames,
+                   UINT64_MAX / XQC_CONN_RECV_WINDOW_BYTES_PER_FRAME)
+           * XQC_CONN_RECV_WINDOW_BYTES_PER_FRAME;
+}
+
 xqc_int_t xqc_conn_handle_stateless_reset(xqc_connection_t *conn,
                                           const uint8_t *sr_token);
 
