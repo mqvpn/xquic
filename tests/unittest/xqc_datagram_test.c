@@ -13,6 +13,7 @@
 #include "src/transport/xqc_packet_out.h"
 #include "src/transport/xqc_packet_in.h"
 #include "src/transport/xqc_send_ctl.h"
+#include "src/transport/xqc_pacing.h"
 #include "src/transport/xqc_multipath.h"
 #include "src/transport/xqc_multipath.h"
 #include "src/transport/xqc_send_queue.h"
@@ -817,6 +818,143 @@ xqc_test_dp_connect(xqc_engine_t **client, xqc_engine_t **server, uint32_t cap)
     CU_ASSERT_FATAL(conn->remote_settings.max_datagram_frame_size > 0);
     g_dp_client_conn = conn;
     return conn;
+}
+
+/* DATAGRAM packets the client sent and are not acknowledged yet, and how
+ * many of them were flagged application-limited, which their ACKs hand to
+ * the congestion controller as is_app_limited samples */
+static void
+xqc_test_dp_dgram_sent(xqc_connection_t *conn, int *sent, int *flagged)
+{
+    xqc_list_head_t  *pos;
+    xqc_packet_out_t *po;
+
+    *sent = *flagged = 0;
+    xqc_list_for_each(pos,
+        &conn->conn_send_queue->sndq_unacked_packets[XQC_PNS_APP_DATA])
+    {
+        po = xqc_list_entry(pos, xqc_packet_out_t, po_list);
+        if (po->po_frame_types & XQC_FRAME_BIT_DATAGRAM) {
+            (*sent)++;
+            *flagged += po->po_is_app_limited ? 1 : 0;
+        }
+    }
+}
+
+/* fill the backlog from inside the engine, so that nothing is sent yet, and
+ * clear the marker that the first write set on the idle path, as an ACK
+ * clears it */
+static void
+xqc_test_dp_fill_backlog(xqc_engine_t *client, xqc_connection_t *conn)
+{
+    unsigned char data[100] = {0};
+    uint64_t      id;
+
+    client->eng_flag |= XQC_ENG_FLAG_RUNNING;
+    while (xqc_datagram_send(conn, data, sizeof(data), &id, XQC_DATA_QOS_HIGH)
+           == XQC_OK)
+    {
+    }
+    client->eng_flag &= ~XQC_ENG_FLAG_RUNNING;
+    CU_ASSERT(conn->conn_send_queue->sndq_dgram_backlog_full);
+    conn->conn_initial_path->path_send_ctl->ctl_app_limited = 0;
+}
+
+/*
+ * A pass sends the 4 datagrams of a backlog capped at 4, and the application
+ * writes what the cap held back from the dgram_write_notify that follows,
+ * twice, until the cap refuses it again: the cap, not the application,
+ * limited what the path was given, so the pass leaves the path unmarked and
+ * flags none of its 12 datagrams application-limited (draft-ietf-ccwg-bbr-06
+ * Section 4.1.2.4: the application still had data to send). Once the
+ * application has written all it had (its third notify finds nothing to
+ * write), the next pass marks the idle path.
+ */
+void
+xqc_test_datagram_backlog_cap_refill_not_app_limited()
+{
+    xqc_engine_t     *client, *server;
+    xqc_connection_t *conn = xqc_test_dp_connect(&client, &server, 4);
+    xqc_send_ctl_t   *ctl = conn->conn_initial_path->path_send_ctl;
+    xqc_send_queue_t *sq = conn->conn_send_queue;
+    int               sent, flagged;
+
+    g_dp_notified = 0;
+    g_dp_rounds = 2;
+    xqc_test_dp_fill_backlog(client, conn);
+    CU_ASSERT_EQUAL(xqc_send_queue_get_dgram_unsent_num(sq), 4);
+
+    xqc_engine_conn_logic(client, conn);
+    CU_ASSERT_FATAL(conn->conn_state != XQC_CONN_STATE_CLOSED);
+    xqc_test_dp_dgram_sent(conn, &sent, &flagged);
+    CU_ASSERT_EQUAL(g_dp_notified, 3);
+    CU_ASSERT_EQUAL(sent, 12);
+    CU_ASSERT_EQUAL(flagged, 0);
+    CU_ASSERT_EQUAL(ctl->ctl_app_limited, 0);
+    CU_ASSERT_EQUAL(xqc_send_queue_get_dgram_unsent_num(sq), 0);
+    CU_ASSERT(!sq->sndq_dgram_backlog_full);
+
+    xqc_engine_conn_logic(client, conn);
+    CU_ASSERT(ctl->ctl_app_limited > 0);
+
+    g_dp_client_conn = NULL;
+    xqc_engine_destroy(client);
+    xqc_engine_destroy(server);
+}
+
+/* a clock the test sets, from the time it is installed on */
+static xqc_usec_t g_dp_pacer_now;
+
+static xqc_usec_t
+xqc_test_dp_pacer_clock(void)
+{
+    return g_dp_pacer_now;
+}
+
+/*
+ * The writes the application makes from dgram_write_notify after a pass sent
+ * the whole backlog find the path idle, but they bring what the cap held
+ * back: they do not mark the path, and do not restart its pacer with a new
+ * burst. With pacing on and room in the pacer for the 4 datagrams of the
+ * backlog and 1 more, the pass sends 5 and leaves 3 of the refill to the
+ * pacer, and the backlog stays full.
+ */
+void
+xqc_test_datagram_backlog_cap_refill_paced()
+{
+    xqc_engine_t     *client, *server;
+    xqc_connection_t *conn = xqc_test_dp_connect(&client, &server, 4);
+    xqc_send_ctl_t   *ctl = conn->conn_initial_path->path_send_ctl;
+    xqc_send_queue_t *sq = conn->conn_send_queue;
+    xqc_timestamp_pt  saved = xqc_monotonic_timestamp;
+    xqc_packet_out_t *po;
+    int               sent, flagged;
+
+    g_dp_pacer_now = saved();
+    xqc_monotonic_timestamp = xqc_test_dp_pacer_clock;
+    g_dp_notified = 0;
+    g_dp_rounds = 1;
+    xqc_test_dp_fill_backlog(client, conn);
+    po = xqc_list_entry(sq->sndq_send_packets.next, xqc_packet_out_t,
+                        po_list);
+    xqc_pacing_init(&ctl->ctl_pacing, 1, ctl);
+    ctl->ctl_pacing.bytes_budget = 5 * po->po_used_size;
+    ctl->ctl_pacing.last_sent_time = g_dp_pacer_now;
+
+    xqc_engine_conn_logic(client, conn);
+    CU_ASSERT_FATAL(conn->conn_state != XQC_CONN_STATE_CLOSED);
+    xqc_test_dp_dgram_sent(conn, &sent, &flagged);
+    CU_ASSERT_EQUAL(g_dp_notified, 1);
+    CU_ASSERT_EQUAL(sent, 5);
+    CU_ASSERT_EQUAL(flagged, 0);
+    CU_ASSERT_EQUAL(ctl->ctl_app_limited, 0);
+    CU_ASSERT_EQUAL(xqc_send_queue_get_dgram_unsent_num(sq), 3);
+    CU_ASSERT(sq->sndq_dgram_backlog_full);
+
+    xqc_monotonic_timestamp = saved;
+    g_dp_client_conn = NULL;
+    xqc_engine_destroy(client);
+    xqc_engine_destroy(server);
 }
 
 /*

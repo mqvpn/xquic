@@ -104,8 +104,11 @@ xqc_datagram_notify_backlog_drained(xqc_connection_t *conn)
     if (cap && xqc_send_queue_get_dgram_unsent_num(sq) > cap / 2) {
         return XQC_FALSE;
     }
+    /* a write refused in the callback sets the flag again */
     sq->sndq_dgram_backlog_full = XQC_FALSE;
+    sq->sndq_dgram_refilling = XQC_TRUE;
     xqc_datagram_notify_write(conn);
+    sq->sndq_dgram_refilling = XQC_FALSE;
     return XQC_TRUE;
 }
 

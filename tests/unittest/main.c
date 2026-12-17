@@ -1215,6 +1215,10 @@ main(int argc, char *argv[])
                         xqc_test_datagram_backlog_cap_ignores_stream)
         || !CU_add_test(pSuite, "xqc_test_datagram_backlog_cap_skips_0rtt_resend",
                         xqc_test_datagram_backlog_cap_skips_0rtt_resend)
+        || !CU_add_test(pSuite, "xqc_test_datagram_backlog_cap_refill_not_app_limited",
+                        xqc_test_datagram_backlog_cap_refill_not_app_limited)
+        || !CU_add_test(pSuite, "xqc_test_datagram_backlog_cap_refill_paced",
+                        xqc_test_datagram_backlog_cap_refill_paced)
         || !CU_add_test(pSuite, "xqc_test_datagram_backlog_cap_renotify_after_send",
                         xqc_test_datagram_backlog_cap_renotify_after_send)
         || !CU_add_test(pSuite, "xqc_test_datagram_backlog_time_cap_age",
@@ -1362,6 +1366,10 @@ main(int argc, char *argv[])
         || !CU_add_test(pSuite, "xqc_test_applimit_pacer_restart_credit", xqc_test_applimit_pacer_restart_credit)
         || !CU_add_test(pSuite, "xqc_test_applimit_pacer_restart_back_to_back", xqc_test_applimit_pacer_restart_back_to_back)
         || !CU_add_test(pSuite, "xqc_test_applimit_pacer_restart_write_patterns", xqc_test_applimit_pacer_restart_write_patterns)
+        || !CU_add_test(pSuite, "xqc_test_applimit_dgram_held_unfed_path",
+                        xqc_test_applimit_dgram_held_unfed_path)
+        || !CU_add_test(pSuite, "xqc_test_applimit_dgram_held_standby_path",
+                        xqc_test_applimit_dgram_held_standby_path)
         || !CU_add_test(pSuite, "xqc_test_h3bb_settings_propagate", xqc_test_h3bb_settings_propagate)
         || !CU_add_test(pSuite, "xqc_test_h3bb_limit_zero_reads_all", xqc_test_h3bb_limit_zero_reads_all)
         || !CU_add_test(pSuite, "xqc_test_h3bb_fixture_engine_turn", xqc_test_h3bb_fixture_engine_turn)
