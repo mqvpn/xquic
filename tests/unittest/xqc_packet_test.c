@@ -22,6 +22,8 @@
 #include "src/transport/xqc_send_queue.h"
 #include "src/transport/xqc_frame_parser.h"
 #include "src/transport/xqc_recv_record.h"
+#include "src/transport/xqc_send_ctl.h"
+#include "src/transport/xqc_send_queue.h"
 
 #define XQC_TEST_SHORT_HEADER_PACKET_A "\x40\xAB\x3f\x12\x0a\xcd\xef\x00\x89"
 #define XQC_TEST_LONG_HEADER_PACKET_B "\xC0\x00\x00\x00\x01\x08\xAB\x3f\x12\x0a\xcd\xef\x00\x89\x08\xAB\x3f\x12\x0a\xcd\xef\x00\x89"
@@ -365,6 +367,18 @@ xqc_test_set_event_timer(xqc_msec_t wake_after, void *engine_user_data)
     return;
 }
 
+/*
+ * A server must have it: without it, xquic never accepts the connection, so
+ * it starts a new TLS instance for each Initial, and sends nothing, through
+ * the conn_send_packet_before_accept callback these engines do not have.
+ */
+static int
+xqc_test_server_accept(xqc_engine_t *engine, xqc_connection_t *conn,
+    const xqc_cid_t *cid, void *user_data)
+{
+    return 0;
+}
+
 xqc_engine_t *
 test_create_engine_buf_server(test_ctx *tctx)
 {
@@ -607,6 +621,119 @@ finish:
         xqc_engine_destroy(svr_tctx.engine);
     }
     xqc_test_clock_stop();
+}
+
+
+/* xqc_timer.c has no public prototype for the loss detection callback */
+void xqc_timer_loss_detection_timeout(xqc_timer_type_t type, xqc_usec_t now,
+    void *user_data);
+
+/*
+ * RFC 9002 Section 6.2.2.1: a client with Handshake keys sends a Handshake
+ * packet on each PTO until the server has validated its address, also with
+ * nothing in flight, which proves the address to a server held back by its
+ * anti-amplification limit. The PING goes on the path whose PTO fired, also
+ * with the WLB scheduler, which keeps packets off a path after three PTOs.
+ */
+void
+xqc_test_client_hsk_probe_skips_scheduler(void)
+{
+    test_ctx              cli = {0};
+    test_ctx              svr = {0};
+    xqc_conn_settings_t   conn_settings;
+    xqc_conn_ssl_config_t conn_ssl_config;
+    struct sockaddr_in6   peer_addr;
+    struct sockaddr_in6   local_addr;
+    const xqc_cid_t      *cid;
+    xqc_send_queue_t     *sq;
+    xqc_send_ctl_t       *send_ctl;
+    xqc_path_ctx_t       *path;
+    xqc_list_head_t      *pos, *next;
+    xqc_packet_out_t     *po;
+    int                   on_path = 0;
+    int                   in_send_list = 0;
+
+    svr.engine = test_create_engine_buf_server(&svr);
+    cli.engine = test_create_engine_buf_client(&cli);
+    CU_ASSERT(svr.engine != NULL && cli.engine != NULL);
+    if (svr.engine == NULL || cli.engine == NULL) {
+        goto finish;
+    }
+    /* the server's only datagram is its Initial with the ServerHello */
+    svr.engine->default_conn_settings.anti_amplification_limit = 1;
+
+    memset(&conn_settings, 0, sizeof(conn_settings));
+    conn_settings.proto_version = XQC_VERSION_V1;
+    conn_settings.scheduler_callback = xqc_wlb_scheduler_cb;
+    memset(&conn_ssl_config, 0, sizeof(conn_ssl_config));
+    cid = xqc_connect(cli.engine, &conn_settings, NULL, 0, "", 0,
+                      &conn_ssl_config, NULL, 0, "transport", &cli);
+    CU_ASSERT(cid != NULL && cli.c != NULL);
+    if (cid == NULL || cli.c == NULL) {
+        goto finish;
+    }
+
+    memset(&peer_addr, 0, sizeof(peer_addr));
+    memset(&local_addr, 0, sizeof(local_addr));
+    svr.buf_len = 0;
+    xqc_engine_packet_process(svr.engine, (unsigned char *)cli.buf, cli.buf_len,
+                              (struct sockaddr *)&local_addr,
+                              sizeof(local_addr), (struct sockaddr *)&peer_addr,
+                              sizeof(peer_addr), xqc_now(), &svr);
+    CU_ASSERT(svr.buf_len != 0);
+    if (svr.buf_len == 0) {
+        goto finish;
+    }
+    xqc_engine_packet_process(cli.engine, (unsigned char *)svr.buf, svr.buf_len,
+                              (struct sockaddr *)&local_addr,
+                              sizeof(local_addr), (struct sockaddr *)&peer_addr,
+                              sizeof(peer_addr), xqc_now(), &cli);
+    CU_ASSERT_TRUE_FATAL(xqc_conn_has_hsk_keys(cli.c));
+
+    /* nothing in flight, as once the ClientHello is acknowledged */
+    sq = cli.c->conn_send_queue;
+    path = cli.c->conn_initial_path;
+    send_ctl = path->path_send_ctl;
+    xqc_list_for_each_safe(pos, next, &sq->sndq_unacked_packets[XQC_PNS_INIT]) {
+        po = xqc_list_entry(pos, xqc_packet_out_t, po_list);
+        xqc_send_ctl_decrease_inflight(cli.c, po);
+        xqc_send_queue_remove_unacked(po, sq);
+        xqc_send_queue_insert_free(po, &sq->sndq_free_packets, sq);
+    }
+    CU_ASSERT_EQUAL(send_ctl->ctl_bytes_in_flight, 0);
+
+    send_ctl->ctl_pto_count = 3;
+    xqc_timer_loss_detection_timeout(XQC_TIMER_LOSS_DETECTION, xqc_now(),
+                                     send_ctl);
+    xqc_conn_schedule_packets_to_paths(cli.c);
+
+    xqc_list_for_each(pos, &path->path_schedule_buf[XQC_SEND_TYPE_PTO_PROBE]) {
+        po = xqc_list_entry(pos, xqc_packet_out_t, po_list);
+        on_path += po->po_pkt.pkt_type == XQC_PTYPE_HSK
+                   && (po->po_frame_types & XQC_FRAME_BIT_PING);
+    }
+    xqc_list_for_each(pos, &sq->sndq_send_packets) {
+        po = xqc_list_entry(pos, xqc_packet_out_t, po_list);
+        in_send_list += po->po_pkt.pkt_type == XQC_PTYPE_HSK
+                        && (po->po_frame_types & XQC_FRAME_BIT_PING);
+    }
+    CU_ASSERT_EQUAL(on_path, 1);
+    CU_ASSERT_EQUAL(in_send_list, 0);
+
+finish:
+    if (cli.engine != NULL) {
+        if (cli.c != NULL) {
+            xqc_conn_close(cli.engine, &cli.cid);
+        }
+        xqc_engine_destroy(cli.engine);
+    }
+
+    if (svr.engine != NULL) {
+        if (svr.c != NULL) {
+            xqc_conn_close(svr.engine, &svr.cid);
+        }
+        xqc_engine_destroy(svr.engine);
+    }
 }
 
 

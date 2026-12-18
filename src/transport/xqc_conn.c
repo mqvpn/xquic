@@ -3925,15 +3925,6 @@ xqc_path_send_one_or_two_ack_elicit_pkts(xqc_path_ctx_t *path, xqc_pkt_num_space
 }
 
 
-/* used by client to break amplification limit at server, or to prove address ownership */
-void
-xqc_conn_send_one_ack_eliciting_pkt(xqc_connection_t *conn, xqc_pkt_num_space_t pns)
-{
-    /* PING will be put into send list */
-    xqc_conn_gen_ping(conn, pns);
-}
-
-
 xqc_int_t
 xqc_conn_check_handshake_completed(xqc_connection_t *conn)
 {
