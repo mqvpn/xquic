@@ -282,11 +282,14 @@ typedef struct {
     xqc_dgram_red_setting_e close_dgram_redundancy;
     uint64_t init_max_path_id;
 
-    uint64_t extended_ack_features;
-    /* Currently, max_receive_timestamps_per_ack must be less than or equal to 63. */
-    uint64_t max_receive_timestamps_per_ack;
-    uint64_t receive_timestamps_exponent;
-    uint64_t enable_pmtud;
+    uint64_t                extended_ack_features;
+    /*
+     * Clamped to 63 (XQC_MAX_RECEIVE_TIMESTAMPS_PER_ACK) on creation in
+     * local_settings; the peer's value in remote_settings can be larger.
+     */
+    uint64_t                max_receive_timestamps_per_ack;
+    uint64_t                receive_timestamps_exponent;
+    uint64_t                enable_pmtud;
 } xqc_trans_settings_t;
 
 
@@ -377,8 +380,8 @@ struct xqc_connection_s {
     unsigned char local_addr[sizeof(struct sockaddr_in6)];
     socklen_t local_addrlen;
 
-    char addr_str[2 * (XQC_MAX_CID_LEN + INET6_ADDRSTRLEN) + 10];
-    size_t addr_str_len;
+    char                            addr_str[XQC_ADDR_STR_SIZE];
+    size_t                          addr_str_len;
 
     unsigned char conn_token[XQC_MAX_TOKEN_LEN];
     unsigned char *enc_pkt;
@@ -451,7 +454,17 @@ struct xqc_connection_s {
 
     xqc_conn_flow_ctl_t conn_flow_ctl;
 
-    uint32_t wakeup_pq_index;
+    /*
+     * aggregate count of buffered STREAM frame nodes not yet consumed by the
+     * application across all application streams; bounded by
+     * conn_settings.max_buffered_stream_frames. Invariant: the CRYPTO
+     * pseudo-stream shares stream_data_in.buffered_frame_count but is never
+     * mirrored here (xqc_insert_crypto_frame() does not increment this), so
+     * the release helpers must never be called for a crypto stream.
+     */
+    uint64_t buffered_stream_frame_count;
+
+    uint32_t                        wakeup_pq_index;
 
     uint64_t conn_err;
     xqc_conn_err_type_t conn_err_type;
@@ -738,6 +751,9 @@ xqc_int_t xqc_conn_process_packet(xqc_connection_t *c, const unsigned char *pack
 void xqc_conn_process_packet_recved_path(xqc_connection_t *conn, xqc_cid_t *scid,
                                          size_t packet_in_size, xqc_usec_t recv_time);
 
+/* record a received packet in the ACK ranges of its packet number space */
+void xqc_conn_record_single(xqc_connection_t *c, xqc_packet_in_t *packet_in);
+
 xqc_int_t xqc_conn_check_handshake_complete(xqc_connection_t *conn);
 
 
@@ -857,6 +873,15 @@ static inline xqc_uint_t
 xqc_conn_get_mss(xqc_connection_t *conn)
 {
     return xqc_min(conn->pkt_out_size + XQC_ACK_SPACE, XQC_MSS);
+}
+
+/* the most receive window the connection grants, saturating */
+static inline uint64_t
+xqc_conn_recv_window_limit(xqc_connection_t *conn)
+{
+    return xqc_min(conn->conn_settings.max_buffered_stream_frames,
+                   UINT64_MAX / XQC_CONN_RECV_WINDOW_BYTES_PER_FRAME)
+           * XQC_CONN_RECV_WINDOW_BYTES_PER_FRAME;
 }
 
 xqc_int_t xqc_conn_handle_stateless_reset(xqc_connection_t *conn,
