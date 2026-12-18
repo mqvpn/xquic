@@ -3426,3 +3426,61 @@ xqc_test_ack_delay_after_ranges_pruned(void)
     xqc_packet_out_destroy(frame);
     xqc_engine_destroy(conn->engine);
 }
+
+/* A packet filter that takes packets until the fail_at'th, then fails each
+ * one with rc. */
+typedef struct {
+    int calls;
+    int fail_at;
+    ssize_t rc;
+} xqc_test_burst_filter_t;
+
+static ssize_t
+xqc_test_burst_filter(const unsigned char *buf, size_t size,
+    const struct sockaddr *peer_addr, socklen_t peer_addrlen, void *user_data)
+{
+    xqc_test_burst_filter_t *f = user_data;
+    (void)buf; (void)peer_addr; (void)peer_addrlen;
+    if (f->calls++ >= f->fail_at) {
+        return f->rc;
+    }
+    return (ssize_t)size;
+}
+
+/* A burst the packet filter fails partway through reports the packets it
+ * took, so they are not sent again; a failure on the first packet is still an
+ * error. */
+void
+xqc_test_send_burst_filter_partial(void)
+{
+    xqc_connection_t *conn = test_engine_connect();
+    CU_ASSERT_FATAL(conn != NULL);
+    CU_ASSERT_FATAL(conn->conn_initial_path != NULL);
+
+    unsigned char buf[4][100];
+    struct iovec iov[4];
+    for (int i = 0; i < 4; i++) {
+        iov[i].iov_base = buf[i];
+        iov[i].iov_len = sizeof(buf[i]);
+    }
+
+    struct {
+        int fail_at;
+        ssize_t rc;
+        ssize_t want;
+    } cases[] = {
+        {4, XQC_SOCKET_ERROR, 4},                             /* all taken */
+        {2, XQC_SOCKET_ERROR, 2},                             /* socket error after 2 */
+        {2, XQC_SOCKET_EAGAIN, 2},                            /* EAGAIN after 2 */
+        {0, XQC_SOCKET_ERROR, -XQC_EPACKET_FILETER_CALLBACK}, /* first one fails */
+        {0, XQC_SOCKET_EAGAIN, -XQC_EAGAIN},
+    };
+    for (size_t k = 0; k < sizeof(cases) / sizeof(cases[0]); k++) {
+        xqc_test_burst_filter_t f = {0, cases[k].fail_at, cases[k].rc};
+        xqc_conn_set_pkt_filter_callback(conn, xqc_test_burst_filter, &f);
+        CU_ASSERT_EQUAL(xqc_send_burst(conn, conn->conn_initial_path, iov, 4),
+                        cases[k].want);
+    }
+
+    xqc_engine_destroy(conn->engine);
+}
