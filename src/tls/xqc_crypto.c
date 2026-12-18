@@ -228,8 +228,9 @@ xqc_crypto_encrypt_header(xqc_crypto_t *crypto, xqc_pkt_type_t pkt_type, uint8_t
 {
     xqc_int_t ret;
 
-    uint8_t mask[XQC_HP_MASKLEN];
-    size_t nwrite;
+    uint8_t         mask[XQC_HP_MASKLEN];
+    /* logged when the mask fails, which leaves it unset */
+    size_t          nwrite = 0;
 
     /* packet number position and sample position */
     size_t   pktno_len  = XQC_PACKET_SHORT_HEADER_PKTNO_LEN(header);
@@ -290,7 +291,8 @@ xqc_crypto_decrypt_header(xqc_crypto_t *crypto, xqc_pkt_type_t pkt_type, uint8_t
                           uint8_t *pktno, uint8_t *end)
 {
     xqc_int_t ret;
-    size_t nwrite;
+    /* logged when the mask fails, which leaves it unset */
+    size_t nwrite = 0;
 
     /* header protection cipher and rx hp key */
     xqc_hdr_protect_cipher_t *hp_cipher = &crypto->hp_cipher;
@@ -513,26 +515,23 @@ xqc_crypto_derive_keys(xqc_crypto_t *crypto, const uint8_t *secret, size_t secre
 
     xqc_int_t ret;
 
-    ret = xqc_crypto_derive_packet_protection_key(crypto, key, keycap, &keylen, secret,
-                                                  secretlen);
-    if (ret != XQC_OK || keylen <= 0) {
+    ret = xqc_crypto_derive_packet_protection_key(crypto, key, keycap, &keylen, secret, secretlen);
+    if (ret != XQC_OK || keylen == 0) {
         xqc_log(crypto->log, XQC_LOG_ERROR,
                 "|xqc_crypto_derive_packet_protection_key failed|ret:%d|", ret);
         return ret;
     }
 
 
-    ret = xqc_crypto_derive_packet_protection_iv(crypto, iv, ivcap, &ivlen, secret,
-                                                 secretlen);
-    if (ret != XQC_OK || ivlen <= 0) {
+    ret = xqc_crypto_derive_packet_protection_iv(crypto, iv, ivcap, &ivlen, secret, secretlen);
+    if (ret != XQC_OK || ivlen == 0) {
         xqc_log(crypto->log, XQC_LOG_ERROR,
                 "|xqc_crypto_derive_packet_protection_iv failed|ret:%d|", ret);
         return ret;
     }
 
-    ret = xqc_crypto_derive_header_protection_key(crypto, hp, hpcap, &hplen, secret,
-                                                  secretlen);
-    if (ret != XQC_OK || hplen <= 0) {
+    ret = xqc_crypto_derive_header_protection_key(crypto, hp, hpcap, &hplen, secret, secretlen);
+    if (ret != XQC_OK || hplen == 0) {
         xqc_log(crypto->log, XQC_LOG_ERROR,
                 "|xqc_crypto_derive_header_protection_key failed|ret:%d|", ret);
         return ret;
@@ -735,17 +734,19 @@ xqc_crypto_derive_updated_keys(xqc_crypto_t *crypto, xqc_key_type_t type)
     size_t keycap = XQC_MAX_KNP_LEN, ivcap = XQC_MAX_KNP_LEN;
     size_t keylen = 0, ivlen = 0;
 
-    ret = xqc_crypto_derive_packet_protection_key(
-        crypto, key, keycap, &keylen, updated_ckm->secret.base, updated_ckm->secret.len);
-    if (ret != XQC_OK || keylen <= 0) {
+    ret = xqc_crypto_derive_packet_protection_key(crypto, key, keycap, &keylen,
+                                                  updated_ckm->secret.base,
+                                                  updated_ckm->secret.len);
+    if (ret != XQC_OK || keylen == 0) {
         xqc_log(crypto->log, XQC_LOG_ERROR,
                 "|xqc_crypto_derive_packet_protection_key failed|ret:%d|", ret);
         return -XQC_TLS_UPDATE_KEY_ERROR;
     }
 
-    ret = xqc_crypto_derive_packet_protection_iv(
-        crypto, iv, ivcap, &ivlen, updated_ckm->secret.base, updated_ckm->secret.len);
-    if (ret != XQC_OK || ivlen <= 0) {
+    ret = xqc_crypto_derive_packet_protection_iv(crypto, iv, ivcap, &ivlen,
+                                                 updated_ckm->secret.base,
+                                                 updated_ckm->secret.len);
+    if (ret != XQC_OK || ivlen == 0) {
         xqc_log(crypto->log, XQC_LOG_ERROR,
                 "|xqc_crypto_derive_packet_protection_iv failed|ret:%d|", ret);
         return -XQC_TLS_UPDATE_KEY_ERROR;

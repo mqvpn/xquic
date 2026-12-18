@@ -7,6 +7,9 @@
 
 #include "xqc_send_ctl_test.h"
 #include "xqc_common_test.h"
+#include "xqc_test_clock.h"
+#include "xqc_alloc_wrap.h"
+#include "xqc_test_clock.h"
 
 #include "src/common/xqc_malloc.h"
 #include "src/transport/xqc_send_ctl.h"
@@ -16,8 +19,9 @@
 #include "src/transport/xqc_transport_params.h"
 #include "src/transport/xqc_packet_out.h"
 #include "src/transport/xqc_frame.h"
+#include "src/congestion_control/xqc_cubic.h"
 #include "src/transport/xqc_frame_parser.h"
-
+#include "src/transport/xqc_recv_record.h"
 
 /*
  * Issue #599 regression test.
@@ -106,6 +110,64 @@ xqc_test_pto_remote_default_when_unset(void)
 
     xqc_engine_destroy(conn->engine);
 }
+
+
+#ifdef XQC_TEST_ALLOC_WRAP
+
+/*
+ * xqc_pn_ctl_create() allocates a ring of sent ACKs for each packet number
+ * space. Each of its allocations fails in turn (xqc_alloc_wrap.h): the
+ * creation fails, and once the engine is destroyed, nothing allocated since
+ * the engine was created is left. The sweep ends with a run in which
+ * nothing fails and the packet number control is created.
+ */
+void
+xqc_test_pn_ctl_create_alloc_failures(void)
+{
+    long n;
+
+    /* the first connection makes the allocations made once per process */
+    xqc_connection_t *conn = test_engine_connect();
+    CU_ASSERT_FATAL(conn != NULL);
+    xqc_engine_destroy(conn->engine);
+
+    for (n = 1; n < 100000; n++) {
+        xqc_test_alloc_live = 0;
+        xqc_test_alloc_tracking = 1;
+        conn = test_engine_connect();
+        CU_ASSERT_FATAL(conn != NULL);
+
+        xqc_test_alloc_failed = 0;
+        xqc_test_alloc_fail_at = n;
+        xqc_test_alloc_count = 0;
+        xqc_pn_ctl_t *pn_ctl = xqc_pn_ctl_create(conn);
+        xqc_test_alloc_count = -1;
+        CU_ASSERT((pn_ctl == NULL) == xqc_test_alloc_failed);
+        if (pn_ctl != NULL) {
+            xqc_pn_ctl_destroy(pn_ctl);
+        }
+
+        xqc_engine_destroy(conn->engine);
+        xqc_test_alloc_tracking = 0;
+        CU_ASSERT(xqc_test_alloc_live == 0);
+
+        if (!xqc_test_alloc_failed) {
+            /* nothing failed: the packet number control was created */
+            break;
+        }
+    }
+    CU_ASSERT(n > 1);
+}
+
+#else
+
+void
+xqc_test_pn_ctl_create_alloc_failures(void)
+{
+    /* needs the linker's --wrap (see tests/CMakeLists.txt) */
+}
+
+#endif
 
 
 static xqc_path_ctx_t *
@@ -374,10 +436,68 @@ xqc_test_new_path_mtu_validation(void)
     xqc_engine_destroy(conn->engine);
 }
 
+/*
+ * A path whose peer address changed, as after a NAT rebinding, keeps the RTT
+ * of the old address. The new address is still validated within three times
+ * the PTO of a new path, from the initial RTT, when that PTO is the larger.
+ */
+void
+xqc_test_path_validation_timeout_initial_rtt(void)
+{
+    xqc_test_clock_start();
+    xqc_connection_t *conn = test_engine_connect();
+    CU_ASSERT_FATAL(conn != NULL);
+    xqc_path_ctx_t *path = conn->conn_initial_path;
+    CU_ASSERT_FATAL(path != NULL);
+
+    conn->remote_settings.max_ack_delay = 25;
+    conn->conn_settings.initial_rtt = 250000;
+
+    /* the RTT of the old address: 10 ms */
+    xqc_send_ctl_t *send_ctl = path->path_send_ctl;
+    send_ctl->ctl_srtt = 10000;
+    send_ctl->ctl_rttvar = 5000;
+
+    xqc_usec_t current_pto = 10000 + 4 * 5000 + 25 * 1000;
+    xqc_usec_t new_path_pto = 250000 + 4 * 125000 + 25 * 1000;
+    CU_ASSERT(new_path_pto > current_pto);
+    CU_ASSERT_EQUAL(xqc_path_get_validation_timeout(path), 3 * new_path_pto);
+
+    /* the server validates the MTU of the client's new address */
+    struct sockaddr_in addr;
+    xqc_memzero(&addr, sizeof(addr));
+    addr.sin_family = AF_INET;
+    conn->conn_type = XQC_CONN_TYPE_SERVER;
+    conn->conn_flag &= ~XQC_CONN_FLAG_HANDSHAKE_CONFIRMED;
+    CU_ASSERT_EQUAL(xqc_memcpy_with_cap(path->rebinding.addr,
+                                        sizeof(path->rebinding.addr), &addr,
+                                        sizeof(addr)),
+                    XQC_OK);
+    path->rebinding.addrlen = sizeof(addr);
+    path->rebinding.recv_bytes = 400;
+    path->rebinding.state = XQC_REBINDING_MTU_VALIDATING;
+
+    xqc_usec_t now = xqc_test_clock_now();
+    xqc_path_rebinding_on_timeout(conn, path, now);
+    xqc_timer_t *timer
+        = &send_ctl->path_timer_manager.timer[XQC_TIMER_NAT_REBINDING];
+    CU_ASSERT_EQUAL(path->rebinding.state, XQC_REBINDING_MTU_VALIDATING);
+    CU_ASSERT(timer->timer_is_set);
+    CU_ASSERT_EQUAL(timer->expire_time, now + 3 * new_path_pto);
+
+    /* a current PTO above that of a new path still sets the window */
+    send_ctl->ctl_srtt = 2000000;
+    current_pto = 2000000 + 4 * 5000 + 25 * 1000;
+    CU_ASSERT_EQUAL(xqc_path_get_validation_timeout(path), 3 * current_pto);
+
+    xqc_engine_destroy(conn->engine);
+    xqc_test_clock_stop();
+}
 
 void
 xqc_test_path_validation_timeout_current_pto_dominates(void)
 {
+    xqc_test_clock_start();
     xqc_connection_t *conn = test_engine_connect();
     CU_ASSERT_FATAL(conn != NULL);
 
@@ -396,9 +516,9 @@ xqc_test_path_validation_timeout_current_pto_dominates(void)
     xqc_usec_t new_path_pto = 100000 + 4 * 50000 + 25 * 1000;
     CU_ASSERT(current_pto > new_path_pto);
 
-    xqc_usec_t before = xqc_monotonic_timestamp();
+    xqc_usec_t before = xqc_test_clock_now();
     xqc_int_t ret = xqc_path_init(path, conn);
-    xqc_usec_t after = xqc_monotonic_timestamp();
+    xqc_usec_t after = xqc_test_clock_now();
     CU_ASSERT_EQUAL(ret, XQC_OK);
 
     xqc_timer_t *timer = &path->path_send_ctl->path_timer_manager
@@ -411,12 +531,14 @@ xqc_test_path_validation_timeout_current_pto_dominates(void)
 
     xqc_test_path_validation_destroy_path(path);
     xqc_engine_destroy(conn->engine);
+    xqc_test_clock_stop();
 }
 
 
 void
 xqc_test_path_validation_timeout_new_path_pto_dominates(void)
 {
+    xqc_test_clock_start();
     xqc_connection_t *conn = test_engine_connect();
     CU_ASSERT_FATAL(conn != NULL);
 
@@ -436,9 +558,9 @@ xqc_test_path_validation_timeout_new_path_pto_dominates(void)
     xqc_usec_t new_path_pto = 400000 + 4 * 200000 + 25 * 1000;
     CU_ASSERT(new_path_pto > current_pto);
 
-    xqc_usec_t before = xqc_monotonic_timestamp();
+    xqc_usec_t before = xqc_test_clock_now();
     xqc_int_t ret = xqc_path_init(path, conn);
-    xqc_usec_t after = xqc_monotonic_timestamp();
+    xqc_usec_t after = xqc_test_clock_now();
     CU_ASSERT_EQUAL(ret, XQC_OK);
 
     xqc_timer_t *timer = &path->path_send_ctl->path_timer_manager
@@ -450,12 +572,14 @@ xqc_test_path_validation_timeout_new_path_pto_dominates(void)
 
     xqc_test_path_validation_destroy_path(path);
     xqc_engine_destroy(conn->engine);
+    xqc_test_clock_stop();
 }
 
 
 void
 xqc_test_path_validation_timer_not_extended_by_packet(void)
 {
+    xqc_test_clock_start();
     xqc_connection_t *conn = test_engine_connect();
     CU_ASSERT_FATAL(conn != NULL);
     CU_ASSERT_FATAL(conn->conn_initial_path != NULL);
@@ -475,15 +599,16 @@ xqc_test_path_validation_timer_not_extended_by_packet(void)
                                         200000000);
     CU_ASSERT_EQUAL(timer->expire_time, 123456789);
 
-    xqc_usec_t before = xqc_monotonic_timestamp();
+    xqc_usec_t before = xqc_test_clock_now();
     xqc_path_validate(path);
-    xqc_usec_t after = xqc_monotonic_timestamp();
+    xqc_usec_t after = xqc_test_clock_now();
     xqc_usec_t idle = xqc_path_get_idle_timeout(path) * 1000;
     CU_ASSERT_EQUAL(path->path_state, XQC_PATH_STATE_ACTIVE);
     CU_ASSERT(timer->expire_time >= before + idle);
     CU_ASSERT(timer->expire_time <= after + idle);
 
     xqc_engine_destroy(conn->engine);
+    xqc_test_clock_stop();
 }
 
 
@@ -1414,6 +1539,207 @@ xqc_test_send_ctl_granularity_defers_before_boundary(void)
     xqc_engine_destroy(conn->engine);
 }
 
+
+/*
+ * RFC 9002 Appendix A.10: a packet is lost by time once loss_delay has
+ * passed since it was sent, also with a clock that started less than
+ * loss_delay ago (loss_delay is kGranularity, 1 ms, here).
+ */
+static void
+xqc_test_send_ctl_small_clock_case(xqc_usec_t now, uint64_t expected_lost,
+                                   xqc_usec_t expected_loss_time)
+{
+    xqc_connection_t *conn = test_engine_connect();
+    CU_ASSERT_FATAL(conn != NULL);
+
+    xqc_send_ctl_t *send_ctl = conn->conn_initial_path->path_send_ctl;
+    send_ctl->ctl_srtt = 0;
+    send_ctl->ctl_latest_rtt = 0;
+    send_ctl->ctl_largest_acked[XQC_PNS_APP_DATA] = 100;
+    send_ctl->ctl_reordering_packet_threshold = XQC_kPacketThreshold;
+
+    xqc_packet_out_t *po = xqc_test_send_ctl_seed_lost_packet(conn, 99, 0);
+    CU_ASSERT_FATAL(po != NULL);
+
+    xqc_send_ctl_detect_lost(send_ctl, conn->conn_send_queue, XQC_PNS_APP_DATA,
+                             now);
+
+    CU_ASSERT_EQUAL(conn->detected_loss_cnt, expected_lost);
+    CU_ASSERT_EQUAL(send_ctl->ctl_loss_time[XQC_PNS_APP_DATA],
+                    expected_loss_time);
+
+    xqc_engine_destroy(conn->engine);
+}
+
+/* sent at 0, 1 ms ago: lost */
+void
+xqc_test_send_ctl_small_clock_marks_at_loss_delay(void)
+{
+    xqc_test_send_ctl_small_clock_case(1000, 1, 0);
+}
+
+/* sent at 0, 0.5 ms ago: not lost yet, the loss timer waits for 1 ms */
+void
+xqc_test_send_ctl_small_clock_defers_before_loss_delay(void)
+{
+    xqc_test_send_ctl_small_clock_case(500, 0, 1000);
+}
+
+/*
+ * A clock that goes backwards, as gettimeofday() does when the system time
+ * is stepped back: a packet acknowledged before the time it was sent gives
+ * no RTT sample (RFC 9002 Section 5.1 measures ack_time - send_time).
+ */
+static void
+xqc_test_send_ctl_ack_case(xqc_usec_t sent_time, xqc_usec_t ack_time,
+                           xqc_usec_t expected_srtt, xqc_usec_t expected_latest)
+{
+    xqc_connection_t *conn = test_engine_connect();
+    CU_ASSERT_FATAL(conn != NULL);
+
+    xqc_send_ctl_t *send_ctl = conn->conn_initial_path->path_send_ctl;
+    xqc_pn_ctl_t   *pn_ctl = conn->conn_initial_path->path_pn_ctl;
+    xqc_ack_info_t  ack_info;
+
+    send_ctl->ctl_srtt = 100000;
+    send_ctl->ctl_rttvar = 50000;
+    send_ctl->ctl_minrtt = 80000;
+    send_ctl->ctl_latest_rtt = 90000;
+    send_ctl->ctl_first_rtt_sample_time = 1;
+
+    xqc_packet_out_t *po
+        = xqc_test_send_ctl_seed_lost_packet(conn, 5, sent_time);
+    CU_ASSERT_FATAL(po != NULL);
+    pn_ctl->ctl_largest_sent[XQC_PNS_APP_DATA] = 5;
+
+    memset(&ack_info, 0, sizeof(ack_info));
+    ack_info.pns = XQC_PNS_APP_DATA;
+    ack_info.n_ranges = 1;
+    ack_info.ranges[0].low = 5;
+    ack_info.ranges[0].high = 5;
+    ack_info.largest_acked = 5;
+    CU_ASSERT_EQUAL(xqc_send_ctl_on_ack_received(send_ctl, pn_ctl,
+                                                 conn->conn_send_queue,
+                                                 &ack_info, ack_time, XQC_TRUE),
+                    XQC_OK);
+
+    CU_ASSERT_EQUAL(send_ctl->ctl_largest_acked[XQC_PNS_APP_DATA], 5);
+    CU_ASSERT_EQUAL(send_ctl->ctl_srtt, expected_srtt);
+    CU_ASSERT_EQUAL(send_ctl->ctl_latest_rtt, expected_latest);
+
+    xqc_engine_destroy(conn->engine);
+}
+
+/* acknowledged 60 ms after it was sent: srtt = 7/8 * 100 + 1/8 * 60 ms */
+void
+xqc_test_send_ctl_rtt_sample(void)
+{
+    xqc_test_send_ctl_ack_case(1000000000, 1000060000, 95000, 60000);
+}
+
+/* acknowledged at a time 1 s before it was sent: the estimate is kept */
+void
+xqc_test_send_ctl_rtt_clock_backwards(void)
+{
+    xqc_test_send_ctl_ack_case(1000000000, 999000000, 100000, 90000);
+}
+
+/*
+ * RFC 9002 Section 7.6: persistent congestion needs the lost packets to
+ * span the persistent congestion duration; with the clock gone back before
+ * the time the lost packet was sent, no time has elapsed.
+ */
+void
+xqc_test_send_ctl_persistent_congestion_clock_backwards(void)
+{
+    xqc_connection_t *conn = test_engine_connect();
+    CU_ASSERT_FATAL(conn != NULL);
+
+    xqc_send_ctl_t *send_ctl = conn->conn_initial_path->path_send_ctl;
+    conn->remote_settings.max_ack_delay = 25;
+
+    /* srtt 10 ms, rttvar 2 ms, pto_count 2, largest acknowledged 10 */
+    send_ctl->ctl_srtt = 10000;
+    send_ctl->ctl_rttvar = 2000;
+    send_ctl->ctl_minrtt = 8000;
+    send_ctl->ctl_latest_rtt = 10000;
+    send_ctl->ctl_first_rtt_sample_time = 1;
+    send_ctl->ctl_pto_count = 2;
+    send_ctl->ctl_largest_acked[XQC_PNS_APP_DATA] = 10;
+
+    /* lost by the packet threshold, at a time before it was sent */
+    xqc_packet_out_t *po
+        = xqc_test_send_ctl_seed_lost_packet(conn, 1, 1000000000);
+    CU_ASSERT_FATAL(po != NULL);
+    xqc_send_ctl_detect_lost(send_ctl, conn->conn_send_queue, XQC_PNS_APP_DATA,
+                             999999999);
+
+    CU_ASSERT_EQUAL(conn->detected_loss_cnt, 1);
+    CU_ASSERT_EQUAL(send_ctl->ctl_srtt, 10000);
+    CU_ASSERT_EQUAL(send_ctl->ctl_minrtt, 8000);
+    CU_ASSERT(send_ctl->ctl_first_rtt_sample_time != 0);
+
+    xqc_engine_destroy(conn->engine);
+}
+
+/*
+ * RFC 9000 Section 13.2.5: the ACK Delay is the time since the largest
+ * acknowledged packet was received; 0 when the clock went back since.
+ */
+static void
+xqc_test_ack_delay_case(xqc_usec_t now, xqc_usec_t recv_time,
+                        xqc_usec_t expected_delay)
+{
+    xqc_connection_t *conn = test_engine_connect();
+    CU_ASSERT_FATAL(conn != NULL);
+
+    xqc_recv_record_t   record;
+    xqc_packet_in_t     packet_in;
+    xqc_ack_info_t      ack_info;
+    xqc_packet_number_t largest = 0;
+    int                 has_gap = 0;
+
+    memset(&record, 0, sizeof(record));
+    xqc_init_list_head(&record.list_head);
+    xqc_recv_record_add(&record, 5);
+
+    xqc_packet_out_t *po = xqc_packet_out_get(conn->conn_send_queue);
+    CU_ASSERT_FATAL(po != NULL);
+    po->po_pkt.pkt_pns = XQC_PNS_APP_DATA;
+
+    ssize_t len = xqc_gen_ack_frame(conn, po, now, 3, &record, recv_time,
+                                    &has_gap, &largest);
+    CU_ASSERT_FATAL(len > 0);
+
+    memset(&packet_in, 0, sizeof(packet_in));
+    packet_in.pos = po->po_buf;
+    packet_in.last = po->po_buf + len;
+    packet_in.pi_pkt.pkt_pns = XQC_PNS_APP_DATA;
+    memset(&ack_info, 0, sizeof(ack_info));
+    conn->remote_settings.ack_delay_exponent = 3;
+    CU_ASSERT_EQUAL(xqc_parse_ack_frame(&packet_in, conn, &ack_info), XQC_OK);
+    CU_ASSERT_EQUAL(ack_info.largest_acked, 5);
+    CU_ASSERT_EQUAL(ack_info.ack_delay, expected_delay);
+
+    xqc_recv_record_destroy(&record);
+    xqc_send_queue_insert_free(po, &conn->conn_send_queue->sndq_free_packets,
+                               conn->conn_send_queue);
+    xqc_engine_destroy(conn->engine);
+}
+
+/* acknowledged 8 ms after receipt */
+void
+xqc_test_ack_delay(void)
+{
+    xqc_test_ack_delay_case(1008000, 1000000, 8000);
+}
+
+/* acknowledged at a time 1 s before receipt */
+void
+xqc_test_ack_delay_clock_backwards(void)
+{
+    xqc_test_ack_delay_case(1000000, 2000000, 0);
+}
 
 /*
  * Build a send_ctl state in which packets lost over a long enough period
@@ -2613,6 +2939,208 @@ xqc_test_effective_pto_count_silent_path_after_probes(void)
 
 
 /*
+ * RFC 9001 Section 6.1: a subsequent key update needs an acknowledgment of a
+ * packet sent with the current keys. An ACK of a skipped packet number, once
+ * the optimistic ACK check no longer covers it, acknowledges no packet.
+ */
+void
+xqc_test_send_ctl_key_phase_acked_by_sent_packet_only(void)
+{
+    xqc_connection_t *conn = test_engine_connect();
+    CU_ASSERT_FATAL(conn != NULL);
+    xqc_path_ctx_t *path = conn->conn_initial_path;
+    xqc_pn_ctl_t *pn_ctl = path->path_pn_ctl;
+    xqc_ack_info_t ack_info;
+
+    /* a key update takes effect at 100; 100 to 102 are skipped, 103 sent */
+    pn_ctl->ctl_packet_number[XQC_PNS_APP_DATA] = 100;
+    conn->key_update_ctx.key_update_cnt = 1;
+    xqc_conn_record_key_phase_start(conn);
+    CU_ASSERT_FATAL(xqc_test_send_ctl_seed_lost_packet(conn, 103, 1) != NULL);
+    pn_ctl->ctl_largest_sent[XQC_PNS_APP_DATA] = 103;
+    pn_ctl->ctl_packet_number[XQC_PNS_APP_DATA] = 104;
+    pn_ctl->ctl_next_skip_chance = 0;
+
+    memset(&ack_info, 0, sizeof(ack_info));
+    ack_info.pns = XQC_PNS_APP_DATA;
+    ack_info.path_id = path->path_id;
+    ack_info.n_ranges = 1;
+    ack_info.ranges[0].low = 102;
+    ack_info.ranges[0].high = 102;
+    CU_ASSERT(xqc_send_ctl_on_ack_received(path->path_send_ctl, pn_ctl,
+                                           conn->conn_send_queue, &ack_info,
+                                           1000, XQC_TRUE) == XQC_OK);
+    CU_ASSERT(!conn->key_update_ctx.current_keys_acked);
+
+    ack_info.ranges[0].low = 103;
+    ack_info.ranges[0].high = 103;
+    CU_ASSERT(xqc_send_ctl_on_ack_received(path->path_send_ctl, pn_ctl,
+                                           conn->conn_send_queue, &ack_info,
+                                           2000, XQC_TRUE) == XQC_OK);
+    CU_ASSERT(conn->key_update_ctx.current_keys_acked);
+
+    xqc_engine_destroy(conn->engine);
+}
+
+typedef struct xqc_test_send_ctl_log_s {
+    char    line[XQC_MAX_LOG_LEN];
+    int     lines;
+    const char *match;
+} xqc_test_send_ctl_log_t;
+
+
+/* keep the lines that contain the match of the capture */
+static void
+xqc_test_send_ctl_log_write(xqc_log_level_t lvl, const void *buf,
+    size_t size, void *user_data)
+{
+    xqc_test_send_ctl_log_t  *capture = user_data;
+    char                      line[XQC_MAX_LOG_LEN];
+
+    size = xqc_min(size, sizeof(line) - 1);
+    memcpy(line, buf, size);
+    line[size] = '\0';
+
+    if (strstr(line, capture->match) != NULL) {
+        memcpy(capture->line, line, size + 1);
+        capture->lines++;
+    }
+}
+
+
+/*
+ * Loss detection logs a statistics line at most once per record interval;
+ * its last fields are the detection time and the time of that record.
+ */
+void
+xqc_test_send_ctl_lost_interval_log(void)
+{
+    xqc_connection_t         *conn = test_engine_connect();
+    xqc_test_send_ctl_log_t   capture = {0};
+    xqc_log_callbacks_t       callbacks = {0};
+    xqc_log_callbacks_t      *log_callbacks;
+    void                     *log_user_data;
+    char                      expected[64];
+    int                       lines;
+
+    CU_ASSERT_FATAL(conn != NULL);
+    CU_ASSERT_FATAL(conn->conn_initial_path != NULL);
+
+    xqc_send_ctl_t *send_ctl = conn->conn_initial_path->path_send_ctl;
+    xqc_send_queue_t *sq = conn->conn_send_queue;
+    CU_ASSERT_FATAL(send_ctl != NULL);
+    conn->remote_settings.max_ack_delay = 25;
+
+    capture.match = "|lost interval:";
+    callbacks.xqc_log_write_err = xqc_test_send_ctl_log_write;
+    log_callbacks = conn->log->log_callbacks;
+    log_user_data = conn->log->user_data;
+    conn->log->log_level = XQC_LOG_DEBUG;
+    conn->log->log_callbacks = &callbacks;
+    conn->log->user_data = &capture;
+
+    /* an RTT sample, but no persistent congestion, which would clear it */
+    xqc_test_send_ctl_arm_pc_state(send_ctl, 10000, 2000, 8000, 2);
+    send_ctl->ctl_pto_count = 0;
+
+    /* a congestion window that stays above 32 bits after the loss */
+    CU_ASSERT_FATAL(send_ctl->ctl_cong_callback == &xqc_cubic_cb);
+    ((xqc_cubic_t *) send_ctl->ctl_cong)->cwnd = 0x300000000ULL;
+
+    CU_ASSERT_FATAL(xqc_test_send_ctl_seed_lost_packet(conn, 1, 1) != NULL);
+    xqc_send_ctl_detect_lost(send_ctl, sq, XQC_PNS_APP_DATA, 1000000);
+    CU_ASSERT(send_ctl->ctl_info.last_lost_time == 1000000);
+
+    uint64_t cwnd = send_ctl->ctl_cong_callback->xqc_cong_ctl_get_cwnd(
+        send_ctl->ctl_cong);
+    CU_ASSERT(cwnd > 0xffffffffULL);
+    snprintf(expected, sizeof(expected), "|cwnd:%llu|bw:0|",
+             (unsigned long long) cwnd);
+#if !defined(XQC_DISABLE_LOG) && !defined(XQC_ONLY_ERROR_LOG)
+    CU_ASSERT(capture.lines == 1);
+    CU_ASSERT_PTR_NOT_NULL(strstr(capture.line, expected));
+    CU_ASSERT_PTR_NOT_NULL(strstr(capture.line,
+                                  "|now:1000000|last_lost_time:1000000|"));
+#else
+    /* the statistics line is compiled out */
+    CU_ASSERT(capture.lines == 0);
+#endif
+
+    /* a loss within the record interval is not recorded, and adds no line */
+    lines = capture.lines;
+    CU_ASSERT_FATAL(xqc_test_send_ctl_seed_lost_packet(conn, 2, 2) != NULL);
+    xqc_send_ctl_detect_lost(send_ctl, sq, XQC_PNS_APP_DATA, 1000001);
+    CU_ASSERT(xqc_list_empty(&sq->sndq_unacked_packets[XQC_PNS_APP_DATA]));
+    CU_ASSERT(send_ctl->ctl_info.last_lost_time == 1000000);
+    CU_ASSERT(capture.lines == lines);
+
+    conn->log->log_callbacks = log_callbacks;
+    conn->log->user_data = log_user_data;
+    xqc_engine_destroy(conn->engine);
+}
+
+
+/*
+ * The PTO line logs the RTT estimates and the PTO duration, all 64-bit
+ * values, and the peer's max_ack_delay after them, each in full.
+ */
+void
+xqc_test_send_ctl_pto_log(void)
+{
+    xqc_connection_t *conn = test_engine_connect();
+    xqc_test_send_ctl_log_t capture = {.match = "|pto_duration:"};
+    xqc_log_callbacks_t callbacks = {0};
+    xqc_log_callbacks_t *log_callbacks;
+    void *log_user_data;
+    xqc_pkt_num_space_t pns;
+    char expected[128];
+
+    CU_ASSERT_FATAL(conn != NULL);
+    CU_ASSERT_FATAL(conn->conn_initial_path != NULL);
+
+    xqc_send_ctl_t *send_ctl = conn->conn_initial_path->path_send_ctl;
+    CU_ASSERT_FATAL(send_ctl != NULL);
+
+    callbacks.xqc_log_write_err = xqc_test_send_ctl_log_write;
+    log_callbacks = conn->log->log_callbacks;
+    log_user_data = conn->log->user_data;
+    conn->log->log_level = XQC_LOG_DEBUG;
+    conn->log->log_callbacks = &callbacks;
+    conn->log->user_data = &capture;
+
+    /* RTT estimates above 32 bits, no backoff */
+    send_ctl->ctl_srtt = 0x100000001ULL;
+    send_ctl->ctl_rttvar = 0x100000002ULL;
+    send_ctl->ctl_first_rtt_sample_time = 1;
+    send_ctl->ctl_pto_count = 0;
+    conn->remote_settings.max_ack_delay = 25;
+
+    xqc_send_ctl_get_pto_time_and_space(send_ctl, 0, &pns);
+
+    /* the PTO duration is srtt + 4 * rttvar */
+    snprintf(expected, sizeof(expected),
+             "|srtt:%llu|rtt_var:%llu|pto_duration:%llu|",
+             (unsigned long long)send_ctl->ctl_srtt,
+             (unsigned long long)send_ctl->ctl_rttvar,
+             (unsigned long long)(send_ctl->ctl_srtt
+                                  + 4 * send_ctl->ctl_rttvar));
+#if !defined(XQC_DISABLE_LOG) && !defined(XQC_ONLY_ERROR_LOG)
+    CU_ASSERT(capture.lines == 1);
+    CU_ASSERT_PTR_NOT_NULL(strstr(capture.line, expected));
+    CU_ASSERT_PTR_NOT_NULL(
+        strstr(capture.line, "|pto_cnt:0|max_ack_delay:25|"));
+#else
+    /* the PTO line is compiled out */
+    CU_ASSERT(capture.lines == 0);
+#endif
+
+    conn->log->log_callbacks = log_callbacks;
+    conn->log->user_data = log_user_data;
+    xqc_engine_destroy(conn->engine);
+}
+
+
+/*
  * RFC 9000 14.4: the loss of a PMTU probe "SHOULD NOT trigger a congestion
  * control reaction" (also RFC 8899 3, item 7). Both tests arm the
  * persistent-congestion state; xqc_test_send_ctl_pc_lost_pmtud_probe
@@ -2685,46 +3213,209 @@ xqc_test_send_ctl_lost_packet_cc_reaction(void)
 }
 
 
+static xqc_bool_t
+xqc_test_send_ctl_is_unacked(xqc_connection_t *conn, xqc_packet_out_t *po)
+{
+    xqc_list_head_t *head, *pos;
+
+    head = &conn->conn_send_queue->sndq_unacked_packets[XQC_PNS_APP_DATA];
+    xqc_list_for_each(pos, head) {
+        if (xqc_list_entry(pos, xqc_packet_out_t, po_list) == po) {
+            return XQC_TRUE;
+        }
+    }
+
+    return XQC_FALSE;
+}
+
+/* A copy of a lost packet, sent again and still in flight. */
+static xqc_packet_out_t *
+xqc_test_send_ctl_sent_copy(xqc_connection_t *conn, xqc_packet_out_t *origin)
+{
+    xqc_send_queue_t *sq = conn->conn_send_queue;
+    xqc_packet_out_t *copy = xqc_packet_out_get(sq);
+    if (copy == NULL) {
+        return NULL;
+    }
+
+    xqc_packet_out_copy(copy, origin);
+    copy->po_flag |= XQC_POF_IN_FLIGHT;
+    xqc_send_queue_insert_unacked(copy,
+                                  &sq->sndq_unacked_packets[XQC_PNS_APP_DATA],
+                                  sq);
+    return copy;
+}
+
 /*
- * RFC 9001 Section 6.1: a subsequent key update needs an acknowledgment of a
- * packet sent with the current keys. An ACK of a skipped packet number, once
- * the optimistic ACK check no longer covers it, acknowledges no packet.
+ * Loss detection walks the unacked packets of every path, and first asks
+ * xqc_send_ctl_indirectly_ack_or_drop_po() whether a packet is done with:
+ * a copy whose original was acknowledged, and a datagram that was dropped,
+ * or whose original was, leave the unacked list. An acknowledged original
+ * that a copy still refers to is done with too, and leaves with the copy.
  */
 void
-xqc_test_send_ctl_key_phase_acked_by_sent_packet_only(void)
+xqc_test_send_ctl_indirect_ack_or_drop_releases(void)
 {
     xqc_connection_t *conn = test_engine_connect();
     CU_ASSERT_FATAL(conn != NULL);
-    xqc_path_ctx_t *path = conn->conn_initial_path;
-    xqc_pn_ctl_t *pn_ctl = path->path_pn_ctl;
-    xqc_ack_info_t ack_info;
+    CU_ASSERT_FATAL(conn->conn_initial_path != NULL);
 
-    /* a key update takes effect at 100; 100 to 102 are skipped, 103 sent */
-    pn_ctl->ctl_packet_number[XQC_PNS_APP_DATA] = 100;
-    conn->key_update_ctx.key_update_cnt = 1;
-    xqc_conn_record_key_phase_start(conn);
-    CU_ASSERT_FATAL(xqc_test_send_ctl_seed_lost_packet(conn, 103, 1) != NULL);
-    pn_ctl->ctl_largest_sent[XQC_PNS_APP_DATA] = 103;
-    pn_ctl->ctl_packet_number[XQC_PNS_APP_DATA] = 104;
-    pn_ctl->ctl_next_skip_chance = 0;
+    xqc_packet_out_t *origin = xqc_test_send_ctl_seed_lost_packet(conn, 1, 1);
+    CU_ASSERT_FATAL(origin != NULL);
+    origin->po_flag &= ~XQC_POF_IN_FLIGHT;
+    xqc_packet_out_t *copy = xqc_test_send_ctl_sent_copy(conn, origin);
+    CU_ASSERT_FATAL(copy != NULL);
+    origin->po_acked = 1;
 
-    memset(&ack_info, 0, sizeof(ack_info));
-    ack_info.pns = XQC_PNS_APP_DATA;
-    ack_info.path_id = path->path_id;
-    ack_info.n_ranges = 1;
-    ack_info.ranges[0].low = 102;
-    ack_info.ranges[0].high = 102;
-    CU_ASSERT(xqc_send_ctl_on_ack_received(path->path_send_ctl, pn_ctl,
-                                           conn->conn_send_queue, &ack_info,
-                                           1000, XQC_TRUE) == XQC_OK);
-    CU_ASSERT(!conn->key_update_ctx.current_keys_acked);
+    CU_ASSERT(xqc_send_ctl_indirectly_ack_or_drop_po(conn, origin));
+    CU_ASSERT(xqc_test_send_ctl_is_unacked(conn, origin));
+    CU_ASSERT(xqc_send_ctl_indirectly_ack_or_drop_po(conn, copy));
+    CU_ASSERT(!xqc_test_send_ctl_is_unacked(conn, copy));
+    CU_ASSERT(!xqc_test_send_ctl_is_unacked(conn, origin));
 
-    ack_info.ranges[0].low = 103;
-    ack_info.ranges[0].high = 103;
-    CU_ASSERT(xqc_send_ctl_on_ack_received(path->path_send_ctl, pn_ctl,
-                                           conn->conn_send_queue, &ack_info,
-                                           2000, XQC_TRUE) == XQC_OK);
-    CU_ASSERT(conn->key_update_ctx.current_keys_acked);
+    xqc_packet_out_t *dgram = xqc_test_send_ctl_seed_lost_packet(conn, 3, 1);
+    CU_ASSERT_FATAL(dgram != NULL);
+    dgram->po_frame_types = XQC_FRAME_BIT_DATAGRAM;
+    dgram->po_flag |= XQC_POF_DROPPED_DGRAM;
+    CU_ASSERT(xqc_send_ctl_indirectly_ack_or_drop_po(conn, dgram));
+    CU_ASSERT(!xqc_test_send_ctl_is_unacked(conn, dgram));
+
+    origin = xqc_test_send_ctl_seed_lost_packet(conn, 4, 1);
+    CU_ASSERT_FATAL(origin != NULL);
+    origin->po_frame_types = XQC_FRAME_BIT_DATAGRAM;
+    origin->po_flag &= ~XQC_POF_IN_FLIGHT;
+    copy = xqc_test_send_ctl_sent_copy(conn, origin);
+    CU_ASSERT_FATAL(copy != NULL);
+    origin->po_flag |= XQC_POF_DROPPED_DGRAM;
+    CU_ASSERT(xqc_send_ctl_indirectly_ack_or_drop_po(conn, copy));
+    CU_ASSERT(!xqc_test_send_ctl_is_unacked(conn, copy));
+    CU_ASSERT(!xqc_test_send_ctl_is_unacked(conn, origin));
 
     xqc_engine_destroy(conn->engine);
+}
+
+/*
+ * A packet that still waits for its acknowledgment stays, and so does one
+ * acknowledged through a copy on a path the connection does not have.
+ */
+void
+xqc_test_send_ctl_indirect_ack_or_drop_keeps(void)
+{
+    xqc_connection_t *conn = test_engine_connect();
+    CU_ASSERT_FATAL(conn != NULL);
+    CU_ASSERT_FATAL(conn->conn_initial_path != NULL);
+
+    xqc_packet_out_t *po = xqc_test_send_ctl_seed_lost_packet(conn, 1, 1);
+    CU_ASSERT_FATAL(po != NULL);
+    CU_ASSERT(!xqc_send_ctl_indirectly_ack_or_drop_po(conn, po));
+    CU_ASSERT(xqc_test_send_ctl_is_unacked(conn, po));
+    CU_ASSERT(po->po_flag & XQC_POF_IN_FLIGHT);
+
+    xqc_packet_out_t *dgram = xqc_test_send_ctl_seed_lost_packet(conn, 2, 1);
+    CU_ASSERT_FATAL(dgram != NULL);
+    dgram->po_frame_types = XQC_FRAME_BIT_DATAGRAM;
+    CU_ASSERT(!xqc_send_ctl_indirectly_ack_or_drop_po(conn, dgram));
+    CU_ASSERT(xqc_test_send_ctl_is_unacked(conn, dgram));
+    CU_ASSERT(dgram->po_flag & XQC_POF_IN_FLIGHT);
+
+    xqc_packet_out_t *origin = xqc_test_send_ctl_seed_lost_packet(conn, 3, 1);
+    CU_ASSERT_FATAL(origin != NULL);
+    origin->po_flag &= ~XQC_POF_IN_FLIGHT;
+    xqc_packet_out_t *copy = xqc_test_send_ctl_sent_copy(conn, origin);
+    CU_ASSERT_FATAL(copy != NULL);
+    copy->po_path_id = 7;
+    origin->po_acked = 1;
+    CU_ASSERT(xqc_conn_find_path_by_path_id(conn, 7) == NULL);
+    CU_ASSERT(!xqc_send_ctl_indirectly_ack_or_drop_po(conn, copy));
+    CU_ASSERT(xqc_test_send_ctl_is_unacked(conn, copy));
+    CU_ASSERT(xqc_test_send_ctl_is_unacked(conn, origin));
+
+    xqc_engine_destroy(conn->engine);
+}
+
+/*
+ * RFC 9002 Section 6.2.1: each PTO expiry doubles the PTO period. xquic caps
+ * the backoff at 2^16, and pto_count keeps growing while no acknowledgment
+ * arrives, so the period stays at the cap however many PTOs expire.
+ */
+static xqc_usec_t
+xqc_test_pto_deadline(xqc_send_ctl_t *send_ctl, unsigned pto_count)
+{
+    xqc_pkt_num_space_t pns = XQC_PNS_N;
+
+    send_ctl->ctl_pto_count = pto_count;
+    xqc_usec_t t = xqc_send_ctl_get_pto_time_and_space(send_ctl, 0, &pns);
+    CU_ASSERT_EQUAL(pns, XQC_PNS_APP_DATA);
+    return t;
+}
+
+static xqc_connection_t *
+xqc_test_pto_backoff_conn(xqc_usec_t last_sent)
+{
+    xqc_connection_t *conn = test_engine_connect();
+    CU_ASSERT_FATAL(conn != NULL);
+
+    xqc_send_ctl_t *send_ctl = conn->conn_initial_path->path_send_ctl;
+
+    /* PTO period without backoff: 30 + max(4 * 5, 1) + 25 = 75 ms */
+    conn->conn_flag |= XQC_CONN_FLAG_HANDSHAKE_CONFIRMED;
+    conn->remote_settings.max_ack_delay = 25;
+    conn->conn_settings.pto_backoff_factor = 2.0;
+    send_ctl->ctl_srtt = 30000;
+    send_ctl->ctl_rttvar = 5000;
+    send_ctl->ctl_first_rtt_sample_time = 1;
+    send_ctl->ctl_bytes_in_flight = 1200;
+    /*
+     * the connect left the ClientHello in flight in the Initial space, and
+     * its PTO would come first under a clock before last_sent: isolate the
+     * Application Data branch
+     */
+    send_ctl->ctl_bytes_ack_eliciting_inflight[XQC_PNS_INIT] = 0;
+    send_ctl->ctl_bytes_ack_eliciting_inflight[XQC_PNS_HSK] = 0;
+    send_ctl->ctl_bytes_ack_eliciting_inflight[XQC_PNS_APP_DATA] = 1200;
+    send_ctl->ctl_time_of_last_sent_ack_eliciting_packet[XQC_PNS_APP_DATA]
+        = last_sent;
+    return conn;
+}
+
+static void
+xqc_test_pto_backoff_conn_destroy(xqc_connection_t *conn)
+{
+    xqc_send_ctl_t *send_ctl = conn->conn_initial_path->path_send_ctl;
+
+    send_ctl->ctl_bytes_in_flight = 0;
+    send_ctl->ctl_bytes_ack_eliciting_inflight[XQC_PNS_APP_DATA] = 0;
+    send_ctl->ctl_pto_count = 0;
+    xqc_engine_destroy(conn->engine);
+}
+
+void
+xqc_test_pto_backoff_doubles(void)
+{
+    xqc_usec_t        last_sent = 1000000000;
+    xqc_connection_t *conn = xqc_test_pto_backoff_conn(last_sent);
+    xqc_send_ctl_t   *send_ctl = conn->conn_initial_path->path_send_ctl;
+
+    CU_ASSERT_EQUAL(xqc_test_pto_deadline(send_ctl, 0), last_sent + 75000);
+    CU_ASSERT_EQUAL(xqc_test_pto_deadline(send_ctl, 1), last_sent + 2 * 75000);
+    CU_ASSERT_EQUAL(xqc_test_pto_deadline(send_ctl, 16),
+                    last_sent + 65536 * 75000ULL);
+
+    xqc_test_pto_backoff_conn_destroy(conn);
+}
+
+void
+xqc_test_pto_backoff_capped_after_30_ptos(void)
+{
+    xqc_usec_t        last_sent = 1000000000;
+    xqc_connection_t *conn = xqc_test_pto_backoff_conn(last_sent);
+    xqc_send_ctl_t   *send_ctl = conn->conn_initial_path->path_send_ctl;
+    xqc_usec_t        capped = last_sent + 65536 * 75000ULL;
+    unsigned          counts[] = {17, 30, 31, 32, 33, 64, 1000, 0xffffffff};
+
+    for (size_t i = 0; i < sizeof(counts) / sizeof(counts[0]); i++) {
+        CU_ASSERT_EQUAL(xqc_test_pto_deadline(send_ctl, counts[i]), capped);
+    }
+
+    xqc_test_pto_backoff_conn_destroy(conn);
 }

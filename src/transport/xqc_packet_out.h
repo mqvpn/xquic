@@ -25,6 +25,29 @@
 /* a packet's contents never pass XQC_MSS, so only the AEAD tag goes on top */
 #define XQC_PACKET_OUT_BUF_CAP   (XQC_MSS + XQC_TLS_AEAD_OVERHEAD_MAX_LEN)
 
+/*
+ * RFC 9000 Section 8.2.2 expands every datagram carrying a PATH_RESPONSE to
+ * at least the smallest allowed maximum datagram size. This is the payload
+ * size that expansion targets, i.e. the same value xqc_gen_padding_frame()
+ * pads a path validation packet to. Coalesced PATH_RESPONSE frames are capped
+ * here so a coalesced datagram is exactly as large on the wire as a single
+ * response one, and a path validated only for 1200 bytes is never probed with
+ * a larger datagram.
+ */
+#define XQC_PATH_RESPONSE_COALESCE_LIMIT                                       \
+    (XQC_PACKET_INITIAL_MIN_LENGTH - XQC_TLS_AEAD_OVERHEAD_MAX_LEN)
+
+/*
+ * Upper bound on the reverse scan for a reusable PATH_RESPONSE packet,
+ * counted in queue entries examined whether or not they match. The send
+ * queue budget bounds the number of queued packets, but under a mixed flood
+ * the queue can fill with non-matching packets, which would make every
+ * PATH_CHALLENGE walk the whole budgeted queue. Past the limit the response
+ * takes the ordinary new-packet/drop path, so endpoint-visible behavior is
+ * unchanged; only the per-challenge worst-case scan cost is bounded.
+ */
+#define XQC_PATH_RESPONSE_REUSE_SCAN_LIMIT 16
+
 #define XQC_MAX_STREAM_FRAME_IN_PO  3
 
 typedef enum {
@@ -112,6 +135,10 @@ typedef struct xqc_packet_out_s {
     /* the inflight bytes when the packet is sent (including itself) */
     uint64_t                po_tx_in_flight; 
     /* how many packets have been lost when the packet is sent */
+#ifdef XQC_ENABLE_BBR3
+    uint64_t                po_bbr3_lost_bytes;
+    uint64_t                po_bbr3_loss_epoch;
+#endif
     uint32_t                po_lost; 
 
     /* only meaningful if it contains a DATAGRAM frame */
