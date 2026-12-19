@@ -606,6 +606,12 @@ static void xqc_client_ready_to_create_path(const xqc_cid_t *cid, void *conn_use
  *         heals, so only WLB's probe can bring the path back into use soon.
  *   1312: the path stays dead for the rest of the run. Once WLB has
  *         evicted it, no datagram may be sent on it, as it would be lost.
+ * WLB pins the flow by weight, and while the paths are application-limited,
+ * as here, a path's weight is its controller's bandwidth estimate. A path
+ * that has just been validated has none yet, so a flow pinned then goes to
+ * the other path, which may read several times narrower; when that path
+ * comes back, WLB tries the flow on it for one rebalance pass and takes it
+ * back. So the flow starts once both paths have an estimate.
  */
 #define XQC_TEST_SILENT_DGRAM_SIZE      100
 #define XQC_TEST_SILENT_WARMUP          25
@@ -632,6 +638,7 @@ typedef struct xqc_test_silent_path_s {
     /* cases 1311-1312 */
     xqc_usec_t  back;       /* first datagram sent on the path after end */
     size_t      lost_dgrams; /* datagrams sent on it once it was evicted */
+    int         flow_started; /* both paths had an estimate */
 } xqc_test_silent_path_t;
 
 static xqc_test_silent_path_t g_silent;
@@ -873,14 +880,18 @@ xqc_client_silent_on_echo(void)
     g_silent.echoed++;
 }
 
+/* the active paths, or with `measured` the active paths whose controller
+ * has a bandwidth estimate */
 static int
-xqc_client_silent_active_paths(user_conn_t *user_conn)
+xqc_client_silent_active_paths(user_conn_t *user_conn, int measured)
 {
     xqc_conn_stats_t stats = xqc_conn_get_stats(ctx.engine, &user_conn->cid);
     int active = 0;
 
     for (uint32_t i = 0; i < stats.paths_info_count; i++) {
-        if (stats.paths_info[i].path_state == XQC_PATH_STATE_ACTIVE) {
+        if (stats.paths_info[i].path_state == XQC_PATH_STATE_ACTIVE
+            && (!measured || stats.paths_info[i].path_est_bw > 0))
+        {
             active++;
         }
     }
@@ -945,9 +956,17 @@ xqc_client_silent_epoch(user_conn_t *user_conn)
     xqc_usec_t now = xqc_now();
     uint64_t dgram_id;
 
+    /* cases 1311-1312: no datagram until both paths have an estimate */
+    if (xqc_client_wlb_case() && !g_silent.flow_started) {
+        if (xqc_client_silent_active_paths(user_conn, 1) < 2) {
+            return 1;
+        }
+        g_silent.flow_started = 1;
+    }
+
     if (g_silent.mark_time == 0) {
         if (g_silent.echoed >= XQC_TEST_SILENT_WARMUP
-            && xqc_client_silent_active_paths(user_conn) >= 2)
+            && xqc_client_silent_active_paths(user_conn, 0) >= 2)
         {
             g_silent.mark_time = now;
             for (int i = 0; i < XQC_DEMO_MAX_PATH_COUNT; i++) {
