@@ -394,6 +394,105 @@ xqc_test_backup_skips_dead_primary(void)
     requeue_test_teardown(&t);
 }
 
+/* a congestion window of @packets packets on @path, from its controller */
+static void
+requeue_test_set_init_cwnd(xqc_path_ctx_t *path, uint32_t packets)
+{
+    xqc_send_ctl_t *ctl = path->path_send_ctl;
+    xqc_cc_params_t params;
+
+    CU_ASSERT_FATAL(ctl->ctl_cong_callback->xqc_cong_ctl_init != NULL);
+    memset(&params, 0, sizeof(params));
+    params.customize_on = 1;
+    params.init_cwnd = packets;
+    ctl->ctl_cong_callback->xqc_cong_ctl_init(ctl->ctl_cong, ctl, params);
+}
+
+/* the backup scheduler's choice for a new STREAM packet, cwnd checked */
+static xqc_path_ctx_t *
+requeue_test_backup_pick(requeue_test_t *t, xqc_packet_out_t *po)
+{
+    xqc_bool_t cc_blocked = XQC_FALSE;
+
+    return xqc_backup_scheduler_cb.xqc_scheduler_get_path(NULL, t->conn, po,
+                                                          1, 0, &cc_blocked);
+}
+
+/* The backup measured a 40 ms srtt and a high bandwidth when it last
+ * carried traffic, so it is STANDBY_HIGH, and the primary still works but
+ * is AVAILABLE_MID: its bandwidth estimate is low, or its srtt is above
+ * three times the backup's, as the queue of its own download made it in
+ * mqvpn's failover test (226 ms on a 10 ms path), or it loses 20% of its
+ * packets. The primary keeps the data, and the backup takes over only once
+ * the primary is LOW: more than 30% lost, or PTOs. */
+void
+xqc_test_backup_keeps_working_primary(void)
+{
+    requeue_test_t t;
+    CU_ASSERT_FATAL(requeue_test_setup(&t) == 0);
+    xqc_path_ctx_t *primary = t.dead;
+    xqc_send_ctl_t *ctl = primary->path_send_ctl;
+    xqc_path_ctx_t *backup = requeue_test_add_path(&t, 0);
+    CU_ASSERT_FATAL(backup != NULL);
+    backup->app_path_status = XQC_APP_PATH_STATUS_STANDBY;
+    requeue_test_set_init_cwnd(backup, 64);
+    backup->path_send_ctl->ctl_srtt = 40000;
+    xqc_packet_out_t *po = requeue_test_stream_in_flight(&t, backup, 1);
+    CU_ASSERT_FATAL(po != NULL);
+
+    /* a low bandwidth estimate: the initial cwnd over 50 ms */
+    ctl->ctl_srtt = 50000;
+    CU_ASSERT_EQUAL(xqc_path_get_perf_class(backup),
+                    XQC_PATH_CLASS_STANDBY_HIGH);
+    CU_ASSERT_EQUAL(xqc_path_get_perf_class(primary),
+                    XQC_PATH_CLASS_AVAILABLE_MID);
+    CU_ASSERT_EQUAL(requeue_test_backup_pick(&t, po), primary);
+
+    /* an srtt above three times the backup's, the bandwidth estimate high */
+    requeue_test_set_init_cwnd(primary, 64);
+    ctl->ctl_srtt = 130000;
+    CU_ASSERT(xqc_send_ctl_get_est_bw(ctl)
+              >= t.conn->conn_settings.scheduler_params.bw_Bps_thr);
+    CU_ASSERT_EQUAL(xqc_path_get_perf_class(backup),
+                    XQC_PATH_CLASS_STANDBY_HIGH);
+    CU_ASSERT_EQUAL(xqc_path_get_perf_class(primary),
+                    XQC_PATH_CLASS_AVAILABLE_MID);
+    CU_ASSERT_EQUAL(requeue_test_backup_pick(&t, po), primary);
+
+    /* its cwnd is full: wait for it, nothing goes to the backup */
+    primary->path_schedule_bytes = 100 * 1000 * 1000;
+    CU_ASSERT_EQUAL(requeue_test_backup_pick(&t, po), NULL);
+    primary->path_schedule_bytes = 0;
+
+    /* 20% lost */
+    ctl->ctl_srtt = 40000;
+    ctl->ctl_recent_send_count[0] = 100;
+    ctl->ctl_recent_lost_count[0] = 20;
+    CU_ASSERT_EQUAL(xqc_path_get_perf_class(primary),
+                    XQC_PATH_CLASS_AVAILABLE_MID);
+    CU_ASSERT_EQUAL(requeue_test_backup_pick(&t, po), primary);
+
+    /* 31% lost: LOW, the backup takes over */
+    ctl->ctl_recent_lost_count[0] = 31;
+    CU_ASSERT_EQUAL(xqc_path_get_perf_class(primary),
+                    XQC_PATH_CLASS_AVAILABLE_LOW);
+    CU_ASSERT_EQUAL(requeue_test_backup_pick(&t, po), backup);
+
+    /* timed out with its srtt above three times the backup's: LOW too */
+    ctl->ctl_recent_lost_count[0] = 0;
+    ctl->ctl_srtt = 130000;
+    ctl->ctl_pto_count = t.conn->conn_settings.scheduler_params.pto_cnt_thr;
+    CU_ASSERT_EQUAL(xqc_path_get_perf_class(primary),
+                    XQC_PATH_CLASS_AVAILABLE_LOW);
+    CU_ASSERT_EQUAL(requeue_test_backup_pick(&t, po), backup);
+
+    /* it answered: back to it */
+    ctl->ctl_pto_count = 0;
+    CU_ASSERT_EQUAL(requeue_test_backup_pick(&t, po), primary);
+
+    requeue_test_teardown(&t);
+}
+
 /* the path idle timer callback (xqc_timer.c) */
 void xqc_timer_path_idle_timeout(xqc_timer_type_t type, xqc_usec_t now,
                                  void *user_data);

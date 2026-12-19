@@ -125,7 +125,20 @@ skip_path:
                 best_path[path_class] ? best_path[path_class]->path_id : -1);
     }
 
-    available_path_exists = XQC_FALSE;
+    /*
+     * A STANDBY path takes no data from an AVAILABLE path of the HIGH or
+     * the MID class. MID does not mean that a path stopped working: its
+     * srtt is above three times the lowest srtt of the active paths, the
+     * idle backup's included, which the queue of its own traffic can do;
+     * its bandwidth estimate is low, as on a path that has just started;
+     * or it loses 10% to 30% of its packets. And the backup's class comes
+     * from what it measured when it last carried traffic. An AVAILABLE
+     * path of the LOW class (PTOs, more than 30% loss, or an srtt above
+     * rtt_us_thr_high) still makes way for a STANDBY path of a higher
+     * class.
+     */
+    available_path_exists = has_path[XQC_PATH_CLASS_AVAILABLE_HIGH]
+                            || has_path[XQC_PATH_CLASS_AVAILABLE_MID];
 
     for (path_class = XQC_PATH_CLASS_AVAILABLE_HIGH; 
          path_class < XQC_PATH_CLASS_PERF_CLASS_SIZE; 
@@ -137,7 +150,8 @@ skip_path:
 
         /* 
          * do not use a standby path if there 
-         * is an available path with higher performence level
+         * is an available path of the HIGH or the MID class (see
+         * above), or of a performance level at least as high
          */
         if (best_path[path_class] != NULL) {
 

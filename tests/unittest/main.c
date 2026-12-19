@@ -1848,6 +1848,8 @@ main(int argc, char *argv[])
                         xqc_test_dead_probe_moves_pto_probes)
         || !CU_add_test(pSuite, "xqc_test_backup_skips_dead_primary",
                         xqc_test_backup_skips_dead_primary)
+        || !CU_add_test(pSuite, "xqc_test_backup_keeps_working_primary",
+                        xqc_test_backup_keeps_working_primary)
         || !CU_add_test(pSuite, "xqc_test_pmtud_smaller_ack_keeps_larger_loss",
                         xqc_test_pmtud_smaller_ack_keeps_larger_loss)
         || !CU_add_test(pSuite, "xqc_test_pmtud_ack_spill_losses_make_path_suspect",

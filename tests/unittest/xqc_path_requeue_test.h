@@ -20,6 +20,7 @@ void xqc_test_wlb_probe_moves_data_after_all_paths_silent(void);
 void xqc_test_wlb_probe_waits_for_fired_ptos(void);
 void xqc_test_dead_probe_moves_pto_probes(void);
 void xqc_test_backup_skips_dead_primary(void);
+void xqc_test_backup_keeps_working_primary(void);
 void xqc_test_quiet_standby_rule(void);
 void xqc_test_two_backups_not_quiet_without_primary(void);
 void xqc_test_quiet_standby_woken_once(void);
