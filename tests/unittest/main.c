@@ -2028,6 +2028,10 @@ main(int argc, char *argv[])
                         xqc_test_datagram_backlog_cap_skips_0rtt_resend)
         || !CU_add_test(pSuite, "xqc_test_datagram_backlog_cap_renotify_after_send",
                         xqc_test_datagram_backlog_cap_renotify_after_send)
+        || !CU_add_test(pSuite, "xqc_test_datagram_backlog_cap_renotify_batched",
+                        xqc_test_datagram_backlog_cap_renotify_batched)
+        || !CU_add_test(pSuite, "xqc_test_datagram_backlog_cap_renotify_mmsg_disabled",
+                        xqc_test_datagram_backlog_cap_renotify_mmsg_disabled)
         || !CU_add_test(pSuite, "xqc_test_mp21_version_enum", xqc_test_mp21_version_enum)
         || !CU_add_test(pSuite, "xqc_test_mp21_frame_type_constants", xqc_test_mp21_frame_type_constants)
         || !CU_add_test(pSuite, "xqc_test_mp21_path_abandon_recv_no_reason", xqc_test_mp21_path_abandon_recv_no_reason)

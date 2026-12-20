@@ -415,6 +415,8 @@ uint64_t g_last_sock_op_time;
  * 1098/1099 for MASQUE CONNECT-IP e2e testcases (fork-local)
  */
 int g_test_case;
+/* cases 1204-1205: calls of the single-packet and the batched write callbacks */
+static uint64_t g_single_writes, g_mmsg_writes;
 int g_ipv6;
 int g_no_crypt;
 int g_conn_timeout = 1;
@@ -1734,6 +1736,7 @@ xqc_client_write_socket(const unsigned char *buf, size_t size,
         printf("xqc_client_write_socket err: size=%zu is too long\n", size);
         return XQC_SOCKET_ERROR;
     }
+    g_single_writes++;
     send_buf_size = size;
     memcpy(send_buf, buf, send_buf_size);
     xqc_test_record_udp_payload(size);
@@ -1939,6 +1942,7 @@ xqc_client_write_socket_ex(uint64_t path_id,
     if (user_conn == NULL || buf == NULL) {
         return XQC_SOCKET_ERROR;
     }
+    g_single_writes++;
 
     /* cases 1300-1301 and 1311-1312: the packet is lost without any error */
     xqc_client_wlb_on_send(path_id, size);
@@ -2257,6 +2261,7 @@ xqc_client_write_mmsg(const struct iovec *msg_iov, unsigned int vlen,
     int fd = user_conn->fd;
     unsigned int send_vlen = vlen > MAX_SEG ? MAX_SEG : vlen;
     struct mmsghdr mmsg[MAX_SEG];
+    g_mmsg_writes++;
     memset(&mmsg, 0, sizeof(mmsg));
     for (int i = 0; i < send_vlen; i++) {
         mmsg[i].msg_hdr.msg_iov = (struct iovec *)&msg_iov[i];
@@ -2312,6 +2317,7 @@ xqc_client_mp_write_mmsg(uint64_t path_id,
 
     struct mmsghdr mmsg[MAX_SEG];
     unsigned int send_vlen = vlen > MAX_SEG ? MAX_SEG : vlen;
+    g_mmsg_writes++;
     memset(&mmsg, 0, sizeof(mmsg));
     for (int i = 0; i < send_vlen; i++) {
         mmsg[i].msg_hdr.msg_iov = (struct iovec *)&msg_iov[i];
@@ -2796,6 +2802,10 @@ xqc_client_conn_close_notify(xqc_connection_t *conn, const xqc_cid_t *cid, void 
         printf("[dgram]|recv_dgram_bytes:%zu|sent_dgram_bytes:%zu|lost_dgram_bytes:%zu|lost_cnt:%zu|\n", 
                user_conn->dgram_blk->data_recv, user_conn->dgram_blk->data_sent,
                user_conn->dgram_blk->data_lost, user_conn->dgram_blk->dgram_lost);
+    }
+    if (g_test_case == 1204 || g_test_case == 1205) {
+        printf("[dgram]|single_writes:%"PRIu64"|mmsg_writes:%"PRIu64"|\n",
+               g_single_writes, g_mmsg_writes);
     }
 
 
@@ -7789,6 +7799,18 @@ int main(int argc, char *argv[]) {
     if (g_test_case == 736) {
         conn_settings.max_pkt_out_size = 1500;
     }
+
+#if defined(XQC_SUPPORT_SENDMMSG) && !defined(XQC_SYS_WINDOWS)
+    /* cases 1204-1205: case 1203's refusals with sendmmsg on, for the
+     * connection (1204) or disabled for it (1205) */
+    if (g_test_case == 1204 || g_test_case == 1205) {
+        tcbs.write_mmsg = xqc_client_write_mmsg;
+        tcbs.write_mmsg_ex = xqc_client_mp_write_mmsg;
+        config.sendmmsg_on = 1;
+        conn_settings.max_dgram_unsent_packets = 8;
+        conn_settings.disable_send_mmsg = g_test_case == 1205;
+    }
+#endif
 
     /* cases 1200 and 1203: a DATAGRAM backlog cap the burst stays under (1200)
      * or goes far over (1203) */
