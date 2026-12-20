@@ -502,6 +502,7 @@ else()
         "-Wl,--no-whole-archive"
         ${XQC_UNDEFINED_VERSION}
         -pthread
+        -lm
         ${XQC_CXX_RUNTIME}
     )
 endif()
