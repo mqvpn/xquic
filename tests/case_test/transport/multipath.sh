@@ -321,9 +321,9 @@ case_transport_multipath_MP_path_response_lost_rechallenged()
     case_test_sudo ${CLIENT_BIN} -s 1024000 -l d -t 3 -E -M -i lo -i lo \
         -x 1305 > stdlog
     dropped=`grep -c "\[mp-path-response-lost\]|drop|path:1|" stdlog`
-    response=`grep "|<==|.*|path:1|" slog | sed -n 2p | grep "|frame:[^|]*PATH_RESPONSE"`
-    acked=`grep "|xqc_send_ctl_on_ack_received|.*|path:1|.*|frame:[^|]*PATH_CHALLENGE" clog`
-    validated=`grep "|path validated|path_id:1|" clog`
+    response=`grep -a "|<==|.*|path:1|" slog | sed -n 2p | grep "|frame:[^|]*PATH_RESPONSE"`
+    acked=`grep -a "|xqc_send_ctl_on_ack_received|.*|path:1|.*|frame:[^|]*PATH_CHALLENGE" clog`
+    validated=`grep -a "|path validated|path_id:1|" clog`
     result=`grep ">>>>>>>> pass:1" stdlog`
     errlog=`grep_err_log`
     if [ "$dropped" -eq 1 ] && [ -n "$response" ] && [ -n "$acked" ] \
