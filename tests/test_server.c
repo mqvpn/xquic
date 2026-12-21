@@ -3791,6 +3791,12 @@ main(int argc, char *argv[])
         conn_settings.receive_timestamps_exponent = 0;
     }
 
+    /* cases 1321-1322: receive timestamps with draft-21 multipath */
+    if (g_test_case == 1321 || g_test_case == 1322) {
+        conn_settings.extended_ack_features = 2;
+        conn_settings.max_receive_timestamps_per_ack = 45;
+    }
+
     /* MASQUE E2E test cases */
     if (g_test_case == XQC_TEST_CASE_MASQUE_CONNECT_IP
         || g_test_case == XQC_TEST_CASE_MASQUE_CONNECT_IP_MP)

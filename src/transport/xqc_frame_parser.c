@@ -1443,8 +1443,12 @@ xqc_append_ack_timestamps(xqc_connection_t *conn, xqc_packet_out_t *po,
                   : XQC_TRANS_FRAME_TYPE_ACK_TS_ECN;
     }
 
-    /* ACK_MP already has a four-byte type, but no simulated ECN counts. */
-    size_t extra = mp ? 0 : xqc_put_varint_len(type) - 1;
+    /*
+     * The type already written takes one byte in ACK and PATH_ACK, four in
+     * the draft-10 ACK_MP. The latter two have no simulated ECN counts.
+     */
+    size_t type_len = (size_t)1 << (po->po_buf[po->po_used_size] >> 6);
+    size_t extra = xqc_put_varint_len(type) - type_len;
     /* RFC 9000 Section 19.3.2: ECT(0), ECT(1) and ECN-CE, all zero. */
     size_t ecn_len = mp && ecn ? XQC_SIMULATED_ECN_COUNTS_LEN : 0;
     size_t space = xqc_get_po_remained_size_with_ack_spc(po);
@@ -1461,7 +1465,7 @@ xqc_append_ack_timestamps(xqc_connection_t *conn, xqc_packet_out_t *po,
     }
 
     if (extra) {
-        memmove(frame + extra + 1, frame + 1, ack_len - 1);
+        memmove(frame + type_len + extra, frame + type_len, ack_len - type_len);
     }
     xqc_put_varint(frame, type);
     if (ecn_len) {

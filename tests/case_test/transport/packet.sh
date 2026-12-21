@@ -468,6 +468,31 @@ case_transport_packet_ack_timestamp_frame_case_6()
     fi
 }
 
+# 1321 happy path, draft-21 multipath: PATH_ACK has a one-byte type, unlike
+# the four-byte draft-10 ACK_MP of the case above, and the frame with receive
+# timestamps that replaces it carries reports both ways, path 1 included.
+case_transport_packet_MP_draft21_ack_timestamps()
+{
+    if ack_timestamp_exchange 1321 1321 both multipath \
+        && grep -aq 'path_info:.*/3e/3e,' clog; then
+        case_print_result "MP_draft21_ack_timestamps" "pass"
+    else
+        case_print_result "MP_draft21_ack_timestamps" "fail"
+    fi
+}
+
+# 1322 boundary, draft-21 multipath: only the server asks for timestamps, so
+# the client reports them and still gets plain PATH_ACKs.
+case_transport_packet_MP_draft21_ack_timestamps_client_only()
+{
+    if ack_timestamp_exchange 1322 1322 client_only multipath \
+        && grep -aq 'path_info:.*/3e/3e,' clog; then
+        case_print_result "MP_draft21_ack_timestamps_client_only" "pass"
+    else
+        case_print_result "MP_draft21_ack_timestamps_client_only" "fail"
+    fi
+}
+
 case_transport_packet_ack_ecn_parse_both()
 {
 
@@ -540,6 +565,8 @@ case_test_case "ack_timestamp_frame_case_3" --id native --mode self-reporting --
 case_test_case "ack_timestamp_frame_case_4" --id native --mode self-reporting --run case_transport_packet_ack_timestamp_frame_case_4
 case_test_case "ack_timestamp_frame_case_5" --id native --mode self-reporting --run case_transport_packet_ack_timestamp_frame_case_5
 case_test_case "ack_timestamp_frame_case_6" --id native --mode self-reporting --run case_transport_packet_ack_timestamp_frame_case_6
+case_test_case "MP_draft21_ack_timestamps" --id 1321 --mode self-reporting --run case_transport_packet_MP_draft21_ack_timestamps
+case_test_case "MP_draft21_ack_timestamps_client_only" --id 1322 --mode self-reporting --run case_transport_packet_MP_draft21_ack_timestamps_client_only
 case_test_case "ack_ecn_parse_both" --id native --mode self-reporting --run case_transport_packet_ack_ecn_parse_both
 case_test_case "ack_ecn_parse_server_only" --id native --mode self-reporting --run case_transport_packet_ack_ecn_parse_server_only
 
