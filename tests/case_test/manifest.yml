@@ -13,6 +13,14 @@ groups:
   runner: tests/case_test/demo/hq.sh
   execution: implemented
   port_offset: 120
+- id: demo.mini
+  module: demo
+  submodule: mini
+  source_paths:
+  - mini/*
+  runner: tests/case_test/demo/mini.sh
+  execution: implemented
+  port_offset: 210
 - id: transport.core
   module: transport
   source_paths:
@@ -122,6 +130,8 @@ groups:
   - src/common/*
   - src/common/utils/*
   - scripts/qlog_parser.py
+  - scripts/qlog_multipath.py
+  - tests/test_qlog_multipath.py
   runner: tests/case_test/observability/qlog.sh
   port_offset: 110
 - id: moq.core
@@ -227,3 +237,13 @@ groups:
   runner: tests/case_test/fork/core.sh
   execution: implemented
   port_offset: 500
+- id: fork.sendmmsg
+  module: transport
+  requires_cmake: [XQC_SUPPORT_SENDMMSG_BUILD]
+  source_paths:
+  - src/transport/xqc_engine*
+  - src/transport/xqc_conn*
+  - src/transport/xqc_datagram*
+  runner: tests/case_test/fork/sendmmsg.sh
+  execution: implemented
+  port_offset: 510
