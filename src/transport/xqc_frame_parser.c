@@ -1469,7 +1469,7 @@ xqc_append_ack_timestamps(xqc_connection_t *conn, xqc_packet_out_t *po,
     }
     xqc_put_varint(frame, type);
     if (ecn_len) {
-        xqc_memzero(frame + ack_len, ecn_len);
+        xqc_memzero(frame + ack_len + extra, ecn_len);
     }
     xqc_recv_timestamps_info_clear(path->recv_ts_info);
     xqc_log(conn->log, XQC_LOG_DEBUG,

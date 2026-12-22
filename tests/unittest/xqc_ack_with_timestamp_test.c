@@ -945,6 +945,9 @@ xqc_test_ack_timestamps_wire(void)
         CU_ASSERT_EQUAL(pi.pi_frame_types, XQC_FRAME_BIT_ACK_MP);
         CU_ASSERT_EQUAL(ack.path_id, 7);
         CU_ASSERT_EQUAL(ack.largest_acked, 100);
+        CU_ASSERT_EQUAL(ack.n_ranges, 1);
+        CU_ASSERT_EQUAL(ack.ranges[0].low, 96);
+        CU_ASSERT_EQUAL(ack.ranges[0].high, 100);
         CU_ASSERT_EQUAL(ts.report_num, 1);
         CU_ASSERT_EQUAL(ts.pkt_nums[0], 99);
         CU_ASSERT_EQUAL(ts.recv_ts[0], 120);
