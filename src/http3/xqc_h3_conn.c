@@ -614,6 +614,12 @@ xqc_h3_conn_body_buf_revisit(xqc_h3_conn_t *h3c)
 void
 xqc_h3_conn_destroy(xqc_h3_conn_t *h3_conn)
 {
+    /*
+     * Like the transport streams, before h3_conn_close_notify: the application
+     * frees there what its request callbacks use.
+     */
+    xqc_h3_conn_destroy_blocked_stream_list(h3_conn);
+
     if (h3_conn->h3_conn_callbacks.h3_conn_close_notify &&
         (h3_conn->flags & XQC_H3_CONN_FLAG_UPPER_CONN_EXIST)) {
         h3_conn->h3_conn_callbacks.h3_conn_close_notify(
@@ -621,7 +627,6 @@ xqc_h3_conn_destroy(xqc_h3_conn_t *h3_conn)
         h3_conn->flags &= ~XQC_H3_CONN_FLAG_UPPER_CONN_EXIST;
     }
 
-    xqc_h3_conn_destroy_blocked_stream_list(h3_conn);
     xqc_qpack_destroy(h3_conn->qpack);
 
     if (h3_conn->body_buf_revisit_timer >= 0) {

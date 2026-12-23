@@ -2297,6 +2297,7 @@ xqc_h3_stream_process_blocked_stream(xqc_h3_stream_t *h3s)
     xqc_list_head_t *pos, *next;
     xqc_list_buf_t *list_buf = NULL;
     xqc_bool_t consumed_all;
+    xqc_int_t        ret = XQC_OK;
 
     xqc_log(h3s->log, XQC_LOG_DEBUG, "|decode blocked header success|stream_id:%ui|",
             h3s->stream_id);
@@ -2352,8 +2353,8 @@ xqc_h3_stream_process_blocked_stream(xqc_h3_stream_t *h3s)
                 xqc_h3_stream_destroy(h3s);
                 return XQC_OK;
             }
-            h3s->ref_cnt--;
-            return processed;
+            ret = processed;
+            goto done;
         }
         buf->consumed_len += processed;
 
@@ -2407,11 +2408,10 @@ xqc_h3_stream_process_blocked_stream(xqc_h3_stream_t *h3s)
     /* notify DATA to application ASAP */
     if (h3s->type == XQC_H3_STREAM_TYPE_REQUEST && !xqc_list_empty(&h3s->h3r->body_buf)) {
         /* notify DATA whenever there is data */
-        xqc_int_t ret = xqc_h3_request_on_recv_body(h3s->h3r);
+        ret = xqc_h3_request_on_recv_body(h3s->h3r);
         if (ret != XQC_OK) {
             xqc_log(h3s->log, XQC_LOG_ERROR, "|recv body error|%d|", ret);
-            h3s->ref_cnt--;
-            return ret;
+            goto done;
         }
     }
 
@@ -2450,10 +2450,9 @@ done:
                 " was closed|stream_id:%ui",
                 h3s->stream_id);
         xqc_h3_stream_destroy(h3s);
-        return XQC_OK;
     }
 
-    return XQC_OK;
+    return ret;
 }
 
 
