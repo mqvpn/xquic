@@ -925,22 +925,29 @@ xqc_test_ack_timestamps_wire(void)
 
     /* Section 5. The acknowledged path can differ from the receive path. */
     conn->enable_multipath = XQC_CONN_MP_ENABLED;
-    conn->conn_settings.multipath_version = XQC_MULTIPATH_10;
-    for (unsigned i = 0; i < 2; ++i) {
-        conn->conn_settings.simulate_ecn = i;
+    for (unsigned i = 0; i < 4; ++i) {
+        /* A four-byte ACK_MP type, then the one-byte PATH_ACK. */
+        xqc_bool_t draft10 = i < 2;
+        conn->conn_settings.multipath_version
+            = draft10 ? XQC_MULTIPATH_10 : XQC_MULTIPATH_3E;
+        conn->conn_settings.simulate_ecn = i & 1;
         po->po_frame_types = 0;
         xqc_recv_timestamps_info_push(path->recv_ts_info, 99,
                                       conn->conn_create_time + 123);
         len = xqc_gen_ack_mp_frame(conn, 7, po, 1000, 0, record, 1000, &gap,
                                    &largest);
-        CU_ASSERT_EQUAL_FATAL(len, 10);
+        CU_ASSERT_EQUAL_FATAL(len, draft10 ? 10 : 7);
         len += xqc_append_ack_timestamps(conn, po, len, path, record, largest);
-        CU_ASSERT_EQUAL(po->po_buf[3], 0x09 + i);
+        CU_ASSERT_EQUAL(po->po_buf[3], 0x09 + (i & 1));
         xqc_test_ack_ts_input(&pi, po->po_buf, len);
         CU_ASSERT_EQUAL(xqc_parse_ack_timestamps(&pi, conn, &ack, &ts), XQC_OK);
         CU_ASSERT(pi.pos == pi.last);
         CU_ASSERT_EQUAL(pi.pi_frame_types, XQC_FRAME_BIT_ACK_MP);
         CU_ASSERT_EQUAL(ack.path_id, 7);
+        CU_ASSERT_EQUAL(ack.largest_acked, 100);
+        CU_ASSERT_EQUAL(ack.n_ranges, 1);
+        CU_ASSERT_EQUAL(ack.ranges[0].low, 96);
+        CU_ASSERT_EQUAL(ack.ranges[0].high, 100);
         CU_ASSERT_EQUAL(ts.report_num, 1);
         CU_ASSERT_EQUAL(ts.pkt_nums[0], 99);
         CU_ASSERT_EQUAL(ts.recv_ts[0], 120);
@@ -1002,6 +1009,34 @@ xqc_test_ack_timestamps_limits(void)
     CU_ASSERT_EQUAL(ts.pkt_nums[1], 98);
     CU_ASSERT_EQUAL(ts.recv_ts[1], 99);
     CU_ASSERT(pi.pos == pi.last);
+
+    /*
+     * The type of a PATH_ACK grows by three bytes: this one and a sample
+     * need the whole 16-byte reserve. With a byte less it stays as it is.
+     */
+    conn->enable_multipath = XQC_CONN_MP_ENABLED;
+    conn->conn_settings.multipath_version = XQC_MULTIPATH_3E;
+    xqc_recv_timestamps_info_push(path->recv_ts_info, 99,
+                                  conn->conn_create_time + 100);
+    for (int spare = 1; spare >= 0; --spare) {
+        unsigned char plain[8];
+        po->po_frame_types = 0;
+        po->po_reserved_size = 0;
+        len = xqc_gen_ack_mp_frame(conn, 1, po, 1000, 0, record, 1000, &gap,
+                                   &largest);
+        CU_ASSERT_EQUAL_FATAL(len, sizeof(plain));
+        xqc_memcpy(plain, po->po_buf, sizeof(plain));
+        po->po_reserved_size = spare;
+        size_t added
+            = xqc_append_ack_timestamps(conn, po, len, path, record, largest);
+        CU_ASSERT_EQUAL(added, spare ? 0 : XQC_ACK_SPACE - sizeof(plain));
+        CU_ASSERT_EQUAL(path->recv_ts_info->cur_len, spare);
+        if (spare) {
+            CU_ASSERT_EQUAL(xqc_memcmp(po->po_buf, plain, sizeof(plain)), 0);
+        }
+    }
+    po->po_frame_types = 0;
+    conn->enable_multipath = XQC_CONN_MP_DISABLED;
 
     /* With room to spare, enforce the peer limit across disjoint ranges. */
     po->po_buf_size = XQC_QUIC_MAX_MSS;

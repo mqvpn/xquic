@@ -7624,6 +7624,17 @@ int main(int argc, char *argv[]) {
     }
 
     /*
+     * cases 1321-1322: receive timestamps with draft-21 multipath, asked for
+     * by both sides (1321) or by the server only (1322)
+     */
+    if (g_test_case == 1321 || g_test_case == 1322) {
+        conn_settings.multipath_version = XQC_MULTIPATH_3E;
+        conn_settings.extended_ack_features = 2;
+        conn_settings.max_receive_timestamps_per_ack
+            = g_test_case == 1321 ? 45 : 0;
+    }
+
+    /*
      * cases 1307-1308: path IDs 0 and 1 only, as at the server, so that a
      * third path finds none left; 1307 negotiates draft-21, 1308 keeps
      * draft-10
