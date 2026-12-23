@@ -674,6 +674,11 @@ xqc_int_t xqc_conn_server_on_alpn(xqc_connection_t *conn, const unsigned char *a
 
 ssize_t xqc_path_send_one_packet(xqc_connection_t *conn, xqc_path_ctx_t *path,
                                  xqc_packet_out_t *packet_out);
+/* Send cnt packets in one burst. Returns how many were sent, a prefix of iov
+ * (fewer than cnt when sending stopped early), or a negative error when none
+ * was. */
+ssize_t xqc_send_burst(xqc_connection_t *conn, xqc_path_ctx_t *path,
+                       struct iovec *iov, int cnt);
 void xqc_conn_send_packets(xqc_connection_t *conn);
 void xqc_conn_send_packets_batch(xqc_connection_t *conn);
 

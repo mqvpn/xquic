@@ -31,6 +31,7 @@ void xqc_test_conn_early_data_reject_msd_write_fails();
 void xqc_test_conn_stream_unsent_cap();
 void xqc_test_conn_closed_path_perf_class(void);
 void xqc_test_conn_open_path_perf_class(void);
+void xqc_test_send_burst_filter_partial(void);
 void xqc_test_conn_closed_path_leaves_path_list(void);
 void xqc_test_conn_closed_path_still_counted(void);
 void xqc_test_key_update_old_key_retention();

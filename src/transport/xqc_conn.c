@@ -2699,10 +2699,15 @@ xqc_send_burst(xqc_connection_t *conn, xqc_path_ctx_t *path, struct iovec *iov, 
             }
         }
 
+        /* After a failure, report the packets the filter took: the caller
+         * marks only those sent and keeps the rest queued. An error with
+         * packets taken would make it requeue them, and send them twice. The
+         * packet that failed is sent first next time, and reports the error
+         * then if it fails again. */
         if (sent_size == -XQC_EAGAIN && sent_cnt == 0) {
             sent_cnt = -XQC_EAGAIN;
 
-        } else if (sent_size == -XQC_ESOCKET) {
+        } else if (sent_size == -XQC_ESOCKET && sent_cnt == 0) {
             sent_cnt = -XQC_EPACKET_FILETER_CALLBACK;
         }
 
