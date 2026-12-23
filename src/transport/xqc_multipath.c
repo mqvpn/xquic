@@ -2708,6 +2708,71 @@ xqc_conn_mark_path_available(xqc_engine_t *engine, const xqc_cid_t *cid, uint64_
     return xqc_conn_apply_marked_path_status(engine, conn, path);
 }
 
+/*
+ * The PING goes in the probe list, as a PTO probe: the path's congestion
+ * window, which packets lost while its link was down may still fill, does
+ * not hold it back. Queued from an engine callback, once the packets of the
+ * connection's pass are scheduled, it needs another pass:
+ * XQC_CONN_FLAG_NEED_RUN asks for it.
+ */
+xqc_int_t
+xqc_conn_probe_path(xqc_engine_t *engine, const xqc_cid_t *cid,
+                    uint64_t path_id)
+{
+    xqc_connection_t *conn;
+    xqc_path_ctx_t   *path;
+    xqc_int_t         ret;
+
+    conn = xqc_engine_conns_hash_find(engine, cid, 's');
+    if (!conn) {
+        xqc_log(engine->log, XQC_LOG_ERROR, "|can not find connection|");
+        return -XQC_ECONN_NFOUND;
+    }
+    if (conn->conn_state >= XQC_CONN_STATE_CLOSING) {
+        return -XQC_CLOSING;
+    }
+    if (!conn->enable_multipath) {
+        xqc_log(engine->log, XQC_LOG_WARN,
+                "|Multipath is not supported in connection|%p|", conn);
+        return -XQC_EMP_NOT_SUPPORT_MP;
+    }
+    /* the PING is a 1-RTT packet */
+    if (!(conn->conn_flag & XQC_CONN_FLAG_CAN_SEND_1RTT)) {
+        return -XQC_EAGAIN;
+    }
+
+    path = xqc_conn_find_path_by_path_id(conn, path_id);
+    if (path == NULL) {
+        xqc_log(engine->log, XQC_LOG_WARN,
+                "|path is not found by path_id in connection|%p|%ui|", conn,
+                path_id);
+        return -XQC_EMP_PATH_NOT_FOUND;
+    }
+    if (path->path_state != XQC_PATH_STATE_ACTIVE
+        || path->app_path_status == XQC_APP_PATH_STATUS_FROZEN)
+    {
+        return -XQC_EMP_PATH_STATE_ERROR;
+    }
+
+    if (!xqc_send_queue_can_write(conn->conn_send_queue)) {
+        conn->conn_send_queue->sndq_full = XQC_TRUE;
+        return -XQC_EAGAIN;
+    }
+
+    ret = xqc_path_send_ping_to_probe(path, XQC_PNS_APP_DATA,
+                                      XQC_PATH_SPECIFIED_BY_PQP);
+    if (ret != XQC_OK) {
+        return ret;
+    }
+    xqc_log(conn->log, XQC_LOG_DEBUG, "|PING|probe path:%ui|", path_id);
+
+    conn->conn_flag |= XQC_CONN_FLAG_NEED_RUN;
+    xqc_engine_remove_wakeup_queue(engine, conn);
+    xqc_engine_add_active_queue(engine, conn);
+
+    xqc_engine_conn_logic(engine, conn);
+    return XQC_OK;
+}
 
 xqc_int_t
 xqc_path_standby_probe(xqc_path_ctx_t *path)
