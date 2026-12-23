@@ -2571,6 +2571,50 @@ xqc_test_h3bb_teardown_blocked_sibling_close(void)
     CU_ASSERT_EQUAL(fx.req[b].n_close_notify, 1);
 }
 
+/* a request kept for QPACK is closed before its connection: an application
+ * frees its connection state in h3_conn_close_notify */
+static int h3bb_conn_closed;
+static int h3bb_conn_closed_at_request_close;
+
+static int
+h3bb_test_conn_close_notify(xqc_h3_conn_t *h3c, const xqc_cid_t *cid,
+    void *user_data)
+{
+    h3bb_conn_closed++;
+    return 0;
+}
+
+static void
+h3bb_test_record_conn_closed(h3bb_fx_t *fx, int idx)
+{
+    h3bb_conn_closed_at_request_close = h3bb_conn_closed;
+}
+
+void
+xqc_test_h3bb_teardown_blocked_before_conn_close(void)
+{
+    h3bb_fx_t fx;
+    int       i;
+
+    i = h3bb_open_blocked_request(&fx);
+    h3bb_feed_data(&fx, i, 300, 100, 1);
+    h3bb_read(&fx, i);
+    h3bb_detach_closed_transport(&fx, i);
+    CU_ASSERT_EQUAL_FATAL(fx.h3c->block_stream_count, 1);
+
+    fx.h3c->h3_conn_callbacks.h3_conn_close_notify =
+        h3bb_test_conn_close_notify;
+    fx.h3c->flags |= XQC_H3_CONN_FLAG_UPPER_CONN_EXIST;
+    fx.req[i].on_close = h3bb_test_record_conn_closed;
+    h3bb_conn_closed = 0;
+    h3bb_conn_closed_at_request_close = -1;
+    h3bb_teardown(&fx);
+
+    CU_ASSERT_EQUAL(fx.req[i].n_close_notify, 1);
+    CU_ASSERT_EQUAL(h3bb_conn_closed_at_request_close, 0);
+    CU_ASSERT_EQUAL(h3bb_conn_closed, 1);
+}
+
 
 /* A RESET_STREAM that arrives while the request is paused
  * settles the connection credit in the same call (RFC 9000 Section 4.5) */
