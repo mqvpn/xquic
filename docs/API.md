@@ -812,7 +812,7 @@ Aggregation of http3 connection events.
 http3 connection creation callback, REQUIRED for server, OPTIONAL for client.
 
 #### h3_conn_close_notify
-http3 connection closing callback.
+http3 connection closing callback. The h3_request_close_notify of every request of the connection has run before it, so state shared with the requests can be freed here.
 
 
 #### h3_conn_handshake_finished
