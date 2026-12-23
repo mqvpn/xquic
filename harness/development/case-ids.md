@@ -44,7 +44,7 @@ its case is retired so later changes cannot reuse it.
 | `[1100, 1149]` | QPACK | None |
 | `[1150, 1199]` | HTTP priority | None |
 | `[1200, 1299]` | QUIC DATAGRAM | `1200-1205` |
-| `[1300, 1399]` | Multipath QUIC | `1300-1302`, `1305`, `1307-1309`, `1311-1320`, `1386-1387` |
+| `[1300, 1399]` | Multipath QUIC | `1300-1302`, `1305`, `1307-1309`, `1311-1320`, `1328-1329`, `1386-1387` |
 | `[1400, 1499]` | MoQT | `1404-1405` (Track-stream object payload length over/within limit), `1441-1451`, `1453-1456`, `1457-1459` (Native QUIC 0-RTT startup, rejection and flag compatibility), `1466-1484`, `1491-1498` |
 | `[1500, 1599]` | LOC and MSF application protocols | None |
 | `[1600, 1699]` | FEC and experimental transport extensions | None |

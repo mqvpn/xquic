@@ -2780,6 +2780,19 @@ XQC_EXPORT_PUBLIC_API
 xqc_int_t xqc_conn_mark_path_frozen(xqc_engine_t *engine, const xqc_cid_t *cid,
                                     uint64_t path_id);
 
+/**
+ * Send one PING on a path, outside its congestion window, as a PTO probe is.
+ * Its acknowledgment lets loss detection declare the packets lost on the path,
+ * for example while its link was down, without waiting for the PTO, and shows
+ * that the path carries traffic again. The connection is processed at once.
+ * @param cid scid for connection
+ * @param path_id path identifier for the path; it must be active and not
+ * frozen
+ * @return XQC_OK (0) when the PING is queued, <0 for error
+ */
+XQC_EXPORT_PUBLIC_API
+xqc_int_t xqc_conn_probe_path(xqc_engine_t *engine, const xqc_cid_t *cid,
+                              uint64_t path_id);
 
 /**
  * Calculate how many available paths on the current connection, i.e., paths which

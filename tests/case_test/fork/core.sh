@@ -799,6 +799,72 @@ fi
 grep_err_log
 }
 
+case_fork_core_MP_probe_path_ping_acked()
+{
+# ── Multipath: xqc_conn_probe_path (case IDs 1328/1329). The client
+# transfers over two paths, then, once the connection has been quiet for
+# 1 s, calls xqc_conn_probe_path and stays up one more quiet second.
+# 1328 happy path: it probes path 1. The PING goes out on path 1, the
+# server receives it there, and the client gets its ACK.
+case_test_start_server ${SERVER_BIN} -l d -e -M > /dev/null
+rm -rf tp_localhost test_session xqc_token
+clear_log
+echo -e "MP probe path sends a PING on the path and gets it acked ...\c"
+case_test_sudo ${CLIENT_BIN} -s 102400 -l d -t 1 -E -T 1 -M -i lo -i lo -x 1328 > stdlog
+passed=`grep -a -c ">>>>>>>> pass:1" stdlog`
+failed=`grep -a -c ">>>>>>>> pass:0" stdlog`
+ret=`grep -a "\[probe_path\]|path:1|ret:0|" stdlog`
+# the packet number of the first PING sent on path 1 after the probe
+pn=`awk '/xqc_conn_probe_path\|PING\|probe path:1\|/ { s = 1; next }
+    s && /xqc_send_packet_with_pn\|<==\|.*\|path:1\|.*frame:PING / {
+        sub(/.*\|pkt_num:/, ""); sub(/\|.*/, ""); print; exit }' clog`
+acked=""
+srv_ping=""
+if [ -n "$pn" ]; then
+    acked=`grep -a "xqc_send_ctl_on_ack_received|.*|path:1|pkt_num:${pn}|.*frame:PING " clog`
+    srv_ping=`grep -a "xqc_conn_on_pkt_processed|====>|.*|path:1|.*|pkt_num:${pn}|frame:PING " slog`
+fi
+errlog=`grep_err_log`
+if [ -z "$errlog" ] && [ "$passed" -gt 0 ] && [ "$failed" = "0" ] && [ -n "$ret" ] \
+    && [ -n "$pn" ] && [ -n "$acked" ] && [ -n "$srv_ping" ]; then
+    echo ">>>>>>>> pass:1"
+    case_print_result "MP_probe_path_ping_acked" "pass"
+else
+    echo ">>>>>>>> pass:0 (streams:${passed}/${failed} ret:${ret:+y} pn:${pn}" \
+        "acked:${acked:+y} srv_ping:${srv_ping:+y} errlog:${errlog:+y})"
+    case_print_result "MP_probe_path_ping_acked" "fail"
+fi
+grep_err_log
+}
+
+case_fork_core_MP_probe_unknown_path_refused()
+{
+# 1329 abnormal path: it probes path ID 99, which the connection never had.
+# The call returns -XQC_EMP_PATH_NOT_FOUND (653), sends nothing, and the
+# connection completes normally.
+case_test_start_server ${SERVER_BIN} -l d -e -M > /dev/null
+rm -rf tp_localhost test_session xqc_token
+clear_log
+echo -e "MP probe path refuses an unknown path ID ...\c"
+case_test_sudo ${CLIENT_BIN} -s 102400 -l d -t 1 -E -T 1 -M -i lo -i lo -x 1329 > stdlog
+passed=`grep -a -c ">>>>>>>> pass:1" stdlog`
+failed=`grep -a -c ">>>>>>>> pass:0" stdlog`
+ret=`grep -a "\[probe_path\]|path:99|ret:-653|" stdlog`
+refused=`grep -a "xqc_conn_probe_path|path is not found by path_id in connection|.*|99|" clog`
+probed=`grep -a "|PING|probe path:" clog`
+errlog=`grep_err_log`
+if [ -z "$errlog" ] && [ "$passed" -gt 0 ] && [ "$failed" = "0" ] && [ -n "$ret" ] \
+    && [ -n "$refused" ] && [ -z "$probed" ]; then
+    echo ">>>>>>>> pass:1"
+    case_print_result "MP_probe_unknown_path_refused" "pass"
+else
+    echo ">>>>>>>> pass:0 (streams:${passed}/${failed} ret:${ret:+y}" \
+        "refused:${refused:+y} probed:${probed:+y} errlog:${errlog:+y})"
+    case_print_result "MP_probe_unknown_path_refused" "fail"
+fi
+grep_err_log
+}
+
 # ── WLB: a path that failed silently gets PING probes, never payload
 # (case IDs 1311/1312). One pinned datagram flow, as a tunnel sends one inner
 # TCP flow. The client counts the datagram-sized packets it sends on the
@@ -930,6 +996,8 @@ case_test_case "MP_backup_skips_dead_primary" --id 1317 --mode self-reporting --
 case_test_case "MP_backup_returns_to_primary_after_outage" --id 1318 --mode self-reporting --run case_fork_core_MP_backup_returns_to_primary_after_outage
 case_test_case "MP_backup_keeps_quiet_standby_path" --id 1319 --mode self-reporting --run case_fork_core_MP_backup_keeps_quiet_standby_path
 case_test_case "MP_backup_probes_standby_path_when_probing_on" --id 1320 --mode self-reporting --run case_fork_core_MP_backup_probes_standby_path_when_probing_on
+case_test_case "MP_probe_path_ping_acked" --id 1328 --mode self-reporting --run case_fork_core_MP_probe_path_ping_acked
+case_test_case "MP_probe_unknown_path_refused" --id 1329 --mode self-reporting --run case_fork_core_MP_probe_unknown_path_refused
 
 case_test_case "MP_dead_path_stream_data_resent_on_working_path" --id 1313 --mode self-reporting --run case_fork_core_MP_dead_path_stream_data_resent_on_working_path
 case_test_case "MP_only_path_stream_data_kept_through_outage" --id 1314 --mode self-reporting --run case_fork_core_MP_only_path_stream_data_kept_through_outage
