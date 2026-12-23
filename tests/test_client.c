@@ -6252,6 +6252,25 @@ xqc_client_timeout_callback(int fd, short what, void *arg)
         return;
     }
 
+    /*
+     * cases 1328/1329: once the transfer is done, probe path 1 (1328) or a
+     * path ID the connection never had (1329) with xqc_conn_probe_path, and
+     * stay up one more quiet period, for the PING's ACK.
+     */
+    static int probe_path_rounds = 1;
+    if ((g_test_case == 1328 || g_test_case == 1329) && probe_path_rounds > 0) {
+        probe_path_rounds--;
+        uint64_t  probe_id = g_test_case == 1328 ? 1 : 99;
+        xqc_int_t ret
+            = xqc_conn_probe_path(ctx.engine, &user_conn->cid, probe_id);
+        printf("[probe_path]|path:%" PRIu64 "|ret:%d|\n", probe_id, (int)ret);
+        struct timeval tv;
+        tv.tv_sec = g_conn_timeout;
+        tv.tv_usec = 0;
+        event_add(user_conn->ev_timeout, &tv);
+        return;
+    }
+
     /* cases 1319/1320: a small stream each time the connection has been
      * quiet for g_conn_timeout, a few times over, so the initial path keeps
      * the connection up at a light load while the STANDBY path idles past
