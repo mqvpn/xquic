@@ -2640,6 +2640,32 @@ xqc_test_h3bb_teardown_blocked_before_conn_close(void)
     h3bb_check_request_closed_first(&fx, i);
 }
 
+/*
+ * A request kept for QPACK is closed also when its replay fails: nothing else
+ * refers to it once it is unblocked.
+ */
+void
+xqc_test_h3bb_failed_replay_closes_request(void)
+{
+    /* CANCEL_PUSH on a request stream (RFC 9114 Section 7.2.3) */
+    static const uint8_t bad_frame[] = {0x03, 0x01, 0x00};
+    h3bb_fx_t            fx;
+    int                  i;
+
+    i = h3bb_open_blocked_request(&fx);
+    h3bb_feed(&fx, i, bad_frame, sizeof(bad_frame), 1);
+    h3bb_read(&fx, i);
+    h3bb_detach_closed_transport(&fx, i);
+    CU_ASSERT_EQUAL_FATAL(fx.h3c->block_stream_count, 1);
+
+    h3bb_feed_encoder(&fx, h3bb_first_insert, sizeof(h3bb_first_insert));
+    CU_ASSERT_EQUAL(fx.h3c->block_stream_count, 0);
+    CU_ASSERT_NOT_EQUAL(fx.conn->conn_err, 0);
+    CU_ASSERT_EQUAL(fx.req[i].n_close_notify, 1);
+    h3bb_teardown(&fx);
+    CU_ASSERT_EQUAL(fx.req[i].n_close_notify, 1);
+}
+
 /* A RESET_STREAM that arrives while the request is paused
  * settles the connection credit in the same call (RFC 9000 Section 4.5) */
 void

@@ -2337,6 +2337,8 @@ main(int argc, char *argv[])
         || !CU_add_test(pSuite,
                         "xqc_test_h3bb_teardown_blocked_before_conn_close",
                         xqc_test_h3bb_teardown_blocked_before_conn_close)
+        || !CU_add_test(pSuite, "xqc_test_h3bb_failed_replay_closes_request",
+                        xqc_test_h3bb_failed_replay_closes_request)
         || !CU_add_test(pSuite, "xqc_test_h3bb_close_cycles_exceed_window", xqc_test_h3bb_close_cycles_exceed_window)
         || !CU_add_test(pSuite, "xqc_test_h3bb_reset_while_paused", xqc_test_h3bb_reset_while_paused)
         || !CU_add_test(pSuite, "xqc_test_h3bb_conn_credit_on_paused_arrival", xqc_test_h3bb_conn_credit_on_paused_arrival)
