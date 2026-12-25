@@ -1723,6 +1723,8 @@ main(int argc, char *argv[])
         || !CU_add_test(pSuite,
                         "xqc_test_new_path_small_challenge_while_validating",
                         xqc_test_new_path_small_challenge_while_validating)
+        || !CU_add_test(pSuite, "xqc_test_new_path_burst_within_limit",
+                        xqc_test_new_path_burst_within_limit)
         || !CU_add_test(pSuite,
                         "xqc_test_path_validation_timer_not_extended_by_packet",
                         xqc_test_path_validation_timer_not_extended_by_packet)
