@@ -58,6 +58,11 @@
 #define XQC_TEST_CASE_RESET_0RTT_DISABLED 911
 #define XQC_TEST_CASE_RESET_0RTT_ENABLED 912
 #define XQC_TEST_CASE_RESUME_WITHOUT_EARLY_DATA 947
+/* the client's min_rtt window cases, see test_client.c */
+#define XQC_TEST_CASE_BBR_MIN_RTT_LONE_DELAYED_ACK 818
+#define XQC_TEST_CASE_BBR_MIN_RTT_PAIR_DELAYED_ACK 819
+#define XQC_TEST_CASE_BBR2_MIN_RTT_LONE_DELAYED_ACK 820
+#define XQC_TEST_CASE_BBR2_MIN_RTT_PAIR_DELAYED_ACK 821
 int
 printf_null(const char *format, ...)
 {
@@ -1378,6 +1383,23 @@ xqc_server_h3_conn_create_notify(xqc_h3_conn_t *h3_conn, const xqc_cid_t *cid,
     }
 
     /*
+     * Cases 818-821: advertise a max_ack_delay of 100 ms, so that the
+     * client's PTO, that delay plus its RTT terms, cannot fire before the
+     * ACK timer of 50 ms that acknowledges a lone packet (see
+     * xqc_server_h3_conn_handshake_finished), and send a probe that would
+     * be acknowledged at once.
+     */
+    if (g_test_case >= XQC_TEST_CASE_BBR_MIN_RTT_LONE_DELAYED_ACK
+        && g_test_case <= XQC_TEST_CASE_BBR2_MIN_RTT_PAIR_DELAYED_ACK)
+    {
+        xqc_connection_t *conn = xqc_h3_conn_get_xqc_conn(h3_conn);
+        if (conn != NULL) {
+            conn->local_settings.max_ack_delay = 100;
+            conn->conn_flag |= XQC_CONN_FLAG_LOCAL_TP_UPDATED;
+        }
+    }
+
+    /*
      * RFC 9000 Section 18: a parameter's length must not run past the end of
      * the transport parameters. These cases end the server's parameters with
      * a reserved parameter (31 * N + 27): case 764 with a length of exactly
@@ -1593,6 +1615,19 @@ xqc_server_h3_conn_handshake_finished(xqc_h3_conn_t *h3_conn, void *conn_user_da
     if (g_test_case == 48) {
         printf("[initial-salt-test] server handshake ok, conn_err:%d\n",
                stats.conn_err);
+    }
+
+    /*
+     * Cases 818-821: once the transport parameters advertised 100 ms (see
+     * xqc_server_h3_conn_create_notify), hold the ACK of a lone packet for
+     * 49 ms, the ACK timer of a 50 ms max_ack_delay: far above the RTT of
+     * the loopback, also on a loaded host, and below half the 100 ms between
+     * the client's PINGs.
+     */
+    if (g_test_case >= XQC_TEST_CASE_BBR_MIN_RTT_LONE_DELAYED_ACK
+        && g_test_case <= XQC_TEST_CASE_BBR2_MIN_RTT_PAIR_DELAYED_ACK)
+    {
+        h3_conn->conn->local_settings.max_ack_delay = 50;
     }
 
     if (g_test_case == XQC_TEST_CASE_H3_MAX_PUSH_ID_WRONG_ROLE) {
@@ -3815,6 +3850,17 @@ main(int argc, char *argv[])
     /* test 702: server starts with reduced max_streams_bidi from the beginning */
     if (g_test_case == 702) {
         conn_settings.max_streams_bidi = 1;
+    }
+
+    /*
+     * Cases 819 and 821: acknowledge every third ack-eliciting packet, so
+     * that the two PINGs the client sends at once get one ACK, from the ACK
+     * timer.
+     */
+    if (g_test_case == XQC_TEST_CASE_BBR_MIN_RTT_PAIR_DELAYED_ACK
+        || g_test_case == XQC_TEST_CASE_BBR2_MIN_RTT_PAIR_DELAYED_ACK)
+    {
+        conn_settings.ack_frequency = 3;
     }
 
     xqc_config_t config;
