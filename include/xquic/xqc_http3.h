@@ -336,7 +336,9 @@ typedef struct xqc_h3_conn_settings_s {
 /**
  * @brief callback for h3 bytestream read
  * @param h3_ext_bs bytestream
- * @param data data to be read. NOTE, this could be a NULL pointer, please ONLY read it if data_len > 0.
+ * @param data Payload borrowed from the library for this callback only.
+ *             Copy it before returning if it is needed later. It may be NULL
+ *             when data_len is zero.
  * @param data_len length of data to be read
  * @param fin the bytestream is finished
  * @param bs_user_data bytestream user data
@@ -1096,12 +1098,13 @@ xqc_int_t xqc_h3_ext_datagram_send_on_path(xqc_h3_conn_t *conn, void *data,
 
 /**
  * Frame a UDP/IP payload into an HTTP Datagram buffer (RFC 9297).
- * Prepends [Quarter-Stream-ID : varint][Context-ID=0 : varint].
+ * Prepends [Quarter-Stream-ID : varint][Context-ID : varint].
  */
 XQC_EXPORT_PUBLIC_API
 xqc_int_t xqc_h3_ext_masque_frame_udp(
     uint8_t *out, size_t outlen, size_t *written,
-    uint64_t stream_id, const uint8_t *payload, size_t paylen);
+    uint64_t stream_id, uint64_t context_id,
+    const uint8_t *payload, size_t paylen);
 
 /**
  * Unframe an HTTP Datagram (RFC 9297).
@@ -1117,7 +1120,8 @@ xqc_int_t xqc_h3_ext_masque_unframe_udp(
  * Calculate the maximum payload size for a single HTTP Datagram.
  */
 XQC_EXPORT_PUBLIC_API
-size_t xqc_h3_ext_masque_udp_mss(size_t dgram_mss, uint64_t stream_id);
+size_t xqc_h3_ext_masque_udp_mss(size_t dgram_mss, uint64_t stream_id,
+                                 uint64_t context_id);
 
 /**
  * Encode a capsule: [Type : varint][Length : varint][Payload] (RFC 9297).

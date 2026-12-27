@@ -18,7 +18,6 @@
 #define XQC_kTimeThresholdShift             3
 #define XQC_kPersistentCongestionThreshold  3
 
-#define XQC_CONSECUTIVE_PTO_THRESH          2
 /* cap of xqc_send_ctl_get_effective_pto_count(), as the PTO backoff's */
 #define XQC_EFFECTIVE_PTO_COUNT_MAX         16
 /*
@@ -28,8 +27,12 @@
 
 #define XQC_kInitialRtt_us                  250000
 
-/* 2^n */
-#define xqc_send_ctl_pow(n)                 (1 << n)
+/*
+ * 2^n for the PTO backoff, n capped at 16 like the backoff itself:
+ * pto_count has no upper bound and 1 << n is undefined from n = 31.
+ */
+#define XQC_PTO_BACKOFF_MAX_EXP 16
+#define xqc_send_ctl_pow(n) (1 << xqc_min((n), XQC_PTO_BACKOFF_MAX_EXP))
 #define xqc_send_ctl_pow_x(x, n)            (fabs(x - 2) < 1e-7) ? xqc_send_ctl_pow(n) : pow(x, n)
 
 
@@ -85,6 +88,10 @@ typedef struct xqc_send_ctl_s {
     /* sending time of largest packet */
     xqc_usec_t                  ctl_largest_acked_sent_time[XQC_PNS_N];
 
+    /* largest packet number acknowledged by the ACK frames, of any packet:
+     * ctl_largest_acked counts the packets of the unacked list only */
+    xqc_packet_number_t         ctl_largest_acked_any[XQC_PNS_N];
+
     /* largest packet number of the received packets in packet_in */
     xqc_packet_number_t         ctl_largest_received[XQC_PNS_N];
     
@@ -99,8 +106,8 @@ typedef struct xqc_send_ctl_s {
     xqc_usec_t                  ctl_last_inflight_pkt_sent_time;
     xqc_usec_t                  ctl_time_of_last_sent_ack_eliciting_packet[XQC_PNS_N];
     /* for xqc_send_ctl_get_effective_pto_count(): the last progress on the
-     * path, when its application data bytes in flight became non-zero or an
-     * ACK acknowledged a packet sent on it */
+     * path, when its application data bytes in flight, PMTUD probes aside,
+     * became non-zero or an ACK acknowledged a packet sent on it */
     xqc_usec_t                  ctl_progress_time;
     xqc_packet_number_t         ctl_last_sent_ack_eliciting_packet_number[XQC_PNS_N];
     xqc_usec_t                  ctl_srtt,
@@ -163,6 +170,9 @@ typedef struct xqc_send_ctl_s {
 
     unsigned                    ctl_bytes_in_flight;
     uint32_t                    ctl_bytes_ack_eliciting_inflight[XQC_PNS_N];
+    /* the application data bytes of the PMTUD probes among them, which arm
+     * no loss detection timer */
+    uint32_t                    ctl_bytes_pmtud_probe_inflight;
     unsigned                    ctl_prior_bytes_in_flight;
 
     uint64_t                    ctl_bytes_send;
@@ -228,7 +238,10 @@ unsigned xqc_send_ctl_count_hidden_ptos(xqc_send_ctl_t *send_ctl);
  * ctl_pto_count if that is larger. Path schedulers compare this, not
  * ctl_pto_count, with their thresholds, for every path and every packet, so
  * the common case (nothing in flight, or progress within the last PTO
- * before the last send) is decided inline.
+ * before the last send) is decided inline. A PMTUD probe arms no loss
+ * detection timer (xqc_send_ctl_on_packet_sent), so with only probes in
+ * flight no expiry is hidden: on an idle path, probes too large for it stay
+ * in flight until a later packet is acknowledged.
  */
 static inline unsigned
 xqc_send_ctl_get_effective_pto_count(xqc_send_ctl_t *send_ctl)
@@ -236,7 +249,8 @@ xqc_send_ctl_get_effective_pto_count(xqc_send_ctl_t *send_ctl)
     xqc_usec_t last_sent =
         send_ctl->ctl_time_of_last_sent_ack_eliciting_packet[XQC_PNS_APP_DATA];
 
-    if (send_ctl->ctl_bytes_ack_eliciting_inflight[XQC_PNS_APP_DATA] == 0
+    if (send_ctl->ctl_bytes_ack_eliciting_inflight[XQC_PNS_APP_DATA]
+        <= send_ctl->ctl_bytes_pmtud_probe_inflight
         || last_sent < send_ctl->ctl_progress_time
                        + xqc_send_ctl_calc_pto(send_ctl))
     {
@@ -246,6 +260,19 @@ xqc_send_ctl_get_effective_pto_count(xqc_send_ctl_t *send_ctl)
     return xqc_send_ctl_count_hidden_ptos(send_ctl);
 }
 
+/*
+ * The PTO of xqc_send_ctl_calc_pto() on a path without RTT sample, whose
+ * smoothed_rtt is the initial RTT and rttvar half of it (RFC 9002 Section
+ * 6.2.2): the PTO of a new path.
+ */
+static inline xqc_usec_t
+xqc_send_ctl_calc_initial_pto(xqc_connection_t *conn)
+{
+    xqc_usec_t initial_rtt = conn->conn_settings.initial_rtt;
+
+    return initial_rtt + xqc_max(4 * (initial_rtt / 2), XQC_kGranularity * 1000)
+           + conn->remote_settings.max_ack_delay * 1000;
+}
 
 void xqc_send_ctl_on_dgram_dropped(xqc_connection_t *conn, xqc_packet_out_t *po);
 
@@ -289,7 +316,7 @@ int xqc_send_ctl_on_ack_received (xqc_send_ctl_t *send_ctl, xqc_pn_ctl_t *pn_ctl
 
 void xqc_send_ctl_on_dgram_received(xqc_send_ctl_t *send_ctl, size_t dgram_size);
 
-void xqc_send_ctl_update_rtt(xqc_send_ctl_t *send_ctl, xqc_usec_t *latest_rtt,
+xqc_bool_t xqc_send_ctl_update_rtt(xqc_send_ctl_t *send_ctl, xqc_usec_t *latest_rtt,
     xqc_usec_t ack_delay, xqc_usec_t ack_recv_time);
 
 void xqc_send_ctl_on_spurious_loss_detected(xqc_send_ctl_t *send_ctl,
@@ -299,7 +326,8 @@ void xqc_send_ctl_on_spurious_loss_detected(xqc_send_ctl_t *send_ctl,
 
 void xqc_send_ctl_detect_lost(xqc_send_ctl_t *send_ctl, xqc_send_queue_t *send_queue, xqc_pkt_num_space_t pns, xqc_usec_t now);
 
-xqc_bool_t xqc_send_ctl_in_persistent_congestion(xqc_send_ctl_t *send_ctl, xqc_packet_out_t *largest_lost, xqc_usec_t now);
+xqc_bool_t xqc_send_ctl_in_persistent_congestion(xqc_send_ctl_t *send_ctl,
+    xqc_usec_t period);
 
 void xqc_send_ctl_congestion_event(xqc_send_ctl_t *send_ctl, xqc_usec_t sent_time);
 
@@ -340,6 +368,31 @@ float xqc_send_ctl_get_spurious_loss_rate(xqc_send_ctl_t *send_ctl);
  * @return XQC_FALSE: not at amplification limit, XQC_TRUE: at amplification limit
  */
 xqc_bool_t xqc_send_ctl_check_anti_amplification(xqc_send_ctl_t *send_ctl, size_t send_bytes);
+
+/*
+ * RFC 9000 Section 8: the bytes that may still be sent to an address before
+ * it is validated, limit times the bytes received from it less the bytes
+ * sent to it
+ */
+static inline uint64_t
+xqc_anti_amplification_budget(uint64_t recv_bytes, uint64_t sent_bytes,
+    uint64_t limit)
+{
+    uint64_t allowed = limit != 0 && recv_bytes > XQC_MAX_UINT64_VALUE / limit
+                       ? XQC_MAX_UINT64_VALUE : recv_bytes * limit;
+
+    return sent_bytes < allowed ? allowed - sent_bytes : 0;
+}
+
+/**
+ * whether packet_out may be sent on its path now under the anti-amplification
+ * limit, after the datagrams of pending bytes prepared before it. On a new
+ * path that a server has not validated, it also decides whether a
+ * PATH_CHALLENGE or PATH_RESPONSE datagram is expanded to 1200 bytes, and
+ * takes the padding out of one sent again that is not.
+ */
+xqc_bool_t xqc_send_ctl_amplification_allows(xqc_send_ctl_t *send_ctl,
+    xqc_packet_out_t *packet_out, size_t pending);
 
 void xqc_send_ctl_rearm_ld_timer(xqc_send_ctl_t *send_ctl);
 

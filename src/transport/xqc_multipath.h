@@ -88,6 +88,21 @@ typedef enum {
 
 #define XQC_REBINDING_MAX_MTU_PROBE_RETRIES 3
 
+/* cap of the doubling of the interval between PATH_CHALLENGE resends */
+#define XQC_PATH_CHALLENGE_MAX_BACKOFF 8
+
+/*
+ * payloads kept of the PATH_CHALLENGE frames sent before the current one in a
+ * validation, which a PATH_RESPONSE still validates (RFC 9000 Section 8.2.3).
+ * Each PATH_CHALLENGE comes at least a PTO after the previous one, and the
+ * interval doubles, so a PATH_RESPONSE is only ignored when it comes more
+ * than 511 PTOs after its PATH_CHALLENGE.
+ */
+#define XQC_PATH_CHALLENGE_PREV_N 8
+
+/* the PATH_CHALLENGE frames of a NAT rebinding candidate before its last one */
+#define XQC_REBINDING_PREV_CHALLENGES (1 + XQC_REBINDING_MAX_MTU_PROBE_RETRIES)
+
 typedef enum {
     XQC_REBINDING_IDLE = 0,
     XQC_REBINDING_ADDRESS_VALIDATING,
@@ -106,7 +121,27 @@ typedef struct {
     xqc_rebinding_state_t state;
     xqc_bool_t            initial_challenge_padded;
     unsigned char         challenge_data[XQC_PATH_CHALLENGE_DATA_LEN];
+    /*
+     * the number of payloads that the candidate's PATH_CHALLENGE frames
+     * carried, the last one in challenge_data and the others in
+     * prev_challenge_data: the address probe's, then those of the MTU probes.
+     * A PATH_RESPONSE still answers them (RFC 9000 Section 8.2.3), also once
+     * the validation is over, until the next candidate.
+     */
+    uint32_t              challenges;
+    unsigned char prev_challenge_data[XQC_REBINDING_PREV_CHALLENGES]
+                                     [XQC_PATH_CHALLENGE_DATA_LEN];
 } xqc_path_rebinding_t;
+
+/*
+ * Size of the address text of a connection or a path,
+ * "l-<address>-<port>-<scid> p-<address>-<port>-<dcid>" (xqc_conn_addr_str(),
+ * xqc_path_addr_str()): the separators and the terminating NUL, and for each
+ * end an IPv6 address, a 5-digit port and a CID in hex, 2 digits per byte.
+ */
+#define XQC_ADDR_STR_SIZE                                                   \
+    (sizeof("l--- p---")                                                    \
+     + 2 * (INET6_ADDRSTRLEN - 1 + 5 + 2 * XQC_MAX_CID_LEN))
 
 /* path context */
 struct xqc_path_ctx_s {
@@ -122,7 +157,7 @@ struct xqc_path_ctx_s {
     socklen_t           peer_addrlen,
                         local_addrlen;
 
-    char                addr_str[2*(XQC_MAX_CID_LEN + INET6_ADDRSTRLEN) + 10];
+    char                addr_str[XQC_ADDR_STR_SIZE];
     socklen_t           addr_str_len;
 
     /* server-side NAT rebinding candidate and validation state */
@@ -131,14 +166,29 @@ struct xqc_path_ctx_s {
     /* Path_state */
     xqc_path_state_t    path_state;
     unsigned char       path_challenge_data[XQC_PATH_CHALLENGE_DATA_LEN];
+    /*
+     * PATH_CHALLENGE frames sent with a new payload after the first one:
+     * again after an unanswered one was acked, or for the path MTU
+     */
+    uint32_t            path_challenge_resends;
+    /* payloads of the last PATH_CHALLENGE frames before the current one */
+    unsigned char       path_challenge_prev[XQC_PATH_CHALLENGE_PREV_N]
+                                           [XQC_PATH_CHALLENGE_DATA_LEN];
 
     xqc_path_flag_t     path_flag;
 
     /* application layer path status, sync via PATH_STATUS frame */
     xqc_app_path_status_t   app_path_status;
+    /* quiet at the last send round (xqc_conn_wake_quiet_standby) */
+    xqc_bool_t              path_was_quiet_standby;
     xqc_app_path_status_t   next_app_path_state;
     uint64_t                app_path_status_send_seq_num;
     uint64_t                app_path_status_recv_seq_num;
+
+    /* Last advertised preferences, independent of scheduler state. */
+    uint8_t                 qlog_created;
+    uint8_t                 qlog_local_status;
+    uint8_t                 qlog_remote_status;
 
     xqc_usec_t              last_app_path_status_changed_time;
 
@@ -157,6 +207,7 @@ struct xqc_path_ctx_s {
     /* path send buffer, used to store packets scheduled to this path */
     xqc_list_head_t     path_schedule_buf[XQC_SEND_TYPE_N];
     uint32_t            path_schedule_bytes;
+    uint32_t            path_schedule_copies;
     xqc_list_head_t     path_reinj_tmp_buf;
 
     /* related structs */
@@ -175,6 +226,12 @@ struct xqc_path_ctx_s {
     /* PTMUD */
     size_t              curr_pkt_out_size;
     size_t              path_max_pkt_out_size;
+    /*
+     * RFC 9000 Section 8.2.1: a PATH_CHALLENGE of the path went out in a
+     * datagram smaller than 1200 bytes, so its validation leaves the path
+     * MTU to validate
+     */
+    xqc_bool_t          path_challenge_unpadded;
 
     /* 
      * Record pkt receive timestamp info. Null if local 
@@ -272,6 +329,9 @@ xqc_int_t xqc_path_immediate_close(xqc_path_ctx_t *path);
  * >= CLOSING. */
 xqc_int_t xqc_path_request_abandon(xqc_path_ctx_t *path, uint64_t error_code);
 
+xqc_int_t xqc_path_abandon(xqc_path_ctx_t *path, xqc_bool_t local,
+                           uint64_t error_code);
+
 /* path state: "ACTIVE/CLOSING/DRAINING" -> "CLOSED" */
 xqc_int_t xqc_path_closed(xqc_path_ctx_t *path);
 
@@ -304,6 +364,13 @@ void xqc_stream_path_metrics_on_recv(xqc_connection_t *conn, xqc_stream_t *strea
 xqc_msec_t xqc_path_get_idle_timeout(xqc_path_ctx_t *path);
 
 xqc_usec_t xqc_path_get_validation_timeout(xqc_path_ctx_t *path);
+
+void xqc_path_on_challenge_acked(xqc_path_ctx_t *path, xqc_usec_t now);
+
+void xqc_path_resend_challenge(xqc_path_ctx_t *path);
+
+xqc_bool_t xqc_path_challenge_data_match(xqc_path_ctx_t *path,
+    const unsigned char *data);
 
 void xqc_path_validate(xqc_path_ctx_t *path);
 
@@ -370,7 +437,32 @@ xqc_bool_t xqc_path_is_full(xqc_path_ctx_t *path);
 
 xqc_int_t xqc_path_standby_probe(xqc_path_ctx_t *path);
 
+/* consecutive PTOs after which a path's unacknowledged data is sent again
+ * on the other paths (xqc_path_requeue_unacked_on_pto) */
+#define XQC_PATH_REQUEUE_PTO_THRESH 3
+
+void xqc_path_requeue_unacked_on_pto(xqc_path_ctx_t *path);
+
+void xqc_path_move_unack_packets_from_conn(xqc_path_ctx_t *path, xqc_connection_t *conn);
+
+xqc_bool_t xqc_path_has_working_alternative(xqc_path_ctx_t *path);
+
+xqc_bool_t xqc_path_is_dead_with_alternative(xqc_path_ctx_t *path);
+
+xqc_bool_t xqc_path_is_quiet_standby(xqc_path_ctx_t *path);
+
+void xqc_conn_wake_quiet_standby(xqc_connection_t *conn);
+
 xqc_path_perf_class_t xqc_path_get_perf_class(xqc_path_ctx_t *path);
+
+/*
+ * xqc_path_get_perf_class() with the lowest srtt of the connection's active
+ * paths, xqc_conn_get_min_srtt(conn, 0), given by the caller: a scheduler
+ * that classifies every path for a packet computes it once, not per path.
+ */
+xqc_path_perf_class_t
+xqc_path_get_perf_class_with_min_srtt(xqc_path_ctx_t *path,
+                                      xqc_usec_t      min_srtt);
 
 double xqc_path_recent_loss_rate(xqc_path_ctx_t *path);
 

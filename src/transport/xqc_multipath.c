@@ -40,6 +40,7 @@ xqc_path_schedule_buf_destroy(xqc_path_ctx_t *path)
     }
 
     path->path_schedule_bytes = 0;
+    path->path_schedule_copies = 0;
 }
 
 void
@@ -50,6 +51,7 @@ xqc_path_schedule_buf_pre_destroy(xqc_send_queue_t *send_queue, xqc_path_ctx_t *
     }
 
     path->path_schedule_bytes = 0;
+    path->path_schedule_copies = 0;
 }
 
 void 
@@ -263,12 +265,28 @@ xqc_path_create(xqc_connection_t *conn, xqc_cid_t *scid, xqc_cid_t *dcid, uint64
     path->path_id = path_id;
     path->path_ku_first_recv_pktno = XQC_MAX_UINT64_VALUE;
 
+    /*
+     * RFC 9000 Section 8.2.1 requires unpredictable challenge data.
+     * Generate it before claiming either CID so a failed read can be retried.
+     */
+    if (path_id != XQC_INITIAL_PATH_ID) {
+        xqc_int_t ret = xqc_generate_path_challenge_data(conn, path);
+        if (ret != XQC_OK) {
+            xqc_log(conn->log, XQC_LOG_ERROR,
+                    "|xqc_generate_path_challenge_data error|%d|", ret);
+            goto err;
+        }
+    }
+
     path->path_pn_ctl = xqc_pn_ctl_create(conn);
     if (path->path_pn_ctl == NULL) {
         goto err;
     }
     if (conn->local_settings.extended_ack_features & XQC_ACK_EXT_FEATURE_BIT_RECV_TS) {
         path->recv_ts_info = xqc_recv_timestamps_info_create();
+        if (path->recv_ts_info == NULL) {
+            goto err;
+        }
     }
 
     path->path_send_ctl = xqc_send_ctl_create(path);
@@ -340,6 +358,43 @@ xqc_generate_path_challenge_data(xqc_connection_t *conn, xqc_path_ctx_t *path)
                           path->path_challenge_data, XQC_PATH_CHALLENGE_DATA_LEN);
 }
 
+
+/* challenge the validated path in a datagram expanded to 1200 bytes */
+static void
+xqc_path_challenge_mtu(xqc_path_ctx_t *path)
+{
+    xqc_connection_t *conn = path->parent_conn;
+    unsigned char prev[XQC_PATH_CHALLENGE_DATA_LEN];
+    xqc_int_t ret;
+
+    xqc_memcpy(prev, path->path_challenge_data, XQC_PATH_CHALLENGE_DATA_LEN);
+
+    ret = xqc_generate_path_challenge_data(conn, path);
+    if (ret == XQC_OK) {
+        ret = xqc_write_path_challenge_frame_to_packet(conn, path, XQC_FALSE);
+    }
+
+    if (ret != XQC_OK) {
+        xqc_memcpy(path->path_challenge_data, prev,
+                   XQC_PATH_CHALLENGE_DATA_LEN);
+        xqc_log(conn->log, XQC_LOG_ERROR,
+                "|path MTU challenge error|path:%ui|ret:%d|", path->path_id,
+                ret);
+        return;
+    }
+
+    /*
+     * RFC 9000 Section 8.2.3: a PATH_RESPONSE to the payload replaced still
+     * matches, as after xqc_path_resend_challenge(). A PTO can send the
+     * unexpanded PATH_CHALLENGE twice, and the response to the second copy
+     * then comes after the first one validated the path.
+     */
+    xqc_memcpy(path->path_challenge_prev[path->path_challenge_resends
+                                         % XQC_PATH_CHALLENGE_PREV_N],
+               prev, XQC_PATH_CHALLENGE_DATA_LEN);
+    path->path_challenge_resends++;
+}
+
 static void
 xqc_path_rebinding_add_recv(xqc_path_rebinding_t *rebinding, size_t bytes)
 {
@@ -367,16 +422,9 @@ xqc_path_rebinding_add_sent(xqc_path_rebinding_t *rebinding, size_t bytes)
 static uint64_t
 xqc_path_rebinding_remaining_budget(xqc_path_rebinding_t *rebinding)
 {
-    uint64_t limit;
-
-    if (rebinding->recv_bytes > XQC_MAX_UINT64_VALUE / 3) {
-        limit = XQC_MAX_UINT64_VALUE;
-
-    } else {
-        limit = rebinding->recv_bytes * 3;
-    }
-
-    return rebinding->sent_bytes < limit ? limit - rebinding->sent_bytes : 0;
+    return xqc_anti_amplification_budget(rebinding->recv_bytes,
+                                         rebinding->sent_bytes,
+                                         XQC_DEFAULT_ANTI_AMPLIFICATION_LIMIT);
 }
 
 
@@ -389,11 +437,13 @@ xqc_path_rebinding_is_same_candidate(xqc_path_rebinding_t *rebinding,
 }
 
 
+/* the validation of the peer's new address, whose RTT is not known yet */
 static void
 xqc_path_rebinding_set_timer(xqc_path_ctx_t *path, xqc_usec_t now)
 {
-    xqc_timer_set(&path->path_send_ctl->path_timer_manager, XQC_TIMER_NAT_REBINDING,
-                  now, 3 * xqc_conn_get_max_pto(path->parent_conn));
+    xqc_timer_set(&path->path_send_ctl->path_timer_manager,
+                  XQC_TIMER_NAT_REBINDING, now,
+                  xqc_path_get_validation_timeout(path));
 }
 
 
@@ -402,14 +452,17 @@ xqc_path_rebinding_clear(xqc_path_ctx_t *path)
 {
     xqc_path_rebinding_t *rebinding = &path->rebinding;
 
-    /* Keep path lifetime counters when discarding a candidate. */
+    /*
+     * Keep path lifetime counters when discarding a candidate, and the
+     * payloads of its PATH_CHALLENGE frames, which a late PATH_RESPONSE
+     * echoes.
+     */
     rebinding->addrlen = 0;
     rebinding->recv_bytes = 0;
     rebinding->sent_bytes = 0;
     rebinding->mtu_probe_retries = 0;
     rebinding->state = XQC_REBINDING_IDLE;
     rebinding->initial_challenge_padded = XQC_FALSE;
-    xqc_memzero(rebinding->challenge_data, sizeof(rebinding->challenge_data));
 }
 
 
@@ -432,6 +485,8 @@ xqc_path_rebinding_start(xqc_path_ctx_t *path, const struct sockaddr *peer_addr,
     rebinding->mtu_probe_retries = 0;
     rebinding->state = XQC_REBINDING_ADDRESS_VALIDATING;
     rebinding->initial_challenge_padded = XQC_FALSE;
+    rebinding->challenges = 0;
+    xqc_memzero(rebinding->challenge_data, sizeof(rebinding->challenge_data));
     return XQC_OK;
 }
 
@@ -452,6 +507,9 @@ xqc_path_rebinding_send_address_probe(xqc_connection_t *conn, xqc_path_ctx_t *pa
     if (ret != XQC_OK) {
         return ret;
     }
+
+    /* the payload it replaces, if any, was not sent */
+    rebinding->challenges = 1;
 
     ret = xqc_conn_send_rebinding_path_challenge(conn, path,
                                                  (struct sockaddr *)rebinding->addr,
@@ -474,11 +532,21 @@ xqc_path_rebinding_send_mtu_probe(xqc_connection_t *conn, xqc_path_ctx_t *path)
     size_t sent_bytes;
     xqc_int_t ret;
 
+    /* a PATH_RESPONSE still answers the payload replaced */
+    if (rebinding->challenges > 0
+        && rebinding->challenges <= XQC_REBINDING_PREV_CHALLENGES)
+    {
+        xqc_memcpy(rebinding->prev_challenge_data[rebinding->challenges - 1],
+                   rebinding->challenge_data, XQC_PATH_CHALLENGE_DATA_LEN);
+    }
+
     ret = xqc_get_random(conn->engine->rand_generator, rebinding->challenge_data,
                          sizeof(rebinding->challenge_data));
     if (ret != XQC_OK) {
         return ret;
     }
+
+    rebinding->challenges++;
 
     return xqc_conn_send_rebinding_path_challenge(conn, path,
                                                   (struct sockaddr *)rebinding->addr,
@@ -488,19 +556,60 @@ xqc_path_rebinding_send_mtu_probe(xqc_connection_t *conn, xqc_path_ctx_t *path)
 }
 
 
+/*
+ * Whether data echoes a PATH_CHALLENGE of the candidate (RFC 9000 Section
+ * 8.2.3), and in pending, whether it validates what is being validated: the
+ * new address, with the last PATH_CHALLENGE, or the path MTU, with any of the
+ * MTU probes. The address probe, unexpanded, does not validate the path MTU,
+ * and once the validation is over, nothing is left to validate.
+ */
+static xqc_bool_t
+xqc_path_rebinding_challenge_match(xqc_path_rebinding_t *rebinding,
+                                   const unsigned char  *data,
+                                   xqc_bool_t           *pending)
+{
+    uint32_t i, n;
+
+    *pending = XQC_FALSE;
+
+    if ((rebinding->state != XQC_REBINDING_IDLE || rebinding->challenges > 0)
+        && memcmp(rebinding->challenge_data, data, XQC_PATH_CHALLENGE_DATA_LEN)
+               == 0)
+    {
+        *pending = rebinding->state != XQC_REBINDING_IDLE;
+        return XQC_TRUE;
+    }
+
+    n = xqc_min(rebinding->challenges, XQC_REBINDING_PREV_CHALLENGES + 1);
+    for (i = 0; i + 1 < n; i++) {
+        if (memcmp(rebinding->prev_challenge_data[i], data,
+                   XQC_PATH_CHALLENGE_DATA_LEN)
+            == 0)
+        {
+            /* the first one is the address probe */
+            *pending
+                = rebinding->state == XQC_REBINDING_MTU_VALIDATING && i > 0;
+            return XQC_TRUE;
+        }
+    }
+
+    return XQC_FALSE;
+}
+
 xqc_path_ctx_t *
 xqc_path_rebinding_find_by_challenge(xqc_connection_t *conn,
     const unsigned char *challenge_data)
 {
     xqc_list_head_t *pos, *next;
     xqc_path_ctx_t *path;
+    xqc_bool_t       pending;
 
-    if (conn->conn_initial_path != NULL
-        && conn->conn_initial_path->rebinding.state != XQC_REBINDING_IDLE
-        && memcmp(conn->conn_initial_path->rebinding.challenge_data, challenge_data,
-                  XQC_PATH_CHALLENGE_DATA_LEN) == 0)
+    path = conn->conn_initial_path;
+    if (path != NULL
+        && xqc_path_rebinding_challenge_match(&path->rebinding, challenge_data,
+                                              &pending))
     {
-        return conn->conn_initial_path;
+        return path;
     }
 
     if (!conn->enable_multipath) {
@@ -513,9 +622,8 @@ xqc_path_rebinding_find_by_challenge(xqc_connection_t *conn,
             continue;
         }
 
-        if (path->rebinding.state != XQC_REBINDING_IDLE
-            && memcmp(path->rebinding.challenge_data, challenge_data,
-                      XQC_PATH_CHALLENGE_DATA_LEN) == 0)
+        if (xqc_path_rebinding_challenge_match(&path->rebinding, challenge_data,
+                                               &pending))
         {
             return path;
         }
@@ -633,13 +741,17 @@ xqc_path_rebinding_on_response(xqc_connection_t *conn, xqc_path_ctx_t *path,
     const unsigned char *challenge_data, xqc_usec_t now)
 {
     xqc_path_rebinding_t *rebinding = &path->rebinding;
+    xqc_bool_t            pending;
     xqc_int_t ret;
 
-    if (rebinding->state == XQC_REBINDING_IDLE
-        || memcmp(rebinding->challenge_data, challenge_data,
-                  XQC_PATH_CHALLENGE_DATA_LEN) != 0)
+    if (!xqc_path_rebinding_challenge_match(rebinding, challenge_data,
+                                            &pending))
     {
         return XQC_ERROR;
+    }
+
+    if (!pending) {
+        return XQC_OK;
     }
 
     xqc_path_validate(path);
@@ -720,13 +832,6 @@ xqc_path_init(xqc_path_ctx_t *path, xqc_connection_t *conn)
         conn->validated_path_count++;
 
     } else {
-        /* generate random data for path challenge, store it to validate path_response */
-        ret = xqc_generate_path_challenge_data(conn, path);
-        if (ret != XQC_OK) {
-            xqc_log(conn->log, XQC_LOG_ERROR, "|xqc_generate_path_challenge_data error|%d|", ret);
-            return ret;
-        }
-
         /* write path challenge frame & send immediately */
         ret = xqc_write_path_challenge_frame_to_packet(conn, path, path->app_path_status == XQC_APP_PATH_STATUS_STANDBY);
         if (ret != XQC_OK) {
@@ -804,6 +909,184 @@ xqc_path_move_unack_packets_from_conn(xqc_path_ctx_t *path, xqc_connection_t *co
                 }
             }
         }
+    }
+}
+
+/* A path that times out XQC_PATH_REQUEUE_PTO_THRESH times in a row while
+ * another path still works has most likely stopped delivering (an outage
+ * with the link and routes up). Nothing it sent can be declared lost by the
+ * usual thresholds, since those need an ACK of a later packet on the same
+ * path, and its PTO probes go down the same dead path. Until the path comes
+ * back, the receiver then waits for every STREAM frame that was in flight
+ * on it, and the stream stalls on the paths that work. Move the path's
+ * unacknowledged packets to the lost queue now, so that their data is sent
+ * again on the paths that work, as when a path is frozen.
+ *
+ * A PTO does not declare packets lost (RFC 9002 Section 6.2), but
+ * draft-ietf-quic-multipath-21 Section 5.7 covers this case: on PTO
+ * expiration an endpoint can retransmit the delayed packets on the other
+ * paths. */
+void
+xqc_path_requeue_unacked_on_pto(xqc_path_ctx_t *path)
+{
+    xqc_connection_t *conn = path->parent_conn;
+    unsigned pto_count;
+
+    if (!conn->enable_multipath || path->path_state != XQC_PATH_STATE_ACTIVE) {
+        return;
+    }
+
+    /* Called before the PTO that just expired is counted. Only PTOs that
+     * fired count here, not those hidden by sends
+     * (xqc_send_ctl_get_effective_pto_count): once nothing is in flight the
+     * schedulers fall back to ctl_pto_count, which must then be high enough
+     * to keep the path out of use, or the data would go straight back to
+     * it. */
+    pto_count = path->path_send_ctl->ctl_pto_count + 1;
+    if (pto_count < XQC_PATH_REQUEUE_PTO_THRESH) {
+        return;
+    }
+
+    if (xqc_path_has_working_alternative(path)) {
+        xqc_log(conn->log, XQC_LOG_INFO,
+                "|path:%ui|pto_count:%ud|inflight:%ud|requeue unacked|",
+                path->path_id, pto_count,
+                path->path_send_ctl->ctl_bytes_in_flight);
+        xqc_path_move_unack_packets_from_conn(path, conn);
+    }
+}
+
+/* Is another active path still working, i.e. not frozen, without a socket
+ * error, and with fewer than XQC_PATH_REQUEUE_PTO_THRESH PTOs in a row? */
+xqc_bool_t
+xqc_path_has_working_alternative(xqc_path_ctx_t *path)
+{
+    xqc_connection_t *conn = path->parent_conn;
+    xqc_list_head_t *pos, *next;
+    xqc_path_ctx_t *other;
+
+    xqc_list_for_each_safe(pos, next, &conn->conn_paths_list) {
+        other = xqc_list_entry(pos, xqc_path_ctx_t, path_list);
+        if (other != path
+            && other->path_state == XQC_PATH_STATE_ACTIVE
+            && other->app_path_status != XQC_APP_PATH_STATUS_FROZEN
+            && !(other->path_flag & XQC_PATH_FLAG_SOCKET_ERROR)
+            && xqc_send_ctl_get_effective_pto_count(other->path_send_ctl)
+               < XQC_PATH_REQUEUE_PTO_THRESH)
+        {
+            return XQC_TRUE;
+        }
+    }
+    return XQC_FALSE;
+}
+
+/* A path that timed out XQC_PATH_REQUEUE_PTO_THRESH times in a row while
+ * another path works: its unacknowledged data was moved to the other paths
+ * (xqc_path_requeue_unacked_on_pto), and new data sent on it would most
+ * likely be lost too. Its PTO probes are sent on it directly, not through
+ * the scheduler, so it is used again once one of them is acknowledged. */
+xqc_bool_t
+xqc_path_is_dead_with_alternative(xqc_path_ctx_t *path)
+{
+    return path->parent_conn->enable_multipath
+        && xqc_send_ctl_get_effective_pto_count(path->path_send_ctl)
+           >= XQC_PATH_REQUEUE_PTO_THRESH
+        && xqc_path_has_working_alternative(path);
+}
+
+/* Is a path that is not STANDBY still working, i.e. active, not frozen,
+ * without a socket error, and with fewer than XQC_PATH_REQUEUE_PTO_THRESH
+ * PTOs in a row? Unlike xqc_path_has_working_alternative(), another STANDBY
+ * path does not count: an idle backup has a PTO count of 0 whether its
+ * link works or not. */
+static xqc_bool_t
+xqc_path_has_working_primary(xqc_path_ctx_t *path)
+{
+    xqc_connection_t *conn = path->parent_conn;
+    xqc_list_head_t *pos, *next;
+    xqc_path_ctx_t *other;
+
+    xqc_list_for_each_safe(pos, next, &conn->conn_paths_list) {
+        other = xqc_list_entry(pos, xqc_path_ctx_t, path_list);
+        if (other != path
+            && other->path_state == XQC_PATH_STATE_ACTIVE
+            && other->app_path_status != XQC_APP_PATH_STATUS_STANDBY
+            && other->app_path_status != XQC_APP_PATH_STATUS_FROZEN
+            && !(other->path_flag & XQC_PATH_FLAG_SOCKET_ERROR)
+            && xqc_send_ctl_get_effective_pto_count(other->path_send_ctl)
+               < XQC_PATH_REQUEUE_PTO_THRESH)
+        {
+            return XQC_TRUE;
+        }
+    }
+    return XQC_FALSE;
+}
+
+/* A STANDBY path left silent on purpose: standby probing is off
+ * (standby_path_probe_timeout == 0) and a path that is not STANDBY works.
+ * Neither the keep-alive PING nor the path idle timer touches it, so a
+ * backup on a metered or battery-bound link (cellular) can stay idle until
+ * it is needed. Another STANDBY path does not count as working: with two
+ * idle backups, each would otherwise make the other quiet, and once the
+ * primary goes silent with its link up nothing would keep the connection
+ * alive. */
+xqc_bool_t
+xqc_path_is_quiet_standby(xqc_path_ctx_t *path)
+{
+    xqc_connection_t *conn = path->parent_conn;
+
+    return conn->enable_multipath
+        && path->path_state == XQC_PATH_STATE_ACTIVE
+        && path->app_path_status == XQC_APP_PATH_STATUS_STANDBY
+        && conn->conn_settings.standby_path_probe_timeout == 0
+        && xqc_path_has_working_primary(path);
+}
+
+/* A quiet backup that stops being quiet, because its primary went silent,
+ * has heard nothing from this end for as long as it was quiet, and its NAT
+ * mapping may have expired: until this end sends on it, the peer's traffic
+ * cannot reach it. Send it a PING at the first send round after it stops
+ * being quiet, rather than at the next keep-alive, up to 15 s later. Like
+ * the other probes, only when one packet fits its congestion window, since
+ * the probe list does not check it. Its idle timer restarts only when a
+ * packet is received, and none came while it was quiet: restart it here,
+ * so that the peer has a full idle period to answer. */
+void
+xqc_conn_wake_quiet_standby(xqc_connection_t *conn)
+{
+    xqc_list_head_t *pos, *next;
+    xqc_path_ctx_t *path;
+    xqc_packet_out_t probe;
+    xqc_bool_t quiet;
+
+    if (conn->conn_state != XQC_CONN_STATE_ESTABED) {
+        return;
+    }
+
+    xqc_list_for_each_safe(pos, next, &conn->conn_paths_list) {
+        path = xqc_list_entry(pos, xqc_path_ctx_t, path_list);
+        quiet = xqc_path_is_quiet_standby(path);
+        if (path->path_was_quiet_standby && !quiet
+            && path->path_state == XQC_PATH_STATE_ACTIVE)
+        {
+            xqc_timer_set(&path->path_send_ctl->path_timer_manager,
+                          XQC_TIMER_PATH_IDLE, xqc_monotonic_timestamp(),
+                          xqc_path_get_idle_timeout(path) * 1000);
+
+            memset(&probe, 0, sizeof(probe));
+            probe.po_used_size = path->curr_pkt_out_size;
+            if (path->app_path_status == XQC_APP_PATH_STATUS_STANDBY
+                && xqc_send_ctl_can_send(path->path_send_ctl, &probe,
+                                         path->path_schedule_bytes)
+                && xqc_path_send_ping_to_probe(path, XQC_PNS_APP_DATA,
+                                               XQC_PATH_SPECIFIED_BY_PQP)
+                   == XQC_OK)
+            {
+                xqc_log(conn->log, XQC_LOG_INFO,
+                        "|path:%ui|quiet standby woken|", path->path_id);
+            }
+        }
+        path->path_was_quiet_standby = quiet;
     }
 }
 
@@ -887,6 +1170,12 @@ xqc_path_request_abandon(xqc_path_ctx_t *path, uint64_t error_code)
 xqc_int_t
 xqc_path_immediate_close(xqc_path_ctx_t *path)
 {
+    return xqc_path_abandon(path, XQC_LOG_LOCAL_EVENT, 0);
+}
+
+xqc_int_t
+xqc_path_abandon(xqc_path_ctx_t *path, xqc_bool_t local, uint64_t error_code)
+{
     if (path->path_state >= XQC_PATH_STATE_CLOSING) {
         return XQC_OK;
     }
@@ -900,6 +1189,8 @@ xqc_path_immediate_close(xqc_path_ctx_t *path)
     }
 
     xqc_set_path_state(path, XQC_PATH_STATE_CLOSING);
+    xqc_log_event(conn->log, CON_PATH_ABANDONED, path->path_id, local,
+                  error_code);
 
     /* 将已经在该路径发送的 unack packets 移到 lost queue 进行重传 */
     xqc_path_move_unack_packets_from_conn(path, conn);
@@ -1056,6 +1347,30 @@ xqc_conn_create_path(xqc_engine_t *engine, const xqc_cid_t *scid, uint64_t *new_
         xqc_log(conn->log, XQC_LOG_WARN,
                 "|don't have available cid for new path|");
 
+        /*
+         * PATHS_BLOCKED is a frame of draft-ietf-quic-multipath-21
+         * (Section 4.7) that draft-10 does not have: a peer that
+         * negotiated draft-10 closes the connection on it, as on any
+         * frame type it does not know (RFC 9000 Section 12.4).
+         */
+        if (conn->conn_settings.multipath_version != XQC_MULTIPATH_3E) {
+            return -XQC_EMP_NO_AVAIL_PATH_ID;
+        }
+
+        /*
+         * draft-ietf-quic-multipath-21 Section 3.2.1 has PATHS_BLOCKED for
+         * an endpoint that has no unused path ID left. An unused path ID
+         * whose connection IDs are not usable yet, ours not acknowledged
+         * or the peer's not received, is no limit: the ready_to_create_path
+         * notification comes once they are, and PATHS_BLOCKED would only
+         * have the peer raise its limit for nothing, as after a handshake
+         * when a client opens its paths before the ACKs of its connection
+         * IDs have all arrived.
+         */
+        if (xqc_get_next_unused_path_cid_set(&conn->scid_set) != NULL) {
+            return -XQC_EMP_NO_AVAIL_PATH_ID;
+        }
+
         /* G-P16 (draft-21 §3.2.1 ¶7 / §4.7): we are unable to create a new
          * path because the path_id namespace is exhausted (peer has not
          * issued CIDs for higher path_ids, which only happens when the
@@ -1072,6 +1387,15 @@ xqc_conn_create_path(xqc_engine_t *engine, const xqc_cid_t *scid, uint64_t *new_
                 conn->last_paths_blocked_sent_us = now;
                 xqc_log(conn->log, XQC_LOG_INFO,
                         "|PATHS_BLOCKED sent|max_path_id:%ui|", observed_cap);
+
+                /*
+                 * Have the engine send it now, as for a new path below: on
+                 * a quiet connection it would otherwise wait for the next
+                 * timer, and so would the MAX_PATH_ID that answers it.
+                 */
+                xqc_engine_remove_wakeup_queue(engine, conn);
+                xqc_engine_add_active_queue(engine, conn);
+                xqc_engine_wakeup_once(engine);
             }
         }
 
@@ -1132,6 +1456,8 @@ xqc_conn_close_path(xqc_engine_t *engine, const xqc_cid_t *scid, uint64_t closed
         return -XQC_EMP_PATH_NOT_FOUND;
     }
 
+    xqc_path_state_t state = path->path_state;
+
     /* don't close the only active path */
     if (conn->active_path_count < 2 && path->path_state == XQC_PATH_STATE_ACTIVE) {
         xqc_log(engine->log, XQC_LOG_WARN,
@@ -1144,6 +1470,18 @@ xqc_conn_close_path(xqc_engine_t *engine, const xqc_cid_t *scid, uint64_t closed
     if (ret != XQC_OK) {
         xqc_log(conn->log, XQC_LOG_ERROR, "|xqc_path_immediate_close error|%d|", ret);
         return ret;
+    }
+
+    /*
+     * The PATH_ABANDON frame, and the packets that the path hands over to
+     * the other paths, leave in a pass of the connection. Closed from an
+     * engine callback once the pass has scheduled its packets, as from the
+     * scheduler's XQC_SCHED_EVENT_CONN_ROUND_FIN, the path needs another
+     * pass: XQC_CONN_FLAG_NEED_RUN asks for it. A path that was closing
+     * already queues nothing and asks for none.
+     */
+    if (state < XQC_PATH_STATE_CLOSING) {
+        conn->conn_flag |= XQC_CONN_FLAG_NEED_RUN;
     }
 
     xqc_engine_remove_wakeup_queue(engine, conn);
@@ -1180,6 +1518,7 @@ xqc_conn_destroy_paths_list(xqc_connection_t *conn)
 
     xqc_list_for_each_safe(pos, next, &conn->conn_paths_list) {
         path = xqc_list_entry(pos, xqc_path_ctx_t, path_list);
+        xqc_list_del_init(&path->path_list);
         xqc_path_destroy(path);
     }
 
@@ -1187,6 +1526,8 @@ xqc_conn_destroy_paths_list(xqc_connection_t *conn)
         path = xqc_list_entry(pos, xqc_path_ctx_t, path_list);
         xqc_path_destroy(path);
     }
+
+    conn->conn_initial_path = NULL;
 }
 
 static xqc_path_ctx_t *
@@ -1276,6 +1617,11 @@ xqc_conn_create_path_inner(xqc_connection_t *conn,
         return NULL;
     }
     xqc_log_event(conn->log, CON_PATH_ASSIGNED, path, conn);
+    if (path_id != XQC_INITIAL_PATH_ID
+        && conn->conn_type == XQC_CONN_TYPE_CLIENT)
+    {
+        xqc_log_event(conn->log, CON_PATH_CREATED, path);
+    }
     return path;
 }
 
@@ -1392,7 +1738,8 @@ xqc_request_path_metrics_print(xqc_connection_t *conn, xqc_h3_stream_t *h3_strea
             uint64_t send_bytes = hm->path_send_bytes;
             uint64_t recv_bytes = hm->path_recv_bytes;
 
-            hm->path_srtt = path->path_send_ctl->ctl_srtt;
+            hm->path_srtt = path->path_send_ctl != NULL
+                            ? path->path_send_ctl->ctl_srtt : 0;
             hm->path_app_status = path->app_path_status;
 
             if (send_bytes > 0 || recv_bytes > 0) {
@@ -1470,6 +1817,9 @@ xqc_stream_path_metrics_print(xqc_connection_t *conn, xqc_stream_t *stream, char
             }
 
             send_ctl = path->path_send_ctl;
+            if (send_ctl == NULL || send_ctl->ctl_cong_callback == NULL) {
+                continue;
+            }
 
             cwnd = send_ctl->ctl_cong_callback->xqc_cong_ctl_get_cwnd(send_ctl->ctl_cong);
 
@@ -1553,6 +1903,9 @@ xqc_path_send_buffer_append(xqc_path_ctx_t *path, xqc_packet_out_t *packet_out, 
 
     if (!(packet_out->po_flag & XQC_POF_IN_PATH_BUF_LIST)) {
         packet_out->po_flag |= XQC_POF_IN_PATH_BUF_LIST;
+        if (packet_out->po_origin) {
+            path->path_schedule_copies++;
+        }
 
         packet_out->po_cc_size = packet_out->po_used_size;
         if (XQC_IS_ACK_ELICITING(packet_out->po_frame_types)) {
@@ -1568,6 +1921,9 @@ xqc_path_send_buffer_remove(xqc_path_ctx_t *path, xqc_packet_out_t *packet_out)
 
     if (packet_out->po_flag & XQC_POF_IN_PATH_BUF_LIST) {
         packet_out->po_flag &= ~XQC_POF_IN_PATH_BUF_LIST;
+        if (packet_out->po_origin) {
+            path->path_schedule_copies--;
+        }
 
         if (XQC_IS_ACK_ELICITING(packet_out->po_frame_types)) {
             path->path_schedule_bytes -= packet_out->po_cc_size;
@@ -1770,7 +2126,7 @@ xqc_conn_server_init_path_addr(xqc_connection_t *conn, uint64_t path_id,
                 xqc_log(conn->engine->log, XQC_LOG_STATS, "|MP|path:%ui|conn:%s|"
                         "cannot activate this path, due to the same IP|curIP:%s|conflictIP:%s|",
                         path_id, xqc_conn_addr_str(conn),
-                        xqc_peer_addr_str(conn->engine, (struct sockaddr*)peer_addr, conn->peer_addrlen),
+                        xqc_peer_addr_str(conn->engine, (struct sockaddr*)peer_addr, peer_addrlen),
                         xqc_local_addr_str(conn->engine, (struct sockaddr*)active_path->peer_addr, active_path->peer_addrlen));
                 return XQC_OK;
             }
@@ -1785,6 +2141,7 @@ xqc_conn_server_init_path_addr(xqc_connection_t *conn, uint64_t path_id,
                 return ret;
             }
         }
+        xqc_log_event(conn->log, CON_PATH_CREATED, path);
     }
     
     xqc_log(conn->engine->log, XQC_LOG_STATS, "|path:%ui|%s|", path_id, xqc_path_addr_str(path));
@@ -1823,14 +2180,125 @@ xqc_path_get_idle_timeout(xqc_path_ctx_t *path)
     return xqc_conn_get_idle_timeout(path->parent_conn);
 }
 
+/*
+ * RFC 9000 Section 8.2.4: three times the larger of the current PTO and the
+ * PTO of the new path with the initial RTT, as the new path can have a
+ * longer RTT than the current one. A new path_ctx has no RTT sample yet,
+ * but a path whose peer address changed keeps the samples of the old one.
+ */
 xqc_usec_t
 xqc_path_get_validation_timeout(xqc_path_ctx_t *path)
 {
     xqc_usec_t current_pto = xqc_conn_get_max_pto(path->parent_conn);
-    xqc_usec_t new_path_pto = xqc_send_ctl_calc_pto(path->path_send_ctl);
+    xqc_usec_t new_path_pto = xqc_send_ctl_calc_initial_pto(path->parent_conn);
 
-    /* RFC 9000 Section 8.2.4: allow multiple PTOs before abandoning. */
     return 3 * xqc_max(current_pto, new_path_pto);
+}
+
+/*
+ * RFC 9000 Section 8.2.2: a PATH_CHALLENGE is answered by a single
+ * PATH_RESPONSE, and the peer is expected to send more PATH_CHALLENGE frames
+ * as necessary. A PATH_CHALLENGE acknowledged while its path is still
+ * validating was answered, but the PATH_RESPONSE was lost, and no PTO is left
+ * to send it again. Challenge the path again a PTO later, backing off like a
+ * probe, until it is validated or the deadline abandons it (Section 8.2.4).
+ */
+void
+xqc_path_on_challenge_acked(xqc_path_ctx_t *path, xqc_usec_t now)
+{
+    xqc_timer_manager_t *timer_manager;
+    xqc_usec_t interval;
+
+    timer_manager = &path->path_send_ctl->path_timer_manager;
+    if (path->path_state != XQC_PATH_STATE_VALIDATING
+        || xqc_timer_is_set(timer_manager, XQC_TIMER_PATH_CHALLENGE))
+    {
+        return;
+    }
+
+    /*
+     * a copy acknowledged through its original carries no time
+     * (xqc_send_ctl_indirectly_ack_or_drop_po()): arm the timer from now
+     */
+    if (now == 0) {
+        now = xqc_monotonic_timestamp();
+    }
+
+    interval = xqc_send_ctl_calc_pto(path->path_send_ctl)
+               << xqc_min(path->path_challenge_resends,
+                          XQC_PATH_CHALLENGE_MAX_BACKOFF);
+    xqc_timer_set(timer_manager, XQC_TIMER_PATH_CHALLENGE, now, interval);
+
+    xqc_log(path->parent_conn->log, XQC_LOG_DEBUG,
+            "|path challenge acked without response|path:%ui|resends:%ud|"
+            "interval:%ui|", path->path_id, path->path_challenge_resends,
+            interval);
+}
+
+void
+xqc_path_resend_challenge(xqc_path_ctx_t *path)
+{
+    xqc_connection_t *conn = path->parent_conn;
+    unsigned char prev[XQC_PATH_CHALLENGE_DATA_LEN];
+    xqc_int_t ret;
+
+    if (path->path_state != XQC_PATH_STATE_VALIDATING
+        || conn->conn_state >= XQC_CONN_STATE_CLOSING)
+    {
+        return;
+    }
+
+    /* the payload last sent stays until a PATH_CHALLENGE carries a new one */
+    xqc_memcpy(prev, path->path_challenge_data, XQC_PATH_CHALLENGE_DATA_LEN);
+
+    /* RFC 9000 Section 13.3: a different payload each time */
+    ret = xqc_generate_path_challenge_data(conn, path);
+    if (ret != XQC_OK) {
+        xqc_log(conn->log, XQC_LOG_ERROR,
+                "|xqc_generate_path_challenge_data error|%d|", ret);
+        return;
+    }
+
+    ret = xqc_write_path_challenge_frame_to_packet(conn, path, XQC_FALSE);
+    if (ret != XQC_OK) {
+        xqc_memcpy(path->path_challenge_data, prev,
+                   XQC_PATH_CHALLENGE_DATA_LEN);
+        xqc_log(conn->log, XQC_LOG_ERROR,
+                "|xqc_write_path_challenge_frame_to_packet error|%d|", ret);
+        return;
+    }
+
+    /* RFC 9000 Section 8.2.3: a PATH_RESPONSE to it still validates */
+    xqc_memcpy(path->path_challenge_prev[path->path_challenge_resends
+                                         % XQC_PATH_CHALLENGE_PREV_N],
+               prev, XQC_PATH_CHALLENGE_DATA_LEN);
+    path->path_challenge_resends++;
+    xqc_log(conn->log, XQC_LOG_DEBUG, "|resend path challenge|path:%ui|"
+            "resends:%ud|", path->path_id, path->path_challenge_resends);
+}
+
+/* PATH_RESPONSE data echoing the current or a kept earlier PATH_CHALLENGE */
+xqc_bool_t
+xqc_path_challenge_data_match(xqc_path_ctx_t *path, const unsigned char *data)
+{
+    uint32_t i, n;
+
+    if (memcmp(path->path_challenge_data, data,
+               XQC_PATH_CHALLENGE_DATA_LEN) == 0)
+    {
+        return XQC_TRUE;
+    }
+
+    n = xqc_min(path->path_challenge_resends, XQC_PATH_CHALLENGE_PREV_N);
+    for (i = 0; i < n; i++) {
+        if (memcmp(path->path_challenge_prev[i], data,
+                   XQC_PATH_CHALLENGE_DATA_LEN) == 0)
+        {
+            return XQC_TRUE;
+        }
+    }
+
+    return XQC_FALSE;
 }
 
 void
@@ -1841,9 +2309,21 @@ xqc_path_validate(xqc_path_ctx_t *path)
     if (path->path_state == XQC_PATH_STATE_VALIDATING) {
         xqc_set_path_state(path, XQC_PATH_STATE_ACTIVE);
         path->parent_conn->validated_path_count++;
+        xqc_timer_unset(&path->path_send_ctl->path_timer_manager,
+                        XQC_TIMER_PATH_CHALLENGE);
         xqc_timer_set(&path->path_send_ctl->path_timer_manager,
                       XQC_TIMER_PATH_IDLE, xqc_monotonic_timestamp(),
                       xqc_path_get_idle_timeout(path) * 1000);
+
+        /*
+         * RFC 9000 Section 8.2.3: a PATH_CHALLENGE that the anti-amplification
+         * limit kept from being expanded validated the peer address, not the
+         * path MTU: validate it again with an expanded datagram.
+         */
+        if (path->path_challenge_unpadded) {
+            path->path_challenge_unpadded = XQC_FALSE;
+            xqc_path_challenge_mtu(path);
+        }
 
         xqc_log(conn->log, XQC_LOG_DEBUG, 
                 "|path validated|path_id:%ui|validated_path_count:%ud|", 
@@ -1917,8 +2397,7 @@ xqc_path_get_local_addr(xqc_connection_t *conn, uint64_t path_id,
     return XQC_OK;
 }
 
-
-void 
+void
 xqc_path_record_info(xqc_path_ctx_t *path, xqc_path_info_t *path_info)
 {
     if (path_info == NULL) {
@@ -1934,26 +2413,40 @@ xqc_path_record_info(xqc_path_ctx_t *path, xqc_path_info_t *path_info)
     path_info->path_id = path->path_id;
     path_info->path_state = (uint8_t)path->path_state;
     path_info->app_path_status = (uint8_t)path->app_path_status;
-    path_info->path_bytes_send = path->path_send_ctl->ctl_bytes_send;
-    path_info->path_bytes_recv = path->path_send_ctl->ctl_bytes_recv;
 
-    path_info->path_create_time = (path->path_create_time - path->parent_conn->conn_create_time)/1000;
-    if (path->path_destroy_time > 0) {
-        path_info->path_destroy_time = (path->path_destroy_time - path->parent_conn->conn_create_time)/1000;
+    if (path->parent_conn != NULL) {
+        if (path->path_create_time > path->parent_conn->conn_create_time) {
+            path_info->path_create_time
+                = (path->path_create_time - path->parent_conn->conn_create_time)
+                  / 1000;
+        }
+        if (path->path_destroy_time > path->parent_conn->conn_create_time) {
+            path_info->path_destroy_time
+                = (path->path_destroy_time
+                   - path->parent_conn->conn_create_time)
+                  / 1000;
+        }
     }
 
     path_info->standby_probe_count = path->standby_probe_count;
-    path_info->app_path_status_changed_count = path->app_path_status_changed_count;
+    path_info->app_path_status_changed_count
+        = path->app_path_status_changed_count;
 
-    path_info->pkt_recv_cnt = path->path_send_ctl->ctl_recv_count;
-    path_info->pkt_send_cnt = path->path_send_ctl->ctl_send_count;
-    path_info->dgram_recv_cnt = path->path_send_ctl->ctl_dgram_recv_count;
-    path_info->dgram_send_cnt = path->path_send_ctl->ctl_dgram_send_count;
-    path_info->red_dgram_recv_cnt = path->path_send_ctl->ctl_reinj_dgram_recv_count;
-    path_info->red_dgram_send_cnt = path->path_send_ctl->ctl_reinj_dgram_send_count;
-    path_info->srtt = path->path_send_ctl->ctl_srtt;
-    path_info->loss_cnt = path->path_send_ctl->ctl_lost_count;
-    path_info->tlp_cnt = path->path_send_ctl->ctl_tlp_count;
+    if (path->path_send_ctl != NULL) {
+        path_info->path_bytes_send = path->path_send_ctl->ctl_bytes_send;
+        path_info->path_bytes_recv = path->path_send_ctl->ctl_bytes_recv;
+        path_info->pkt_recv_cnt = path->path_send_ctl->ctl_recv_count;
+        path_info->pkt_send_cnt = path->path_send_ctl->ctl_send_count;
+        path_info->dgram_recv_cnt = path->path_send_ctl->ctl_dgram_recv_count;
+        path_info->dgram_send_cnt = path->path_send_ctl->ctl_dgram_send_count;
+        path_info->red_dgram_recv_cnt
+            = path->path_send_ctl->ctl_reinj_dgram_recv_count;
+        path_info->red_dgram_send_cnt
+            = path->path_send_ctl->ctl_reinj_dgram_send_count;
+        path_info->srtt = path->path_send_ctl->ctl_srtt;
+        path_info->loss_cnt = path->path_send_ctl->ctl_lost_count;
+        path_info->tlp_cnt = path->path_send_ctl->ctl_tlp_count;
+    }
 }
 
 xqc_bool_t 
@@ -2049,6 +2542,38 @@ xqc_set_application_path_status(xqc_path_ctx_t *path, xqc_app_path_status_t stat
 }
 
 
+/*
+ * Apply the status that the application marks on an active path, then
+ * process the connection: the status frame, and the packets that a frozen
+ * path hands over for retransmission, leave now. Otherwise they wait for
+ * the next packet or timer, and an idle connection may have neither.
+ * Marked from an engine callback, once the packets of the connection's
+ * pass are scheduled, they need another pass: XQC_CONN_FLAG_NEED_RUN asks
+ * for it. A status the path has already sends nothing and asks for none.
+ */
+static xqc_int_t
+xqc_conn_apply_marked_path_status(xqc_engine_t *engine, xqc_connection_t *conn,
+                                  xqc_path_ctx_t *path)
+{
+    xqc_int_t ret;
+
+    if (path->app_path_status == path->next_app_path_state) {
+        return XQC_OK;
+    }
+
+    ret = xqc_set_application_path_status(path, path->next_app_path_state,
+                                          XQC_TRUE);
+    if (ret != XQC_OK) {
+        return ret;
+    }
+
+    conn->conn_flag |= XQC_CONN_FLAG_NEED_RUN;
+    xqc_engine_remove_wakeup_queue(engine, conn);
+    xqc_engine_add_active_queue(engine, conn);
+
+    xqc_engine_conn_logic(engine, conn);
+    return XQC_OK;
+}
 
 xqc_int_t
 xqc_conn_mark_path_standby(xqc_engine_t *engine, const xqc_cid_t *cid, uint64_t path_id)
@@ -2088,7 +2613,7 @@ xqc_conn_mark_path_standby(xqc_engine_t *engine, const xqc_cid_t *cid, uint64_t 
         return XQC_OK;
     }
 
-    return xqc_set_application_path_status(path, path->next_app_path_state, XQC_TRUE);
+    return xqc_conn_apply_marked_path_status(engine, conn, path);
 }
 
 xqc_int_t 
@@ -2138,7 +2663,7 @@ xqc_conn_mark_path_frozen(xqc_engine_t *engine, const xqc_cid_t *cid, uint64_t p
         return XQC_OK;
     }
 
-    return xqc_set_application_path_status(path, path->next_app_path_state, XQC_TRUE);
+    return xqc_conn_apply_marked_path_status(engine, conn, path);
 }
 
 
@@ -2180,7 +2705,7 @@ xqc_conn_mark_path_available(xqc_engine_t *engine, const xqc_cid_t *cid, uint64_
         return XQC_OK;
     }
 
-    return xqc_set_application_path_status(path, path->next_app_path_state, XQC_TRUE);
+    return xqc_conn_apply_marked_path_status(engine, conn, path);
 }
 
 
@@ -2203,11 +2728,28 @@ xqc_path_standby_probe(xqc_path_ctx_t *path)
 xqc_path_perf_class_t 
 xqc_path_get_perf_class(xqc_path_ctx_t *path)
 {
-    /* A closing or closed path gets the lowest class without the work
-     * below, which walks conn_paths_list again (xqc_conn_get_min_srtt).
-     * The schedulers classify every path on conn_paths_list for every
-     * packet, and a closing path stays there until it is closed (a closed
-     * path moves to conn_closed_paths_list). */
+    xqc_usec_t min_srtt;
+
+    /*
+     * the lowest srtt walks the path list: not for a closing or closed path,
+     * whose class is the lowest anyway
+     */
+    if (path->path_state >= XQC_PATH_STATE_CLOSING) {
+        return XQC_PATH_CLASS_STANDBY_LOW;
+    }
+
+    min_srtt = xqc_conn_get_min_srtt(path->parent_conn, 0);
+    return xqc_path_get_perf_class_with_min_srtt(path, min_srtt);
+}
+
+xqc_path_perf_class_t
+xqc_path_get_perf_class_with_min_srtt(xqc_path_ctx_t *path, xqc_usec_t min_srtt)
+{
+    /*
+     * A closing or closed path stays in conn_paths_list until the connection
+     * is destroyed, and the schedulers classify every entry for every packet.
+     * Its class is the lowest; skip the work below.
+     */
     if (path->path_state >= XQC_PATH_STATE_CLOSING) {
         return XQC_PATH_CLASS_STANDBY_LOW;
     }
@@ -2215,7 +2757,6 @@ xqc_path_get_perf_class(xqc_path_ctx_t *path)
     xqc_connection_t *conn = path->parent_conn;
     xqc_scheduler_params_t *param = &conn->conn_settings.scheduler_params;
     xqc_usec_t path_srtt = xqc_send_ctl_get_srtt(path->path_send_ctl);
-    xqc_usec_t min_srtt = xqc_conn_get_min_srtt(path->parent_conn, 0);
     uint64_t path_bw = xqc_send_ctl_get_est_bw(path->path_send_ctl);
     double loss_rate = xqc_path_recent_loss_rate(path);
     unsigned pto_count =

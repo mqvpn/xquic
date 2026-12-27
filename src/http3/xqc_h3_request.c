@@ -10,7 +10,7 @@
 #include "src/http3/xqc_h3_ctx.h"
 #include "src/http3/qpack/xqc_qpack.h"
 #include "src/common/xqc_time.h"
-
+#include "src/common/xqc_str.h"
 
 xqc_h3_request_t *
 xqc_h3_request_create(xqc_engine_t *engine, const xqc_cid_t *cid,
@@ -29,16 +29,23 @@ xqc_h3_request_create(xqc_engine_t *engine, const xqc_cid_t *cid,
 
     h3_conn = (xqc_h3_conn_t *)stream->stream_conn->proto_data;
 
-    h3_stream =
-        xqc_h3_stream_create(h3_conn, stream, XQC_H3_STREAM_TYPE_REQUEST, user_data);
+    /*
+     * Until the request is created, nothing was sent on the stream and the
+     * application does not know it: a failure destroys the stream, whose
+     * close notification destroys the h3 stream if there is one, and leaves
+     * its stream ID to the next request.
+     */
+    h3_stream = xqc_h3_stream_create(h3_conn, stream, XQC_H3_STREAM_TYPE_REQUEST, user_data);
     if (!h3_stream) {
         xqc_log(engine->log, XQC_LOG_ERROR, "|xqc_h3_stream_create error|");
+        xqc_destroy_unannounced_stream(stream);
         return NULL;
     }
 
     h3_request = xqc_h3_request_create_inner(h3_conn, h3_stream, user_data);
     if (!h3_request) {
         xqc_log(engine->log, XQC_LOG_ERROR, "|xqc_h3_request_create_inner error|");
+        xqc_destroy_unannounced_stream(stream);
         return NULL;
     }
 
@@ -121,27 +128,62 @@ xqc_h3_request_destroy(xqc_h3_request_t *h3_request)
     }
 
     xqc_list_buf_list_free(&h3_request->body_buf);
+    h3_request->body_buf_bytes = 0;
     xqc_free(h3_request);
 }
 
 xqc_int_t
 xqc_h3_request_close(xqc_h3_request_t *h3_request)
 {
-    xqc_connection_t *conn = h3_request->h3_stream->h3c->conn;
     xqc_h3_stream_t *h3s = h3_request->h3_stream;
+    xqc_connection_t *conn = h3s->h3c->conn;
+    xqc_stream_id_t stream_id = h3s->stream_id;
+    xqc_int_t ret;
 
-    xqc_int_t ret = xqc_h3_stream_close(h3_request->h3_stream);
+    /*
+     * With a body limit the request enters the discard state: its own read
+     * turn drops the rest. Return before xqc_stream_close() requeues a dying
+     * connection; h3s may be freed by xqc_h3_stream_close(), so not used after.
+     */
+    if (h3s->h3c->max_body_buf_per_stream > 0 && h3s->stream != NULL) {
+        xqc_bool_t was_closed = (h3s->flags & XQC_HTTP3_STREAM_FLAG_ACTIVELY_CLOSED) != 0;
+
+        h3s->flags |= XQC_HTTP3_STREAM_FLAG_ACTIVELY_CLOSED;
+        h3s->flags &= ~XQC_HTTP3_STREAM_FLAG_BODY_BUF_PAUSED;
+
+        if (xqc_conn_is_tearing_down(conn)) {
+            return XQC_OK;
+        }
+
+        /*
+         * Cancel the stream so the peer's encoder drops its reference
+         * (RFC 9204 Section 4.4.2); once per request, and not without a
+         * decoder stream.
+         */
+        if (!was_closed && h3s->h3c->qdec_stream != NULL) {
+            xqc_qpack_notify_stream_cancel(h3s->qpack, stream_id);
+        }
+
+        /* inside its own read notify, that notify does the read */
+        if (!(h3s->flags & (XQC_HTTP3_STREAM_IN_READING
+                            | XQC_HTTP3_STREAM_FLAG_IN_BODY_NOTIFY)))
+        {
+            xqc_h3_stream_ready_and_wake(h3s);
+        }
+    }
+
+    ret = xqc_h3_stream_close(h3s);
     if (ret) {
         xqc_log(conn->log, XQC_LOG_ERROR,
                 "|fail|ret:%d|stream_id:%ui|conn:%p|conn_state:%s|"
                 "flag:%s|",
-                ret, h3s->stream_id, conn, xqc_conn_state_2_str(conn->conn_state),
+                ret, stream_id, conn, xqc_conn_state_2_str(conn->conn_state),
                 xqc_conn_flag_2_str(conn, conn->conn_flag));
         return ret;
     }
 
     xqc_log(conn->log, XQC_LOG_DEBUG,
-            "|success|stream_id:%ui|conn:%p|conn_state:%s|flag:%s|", h3s->stream_id, conn,
+            "|success|stream_id:%ui|conn:%p|conn_state:%s|flag:%s|", stream_id, conn,
             xqc_conn_state_2_str(conn->conn_state),
             xqc_conn_flag_2_str(conn, conn->conn_flag));
 
@@ -184,6 +226,7 @@ xqc_h3_request_create_inner(xqc_h3_conn_t *h3_conn, xqc_h3_stream_t *h3_stream,
 
     xqc_init_list_head(&h3_request->body_buf);
     h3_request->body_buf_count = 0;
+    h3_request->body_buf_bytes = 0;
 
     xqc_h3_request_init_callbacks(h3_conn, h3_request);
 
@@ -645,7 +688,7 @@ xqc_h3_request_send_headers(xqc_h3_request_t *h3_request, xqc_http_headers_t *he
         {
             xqc_log(h3_request->h3_stream->log, XQC_LOG_ERROR,
                     "|forbidden header in h3 send|name:%*s|",
-                    (int)hdr->name.iov_len,
+                    (size_t)hdr->name.iov_len,
                     (char *)hdr->name.iov_base);
             sent = -XQC_H3_INVALID_HEADER;
             goto end;
@@ -779,6 +822,7 @@ xqc_h3_request_recv_body(xqc_h3_request_t *h3_request, unsigned char *recv_buf,
             memcpy(recv_buf + n_recv, buf->data + buf->consumed_len,
                    buf->data_len - buf->consumed_len);
             n_recv += buf->data_len - buf->consumed_len;
+            h3_request->body_buf_bytes -= buf->data_len - buf->consumed_len;
             h3_request->body_buf_count--;
             xqc_list_buf_free(list_buf);
 
@@ -786,6 +830,7 @@ xqc_h3_request_recv_body(xqc_h3_request_t *h3_request, unsigned char *recv_buf,
             memcpy(recv_buf + n_recv, buf->data + buf->consumed_len,
                    recv_buf_size - n_recv);
             buf->consumed_len += recv_buf_size - n_recv;
+            h3_request->body_buf_bytes -= recv_buf_size - n_recv;
             n_recv = recv_buf_size;
             break;
         }
@@ -794,6 +839,13 @@ xqc_h3_request_recv_body(xqc_h3_request_t *h3_request, unsigned char *recv_buf,
     /* all data in body buf was read, reset XQC_REQ_NOTIFY_READ_BODY */
     if (xqc_list_empty(&h3_request->body_buf)) {
         h3_request->read_flag &= ~XQC_REQ_NOTIFY_READ_BODY;
+    }
+
+    if ((h3_request->h3_stream->flags & XQC_HTTP3_STREAM_FLAG_BODY_BUF_PAUSED)
+        && h3_request->body_buf_bytes
+           <= XQC_H3_BODY_BUF_LOW_WATER(h3_request->h3_stream->h3c->max_body_buf_per_stream))
+    {
+        xqc_h3_stream_body_buf_resume(h3_request->h3_stream);
     }
 
     h3_request->body_recvd += n_recv;
@@ -883,7 +935,7 @@ xqc_h3_request_on_recv_header(xqc_h3_request_t *h3r)
                         "name:%*s|",
                         h3r->h3_stream->h3c->conn,
                         h3r->h3_stream->stream_id,
-                        (int)hdr->name.iov_len,
+                        (size_t)hdr->name.iov_len,
                         (char *)hdr->name.iov_base);
                 return -XQC_H3_INVALID_HEADER;
             }
@@ -936,7 +988,9 @@ xqc_h3_request_on_recv_header(xqc_h3_request_t *h3r)
     h3r->completed_header_count++;
 
     /* header notify callback */
-    if (h3r->request_if->h3_request_read_notify) {
+    if (h3r->request_if->h3_request_read_notify
+        && !xqc_h3_stream_in_discard(h3r->h3_stream))
+    {
         ret =
             h3r->request_if->h3_request_read_notify(h3r, h3r->read_flag, h3r->user_data);
         if (ret < 0) {
@@ -957,7 +1011,9 @@ xqc_h3_request_on_recv_body(xqc_h3_request_t *h3r)
     /* Note, the case of empty fin is already handled at another place. */
     if (!xqc_list_empty(&h3r->body_buf)) {
         h3r->read_flag |= XQC_REQ_NOTIFY_READ_BODY;
-        if (h3r->request_if->h3_request_read_notify) {
+        if (h3r->request_if->h3_request_read_notify
+            && !xqc_h3_stream_in_discard(h3r->h3_stream))
+        {
             xqc_int_t ret = h3r->request_if->h3_request_read_notify(h3r, h3r->read_flag,
                                                                     h3r->user_data);
             if (ret < 0) {
@@ -1107,7 +1163,9 @@ xqc_h3_request_end(xqc_h3_request_t *h3r)
 void
 xqc_h3_request_closing(xqc_h3_request_t *h3r, xqc_int_t err)
 {
-    if (h3r->request_if->h3_request_closing_notify) {
+    if (h3r->request_if->h3_request_closing_notify
+        && !xqc_h3_stream_in_discard(h3r->h3_stream))
+    {
         h3r->request_if->h3_request_closing_notify(h3r, err, h3r->user_data);
     }
 }
@@ -1191,65 +1249,86 @@ xqc_write_http_priority(xqc_h3_priority_t *prio, uint8_t *dst, size_t dstcap)
 }
 
 
+/*
+ * The Priority field value that xqc_parse_http_priority() parses is the
+ * str_len bytes at str, which need not be followed by a NUL: these helpers
+ * stop at e, the end of the value, as the C string functions they replace
+ * stop at a NUL.
+ */
+static const uint8_t *
+xqc_h3_priority_find(const uint8_t *p, const uint8_t *e, uint8_t c)
+{
+    return memchr(p, c, e - p);
+}
+
+
 xqc_int_t
 xqc_parse_http_priority(xqc_h3_priority_t *dst, const uint8_t *str, size_t str_len)
 {
     xqc_h3_priority_t prio;
+    const uint8_t *p, *e, *v, *next_k;
+
     xqc_h3_priority_init(&prio);
 
-    uint8_t *p = (uint8_t *)str;
-    uint8_t *e = p + str_len;
+    if (str_len == 0) {
+        goto end;
+    }
 
-    uint8_t *v, *next_k;
+    /* the value ends after str_len bytes, or at a NUL before that */
+    p = str;
+    e = xqc_h3_priority_find(str, str + str_len, '\0');
+    if (e == NULL) {
+        e = str + str_len;
+    }
 
-    while (*p != '\0' && p < e) {
+    while (p < e) {
         if (*p == ' ') {
             p++;
             continue;
         }
 
-        if (strncmp(p, "u=", xqc_lengthof("u=")) == 0) {
+        if (xqc_has_prefix(p, e, "u=")) {
             p += xqc_lengthof("u=");
-            prio.urgency = strtoul(p, NULL, XQC_DECIMAL);
+            prio.urgency = xqc_strntoul(p, e);
 
-        } else if (strncmp(p, "i", xqc_lengthof("i")) == 0) {
-            v = strchr(p, '=');
-            next_k = strchr(p, ',');
+        } else if (xqc_has_prefix(p, e, "i")) {
+            v = xqc_h3_priority_find(p, e, '=');
+            next_k = xqc_h3_priority_find(p, e, ',');
 
             if ((v == NULL) || (next_k != NULL && v > next_k)) {
                 p += xqc_lengthof("i");
                 prio.incremental = XQC_TRUE;
 
-            } else if (strncmp(p, "i=?", xqc_lengthof("i=?")) == 0) {
+            } else if (xqc_has_prefix(p, e, "i=?")) {
                 p += xqc_lengthof("i=?");
-                prio.incremental = strtoul(p, NULL, XQC_DECIMAL);
+                prio.incremental = xqc_strntoul(p, e);
 
             } else {
                 return -XQC_H3_INVALID_PRIORITY;
             }
 
-        } else if (strncmp(p, "s=", xqc_lengthof("s=")) == 0) {
+        } else if (xqc_has_prefix(p, e, "s=")) {
             p += xqc_lengthof("s=");
-            prio.schedule = strtoul(p, NULL, XQC_DECIMAL);
+            prio.schedule = xqc_strntoul(p, e);
 
-        } else if (strncmp(p, "r=", xqc_lengthof("r=")) == 0) {
+        } else if (xqc_has_prefix(p, e, "r=")) {
             p += xqc_lengthof("r=");
-            prio.reinject = strtoul(p, NULL, XQC_DECIMAL);
+            prio.reinject = xqc_strntoul(p, e);
 
-        } else if (strncmp(p, "f=", xqc_lengthof("f=")) == 0) {
+        } else if (xqc_has_prefix(p, e, "f=")) {
             p += xqc_lengthof("f=");
             // when encounter invalid priority length, set prio.fec to close stats
-            if (p + XQC_PRIORITY_FEC_VAL_LEN > e) {
+            if ((size_t) (e - p) < XQC_PRIORITY_FEC_VAL_LEN) {
                 prio.fec = XQC_FEC_CLOSE;
                 goto end;
             }
-            prio.fec = strtoul(p, NULL, XQC_DECIMAL);
-        } else if (strncmp(p, "p", xqc_lengthof("p")) == 0) {
+            prio.fec = xqc_strntoul(p, e);
+        } else if (xqc_has_prefix(p, e, "p")) {
             p += xqc_lengthof("p");
             prio.fastpath = 1;
         }
 
-        p = strchr(p, ',');
+        p = xqc_h3_priority_find(p, e, ',');
         if (p == NULL) {
             goto end;
         }

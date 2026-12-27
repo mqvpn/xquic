@@ -6,12 +6,18 @@
 #include "src/transport/scheduler/xqc_scheduler_minrtt.h"
 #include "src/transport/scheduler/xqc_scheduler_common.h"
 #include "src/transport/xqc_send_ctl.h"
+#include "src/transport/xqc_multipath.h"
 
+
+typedef struct {
+    /* when dead paths were last probed (xqc_minrtt_scheduler_handle_conn_event) */
+    xqc_usec_t  last_dead_probe;
+} xqc_minrtt_scheduler_t;
 
 static size_t
-xqc_minrtt_scheduler_size()
+xqc_minrtt_scheduler_size(void)
 {
-    return 0;
+    return sizeof(xqc_minrtt_scheduler_t);
 }
 
 static void
@@ -35,6 +41,7 @@ xqc_minrtt_scheduler_get_path(void *scheduler,
     /* min RTT */
     uint64_t path_srtt = 0;
     xqc_bool_t reached_cwnd_check = XQC_FALSE;
+    xqc_usec_t min_srtt;
     xqc_bool_t path_can_send = XQC_FALSE;
 
     for (path_class = XQC_PATH_CLASS_AVAILABLE_HIGH; 
@@ -48,17 +55,32 @@ xqc_minrtt_scheduler_get_path(void *scheduler,
         *cc_blocked = XQC_FALSE;
     }
 
+    /*
+     * every path is classified against the lowest srtt of the connection's
+     * active paths: compute it once for the packet, not once per path
+     */
+    min_srtt = xqc_conn_get_min_srtt(conn, 0);
+
     xqc_list_for_each_safe(pos, next, &conn->conn_paths_list) {
         path = xqc_list_entry(pos, xqc_path_ctx_t, path_list);
 
-        path_class = xqc_path_get_perf_class(path);
-        
+        path_class = xqc_path_get_perf_class_with_min_srtt(path, min_srtt);
+
         /* skip inactive paths */
         /* skip frozen paths */
         if (path->path_state != XQC_PATH_STATE_ACTIVE
             || path->app_path_status == XQC_APP_PATH_STATUS_FROZEN
             || (reinject && (packet_out->po_path_id == path->path_id)))
         {
+            goto skip_path;
+        }
+
+        /* Skip a path that stopped delivering while another one works,
+         * even when the other one is blocked by its cwnd for now: the data
+         * would only be lost, and the stream would wait for it. */
+        if (xqc_path_is_dead_with_alternative(path)) {
+            xqc_log(conn->log, XQC_LOG_DEBUG,
+                    "|path:%ui|dead path skipped|", path->path_id);
             goto skip_path;
         }
 
@@ -123,8 +145,22 @@ skip_path:
     return NULL;
 }
 
+static void
+xqc_minrtt_scheduler_handle_conn_event(void *scheduler,
+    xqc_connection_t *conn, xqc_scheduler_conn_event_t event, void *event_arg)
+{
+    xqc_minrtt_scheduler_t *s = scheduler;
+
+    if (s == NULL || event != XQC_SCHED_EVENT_CONN_ROUND_START) {
+        return;
+    }
+
+    xqc_scheduler_probe_dead_paths(conn, &s->last_dead_probe);
+}
+
 const xqc_scheduler_callback_t xqc_minrtt_scheduler_cb = {
     .xqc_scheduler_size             = xqc_minrtt_scheduler_size,
     .xqc_scheduler_init             = xqc_minrtt_scheduler_init,
     .xqc_scheduler_get_path         = xqc_minrtt_scheduler_get_path,
+    .xqc_scheduler_handle_conn_event = xqc_minrtt_scheduler_handle_conn_event,
 };

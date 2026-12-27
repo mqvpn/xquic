@@ -219,9 +219,11 @@ xqc_stream_set_flow_ctl(xqc_stream_t *stream)
     xqc_trans_settings_t *remote_settings = &stream->stream_conn->remote_settings;
     xqc_connection_t *conn = stream->stream_conn;
 
-    if ((remote_settings->max_stream_data_bidi_remote &&
-         remote_settings->max_stream_data_bidi_local &&
-         remote_settings->max_stream_data_uni) == XQC_FALSE) {
+    if (!conn->conn_flow_ctl.fc_remote_tp_applied
+        && remote_settings->max_stream_data_bidi_remote == 0
+        && remote_settings->max_stream_data_bidi_local == 0
+        && remote_settings->max_stream_data_uni == 0)
+    {
         remote_settings = &stream->stream_conn->local_settings;
     }
     /*
@@ -408,6 +410,98 @@ xqc_stream_do_send_flow_ctl(xqc_stream_t *stream)
     return ret;
 }
 
+/*
+ * floor(w * s / c) capped at cap, in exact 64-bit arithmetic (the fork builds
+ * with MSVC, which has no 128-bit integer). s = q * c + r, so the result is
+ * w * q + floor(w * r / c). The second term is computed by binary long
+ * multiplication over the bits of w with a remainder kept below c; "x + y
+ * reaches c" is tested as x >= c - y, so no sum exceeds c and nothing wraps.
+ * The quotient of the second term is below w, so acc stays within
+ * cap + w and cannot wrap for w <= XQC_MAX_RECV_WINDOW.
+ * Precondition (guaranteed by the caller): c > 0.
+ */
+static uint64_t
+xqc_mul_div_floor_capped(uint64_t w, uint64_t s, uint64_t c, uint64_t cap)
+{
+    uint64_t q, r, acc, quot, rem;
+    int i;
+
+    if (w == 0) {
+        return 0;
+    }
+
+    q = s / c;
+    r = s % c;
+    if (q > cap / w) {
+        return cap;
+    }
+
+    acc = w * q;
+    quot = 0;
+    rem = 0;
+    for (i = 63; i >= 0; i--) {
+        quot <<= 1;
+        if (rem >= c - rem) {
+            rem -= c - rem;
+            quot++;
+
+        } else {
+            rem += rem;
+        }
+
+        if ((w >> i) & 1) {
+            if (rem >= c - r) {
+                rem -= c - r;
+                quot++;
+
+            } else {
+                rem += r;
+            }
+        }
+    }
+
+    acc += quot;
+    return xqc_min(acc, cap);
+}
+
+
+/*
+ * Receive window of a rate-limited stream. Without a connection rate this is
+ * clamp(rate * max_srtt, init_recv_window, XQC_MAX_RECV_WINDOW). With one,
+ * the rate window is first capped at the stream's share of the connection
+ * window, W * stream rate / connection rate, so the window returned never
+ * exceeds max(init_recv_window, the share of the current W) (RFC 9000
+ * Section 4.1: the sender must stay within both limits; granted credit cannot
+ * be revoked, so the cap is applied each time the window is computed; a
+ * STREAM_DATA_BLOCKED reply reuses the last computed window). The floor
+ * comes after the share: a window below 2 would leave the read-side update
+ * (available < window / 2) unreachable, and credit would then follow only
+ * STREAM_DATA_BLOCKED, which a receiver MUST NOT wait for (RFC 9000
+ * Section 4.2). Covered by xqc_test_stream_rate_window_share and
+ * xqc_test_stream_rate_window_share_arith.
+ */
+uint64_t
+xqc_stream_rate_window(xqc_stream_t *stream, xqc_usec_t max_srtt)
+{
+    xqc_connection_t *conn = stream->stream_conn;
+    uint64_t win;
+
+    win = stream->recv_rate_bytes_per_sec * max_srtt / 1000000;
+
+    if (conn->conn_settings.recv_rate_bytes_per_sec) {
+        uint64_t share = xqc_mul_div_floor_capped(
+            conn->conn_flow_ctl.fc_recv_windows_size,
+            stream->recv_rate_bytes_per_sec,
+            conn->conn_settings.recv_rate_bytes_per_sec,
+            XQC_MAX_RECV_WINDOW);
+        win = xqc_min(win, share);
+    }
+
+    win = xqc_max(conn->conn_settings.init_recv_window, win);
+    return xqc_min(XQC_MAX_RECV_WINDOW, win);
+}
+
+
 int
 xqc_stream_do_recv_flow_ctl(xqc_stream_t *stream)
 {
@@ -440,12 +534,7 @@ xqc_stream_do_recv_flow_ctl(xqc_stream_t *stream)
 
             old_fc_win = stream->stream_flow_ctl.fc_stream_recv_window_size;
             stream->stream_flow_ctl.fc_stream_recv_window_size =
-                stream->recv_rate_bytes_per_sec * max_srtt / 1000000;
-            stream->stream_flow_ctl.fc_stream_recv_window_size =
-                xqc_max(conn->conn_settings.init_recv_window,
-                        stream->stream_flow_ctl.fc_stream_recv_window_size);
-            stream->stream_flow_ctl.fc_stream_recv_window_size = xqc_min(
-                XQC_MAX_RECV_WINDOW, stream->stream_flow_ctl.fc_stream_recv_window_size);
+                xqc_stream_rate_window(stream, max_srtt);
             xqc_log(conn->log, XQC_LOG_DEBUG,
                     "|stream_level|fc_win_update|old_fc_win:%ui|fc_win:%ui|", old_fc_win,
                     stream->stream_flow_ctl.fc_stream_recv_window_size);
@@ -479,65 +568,128 @@ int
 xqc_stream_do_recv_conn_flow_ctl(xqc_stream_t *stream)
 {
     xqc_connection_t *conn = stream->stream_conn;
-    xqc_usec_t now = xqc_monotonic_timestamp();
-    xqc_usec_t min_srtt = xqc_conn_get_min_srtt(conn, 0);
     xqc_usec_t max_srtt = 0;
     uint64_t old_fc_win = 0;
     uint64_t available_window;
+    xqc_bool_t resize_due;
 
     /* connection level */
-    available_window =
-        conn->conn_flow_ctl.fc_max_data_can_recv - conn->conn_flow_ctl.fc_data_read;
+    xqc_conn_flow_ctl_t *fc = &conn->conn_flow_ctl;
+    uint64_t unread, effective, new_win;
+    /*
+     * Granted credit cannot be revoked (RFC 9000 Section 4.1), and a paused
+     * or rate-limited stream may hold many unread bytes: never shrink.
+     */
+    xqc_bool_t monotone = conn->conn_settings.max_body_buf_per_stream > 0
+                          || conn->conn_settings.enable_stream_rate_limit;
 
-    if (available_window < conn->conn_flow_ctl.fc_recv_windows_size / 2) {
+#define XQC_CONN_RATE_WIN(c, us)                                              \
+    xqc_min(XQC_MAX_RECV_WINDOW,                                              \
+            xqc_max(XQC_MIN_RECV_WINDOW,                                      \
+                    (c)->conn_settings.recv_rate_bytes_per_sec * (us) / 1000000))
+
+    if (monotone && conn->conn_settings.recv_rate_bytes_per_sec) {
+        max_srtt = xqc_conn_get_max_srtt(conn);
+        fc->fc_recv_windows_size =
+            xqc_max(fc->fc_recv_windows_size, XQC_CONN_RATE_WIN(conn, max_srtt));
+    }
+    fc->fc_recv_windows_size
+        = xqc_min(fc->fc_recv_windows_size, xqc_conn_recv_window_limit(conn));
+
+    /*
+     * Extend credit net of unread bytes; waiting for DATA_BLOCKED is not
+     * allowed (RFC 9000 Section 4.2). fc_data_read <= fc_data_recved always.
+     */
+    unread = fc->fc_data_recved - fc->fc_data_read;
+    if (unread >= fc->fc_recv_windows_size) {
+        return XQC_OK;
+    }
+
+    effective = fc->fc_recv_windows_size - unread;
+    available_window = fc->fc_max_data_can_recv - fc->fc_data_recved;
+
+    /*
+     * The window is resized once half a window was read since the last
+     * resize, whether or not credit is due; arrivals alone never resize it.
+     */
+    resize_due = !conn->conn_settings.recv_rate_bytes_per_sec
+                 && fc->fc_data_read - fc->fc_last_window_update_read
+                    > fc->fc_recv_windows_size / 2;
+
+    if (available_window < xqc_max(1, effective / 2) || resize_due) {
         if (!conn->conn_settings.recv_rate_bytes_per_sec) {
-            if (conn->conn_flow_ctl.fc_last_window_update_time &&
-                (now - conn->conn_flow_ctl.fc_last_window_update_time < 2 * min_srtt)) {
-                conn->conn_flow_ctl.fc_recv_windows_size = xqc_min(
-                    conn->conn_flow_ctl.fc_recv_windows_size * 2, XQC_MAX_RECV_WINDOW);
+            if (resize_due) {
+                xqc_usec_t now = xqc_monotonic_timestamp();
+                xqc_usec_t min_srtt = xqc_conn_get_min_srtt(conn, 0);
+
+                new_win = fc->fc_recv_windows_size;
+                if (fc->fc_last_window_update_time &&
+                    (now - fc->fc_last_window_update_time < 2 * min_srtt)) {
+                    new_win = xqc_min(new_win * 2, XQC_MAX_RECV_WINDOW);
+                }
+
+                if (new_win < 1.5 * stream->stream_flow_ctl.fc_stream_recv_window_size) {
+                    new_win =
+                        (uint64_t)(1.5 * stream->stream_flow_ctl.fc_stream_recv_window_size);
+                }
+
+                fc->fc_recv_windows_size =
+                    monotone ? xqc_max(fc->fc_recv_windows_size, new_win) : new_win;
+                fc->fc_last_window_update_time = now;
+                fc->fc_last_window_update_read = fc->fc_data_read;
             }
 
-            if (conn->conn_flow_ctl.fc_recv_windows_size <
-                1.5 * stream->stream_flow_ctl.fc_stream_recv_window_size) {
-                conn->conn_flow_ctl.fc_recv_windows_size =
-                    (uint64_t)(1.5 * stream->stream_flow_ctl.fc_stream_recv_window_size);
-            }
-
-        } else {
-            if (!max_srtt) {
-                max_srtt = xqc_conn_get_max_srtt(conn);
-            }
-
-            old_fc_win = conn->conn_flow_ctl.fc_recv_windows_size;
-            conn->conn_flow_ctl.fc_recv_windows_size =
-                conn->conn_settings.recv_rate_bytes_per_sec * max_srtt / 1000000;
-            conn->conn_flow_ctl.fc_recv_windows_size =
-                xqc_max(XQC_MIN_RECV_WINDOW, conn->conn_flow_ctl.fc_recv_windows_size);
-            conn->conn_flow_ctl.fc_recv_windows_size =
-                xqc_min(XQC_MAX_RECV_WINDOW, conn->conn_flow_ctl.fc_recv_windows_size);
+        } else if (!monotone) {
+            max_srtt = xqc_conn_get_max_srtt(conn);
+            old_fc_win = fc->fc_recv_windows_size;
+            fc->fc_recv_windows_size = XQC_CONN_RATE_WIN(conn, max_srtt);
             xqc_log(conn->log, XQC_LOG_DEBUG,
                     "|conn_level|fc_win_update|old_fc_win:%ui|fc_win:%ui|", old_fc_win,
-                    conn->conn_flow_ctl.fc_recv_windows_size);
+                    fc->fc_recv_windows_size);
         }
+        fc->fc_recv_windows_size = xqc_min(fc->fc_recv_windows_size,
+                                           xqc_conn_recv_window_limit(conn));
 
-        conn->conn_flow_ctl.fc_last_window_update_time = now;
-
-        if (conn->conn_flow_ctl.fc_recv_windows_size > available_window) {
-            conn->conn_flow_ctl.fc_max_data_can_recv +=
-                (conn->conn_flow_ctl.fc_recv_windows_size - available_window);
-            conn->conn_flow_ctl.fc_max_data_can_recv =
-                xqc_clamp_to_max_flow_ctl(conn->conn_flow_ctl.fc_max_data_can_recv);
+        available_window = fc->fc_max_data_can_recv - fc->fc_data_read;
+        if (fc->fc_recv_windows_size > available_window) {
+            fc->fc_max_data_can_recv += (fc->fc_recv_windows_size - available_window);
+            fc->fc_max_data_can_recv = xqc_clamp_to_max_flow_ctl(fc->fc_max_data_can_recv);
             xqc_log(conn->log, XQC_LOG_DEBUG,
                     "|xqc_write_max_data_to_packet|new_max_data:%ui|fc_data_recved:%ui|"
                     "fc_data_read:%ui|window_size:%ui|",
-                    conn->conn_flow_ctl.fc_max_data_can_recv,
-                    conn->conn_flow_ctl.fc_data_recved, conn->conn_flow_ctl.fc_data_read,
-                    conn->conn_flow_ctl.fc_recv_windows_size);
-            xqc_write_max_data_to_packet(conn, conn->conn_flow_ctl.fc_max_data_can_recv);
+                    fc->fc_max_data_can_recv, fc->fc_data_recved, fc->fc_data_read,
+                    fc->fc_recv_windows_size);
+            xqc_write_max_data_to_packet(conn, fc->fc_max_data_can_recv);
         }
     }
+#undef XQC_CONN_RATE_WIN
 
     return XQC_OK;
+}
+
+static xqc_bool_t
+xqc_stream_exceeds_send_stream_limit(xqc_connection_t   *conn,
+                                     const xqc_stream_t *stream,
+                                     int                *bidirectional)
+{
+    xqc_bool_t local = (conn->conn_type == XQC_CONN_TYPE_CLIENT
+                        && (stream->stream_type == XQC_CLI_BID
+                            || stream->stream_type == XQC_CLI_UNI))
+                       || (conn->conn_type == XQC_CONN_TYPE_SERVER
+                           && (stream->stream_type == XQC_SVR_BID
+                               || stream->stream_type == XQC_SVR_UNI));
+    if (!local) {
+        return XQC_FALSE;
+    }
+    uint64_t seq = stream->stream_id >> 2;
+    if (stream->stream_type == XQC_CLI_BID
+        || stream->stream_type == XQC_SVR_BID)
+    {
+        *bidirectional = 1;
+        return seq >= conn->conn_flow_ctl.fc_max_streams_bidi_can_send;
+    }
+    *bidirectional = 0;
+    return seq >= conn->conn_flow_ctl.fc_max_streams_uni_can_send;
 }
 
 int
@@ -551,9 +703,8 @@ xqc_stream_do_create_flow_ctl(xqc_connection_t *conn, xqc_stream_id_t stream_id,
                 xqc_log(conn->log, XQC_LOG_ERROR,
                         "|exceed max_streams_bidi_can_send:%ui|",
                         conn->conn_flow_ctl.fc_max_streams_bidi_can_send);
-                xqc_write_streams_blocked_to_packet(
-                    conn, conn->conn_flow_ctl.fc_max_streams_bidi_can_send, 1);
-                return -XQC_EPROTO;
+                xqc_conn_mark_streams_blocked(conn, 1);
+                return -XQC_ESTREAM_BLOCKED;
             }
 
         } else {
@@ -561,9 +712,8 @@ xqc_stream_do_create_flow_ctl(xqc_connection_t *conn, xqc_stream_id_t stream_id,
                 conn->conn_flow_ctl.fc_max_streams_uni_can_send) {
                 xqc_log(conn->log, XQC_LOG_ERROR, "|exceed max_streams_uni_can_send:%ui|",
                         conn->conn_flow_ctl.fc_max_streams_uni_can_send);
-                xqc_write_streams_blocked_to_packet(
-                    conn, conn->conn_flow_ctl.fc_max_streams_uni_can_send, 0);
-                return -XQC_EPROTO;
+                xqc_conn_mark_streams_blocked(conn, 0);
+                return -XQC_ESTREAM_BLOCKED;
             }
         }
 
@@ -633,9 +783,15 @@ xqc_stream_create(xqc_engine_t *engine, const xqc_cid_t *cid,
     return stream;
 }
 
+static xqc_stream_t *xqc_create_stream_with_conn_err(
+    xqc_connection_t *conn, xqc_stream_id_t stream_id,
+    xqc_stream_type_t stream_type, xqc_stream_settings_t *settings,
+    void *user_data, xqc_int_t *err);
+
 xqc_stream_t *
-xqc_stream_create_with_direction(xqc_connection_t *conn, xqc_stream_direction_t dir,
-                                 void *user_data)
+xqc_stream_create_with_direction_err(xqc_connection_t      *conn,
+                                     xqc_stream_direction_t dir,
+                                     void *user_data, xqc_int_t *err)
 {
     xqc_stream_type_t type;
 
@@ -658,8 +814,15 @@ xqc_stream_create_with_direction(xqc_connection_t *conn, xqc_stream_direction_t 
     }
 
     /* create stream */
-    return xqc_create_stream_with_conn(conn, XQC_UNDEFINE_STREAM_ID, type, NULL,
-                                       user_data);
+    return xqc_create_stream_with_conn_err(conn, XQC_UNDEFINE_STREAM_ID, type,
+                                           NULL, user_data, err);
+}
+
+xqc_stream_t *
+xqc_stream_create_with_direction(xqc_connection_t      *conn,
+                                 xqc_stream_direction_t dir, void *user_data)
+{
+    return xqc_stream_create_with_direction_err(conn, dir, user_data, NULL);
 }
 
 
@@ -668,24 +831,47 @@ xqc_create_stream_with_conn(xqc_connection_t *conn, xqc_stream_id_t stream_id,
                             xqc_stream_type_t stream_type,
                             xqc_stream_settings_t *settings, void *user_data)
 {
-    xqc_int_t ret;
+    return xqc_create_stream_with_conn_err(conn, stream_id, stream_type,
+                                           settings, user_data, NULL);
+}
+
+static xqc_stream_t *
+xqc_create_stream_with_conn_err(xqc_connection_t      *conn,
+                                xqc_stream_id_t        stream_id,
+                                xqc_stream_type_t      stream_type,
+                                xqc_stream_settings_t *settings,
+                                void *user_data, xqc_int_t *err)
+{
+    xqc_int_t   ret;
+
+    if (err != NULL) {
+        *err = XQC_OK;
+    }
 
     if (conn->conn_state >= XQC_CONN_STATE_CLOSING) {
-        xqc_log(conn->log, XQC_LOG_ERROR,
-                "|conn closing, cannot create stream|type:%d|state:%d|flag:%s|",
-                conn->conn_type, conn->conn_state,
-                xqc_conn_flag_2_str(conn, conn->conn_flag));
+        xqc_log(conn->log, XQC_LOG_ERROR, "|conn closing, cannot create stream|type:%d|state:%d|flag:%s|",
+                conn->conn_type, conn->conn_state, xqc_conn_flag_2_str(conn, conn->conn_flag));
+        if (err != NULL) {
+            *err = -XQC_CLOSING;
+        }
         return NULL;
     }
 
-    if (xqc_stream_do_create_flow_ctl(conn, stream_id, stream_type)) {
+    ret = xqc_stream_do_create_flow_ctl(conn, stream_id, stream_type);
+    if (ret != XQC_OK) {
         xqc_log(conn->log, XQC_LOG_ERROR, "|xqc_stream_do_create_flow_ctl error|");
+        if (err != NULL) {
+            *err = ret;
+        }
         return NULL;
     }
 
     xqc_stream_t *stream = xqc_calloc(1, sizeof(xqc_stream_t));
     if (stream == NULL) {
         xqc_log(conn->log, XQC_LOG_ERROR, "|xqc_calloc error|");
+        if (err != NULL) {
+            *err = -XQC_EMALLOC;
+        }
         return NULL;
     }
     xqc_list_add_tail(&stream->all_stream_list, &conn->conn_all_streams);
@@ -706,13 +892,6 @@ xqc_create_stream_with_conn(xqc_connection_t *conn, xqc_stream_id_t stream_id,
      * on first packet/byte accounting per path. xqc_calloc'd stream zeroes
      * the pointer + counters already; no explicit reset needed. */
 
-    xqc_stream_set_flow_ctl(stream);
-
-    xqc_init_list_head(&stream->stream_data_in.frames_tailq);
-
-    xqc_init_list_head(&stream->stream_write_buff_list.write_buff_list);
-    xqc_init_list_head(&stream->stream_acked_ranges);
-
     if (stream_id == XQC_UNDEFINE_STREAM_ID) {
         stream->stream_type = stream_type;
         stream->stream_id = xqc_gen_stream_id(conn, stream->stream_type);
@@ -721,6 +900,14 @@ xqc_create_stream_with_conn(xqc_connection_t *conn, xqc_stream_id_t stream_id,
         stream->stream_id = stream_id;
         stream->stream_type = xqc_get_stream_type(stream_id);
     }
+
+    /* the limits depend on the stream type, so set them after it is known */
+    xqc_stream_set_flow_ctl(stream);
+
+    xqc_init_list_head(&stream->stream_data_in.frames_tailq);
+
+    xqc_init_list_head(&stream->stream_write_buff_list.write_buff_list);
+    xqc_init_list_head(&stream->stream_acked_ranges);
 
     xqc_id_hash_element_t e = {stream->stream_id, stream};
     if (xqc_id_hash_add(conn->streams_hash, e)) {
@@ -757,7 +944,12 @@ xqc_create_stream_with_conn(xqc_connection_t *conn, xqc_stream_id_t stream_id,
 
 error:
 
-    xqc_destroy_stream(stream);
+    if (stream_id == XQC_UNDEFINE_STREAM_ID) {
+        xqc_destroy_unannounced_stream(stream);
+
+    } else {
+        xqc_destroy_stream(stream);
+    }
     return NULL;
 }
 
@@ -884,6 +1076,7 @@ xqc_destroy_stream(xqc_stream_t *stream)
     xqc_list_del_init(&stream->all_stream_list);
 
     xqc_destroy_frame_list(&stream->stream_data_in.frames_tailq);
+    xqc_release_buffered_frames_budget(stream->stream_conn, stream);
 
     xqc_destroy_write_buff_list(&stream->stream_write_buff_list.write_buff_list);
 
@@ -987,6 +1180,37 @@ xqc_destroy_stream(xqc_stream_t *stream)
 }
 
 void
+xqc_destroy_unannounced_stream(xqc_stream_t *stream)
+{
+    xqc_connection_t *conn = stream->stream_conn;
+    uint64_t          index = stream->stream_id >> 2;
+    uint64_t         *next_index;
+
+    if (stream->stream_type == XQC_CLI_BID
+        || stream->stream_type == XQC_SVR_BID)
+    {
+        next_index = &conn->cur_stream_id_bidi_local;
+
+    } else {
+        next_index = &conn->cur_stream_id_uni_local;
+    }
+
+    xqc_destroy_stream(stream);
+
+    /*
+     * RFC 9000 Section 3.1 lets an endpoint defer allocating a stream ID
+     * until it sends the first STREAM frame of the stream, and nothing was
+     * sent on this one: unless xqc_gen_stream_id() numbered a stream after
+     * it, its ID goes to the next stream of its type, so the peer's stream
+     * limit is not used up, and no unused lower stream ID is left behind a
+     * later stream.
+     */
+    if (*next_index == index + 1) {
+        *next_index = index;
+    }
+}
+
+void 
 xqc_stream_record_trans_state(xqc_stream_t *stream, xqc_bool_t begin)
 {
     xqc_connection_t *conn = stream->stream_conn;
@@ -1197,12 +1421,7 @@ xqc_stream_update_settings(xqc_stream_t *stream, xqc_stream_settings_t *settings
             max_srtt = xqc_conn_get_max_srtt(conn);
             old_fc_win = stream->stream_flow_ctl.fc_stream_recv_window_size;
             stream->stream_flow_ctl.fc_stream_recv_window_size =
-                stream->recv_rate_bytes_per_sec * max_srtt / 1000000;
-            stream->stream_flow_ctl.fc_stream_recv_window_size =
-                xqc_max(conn->conn_settings.init_recv_window,
-                        stream->stream_flow_ctl.fc_stream_recv_window_size);
-            stream->stream_flow_ctl.fc_stream_recv_window_size = xqc_min(
-                XQC_MAX_RECV_WINDOW, stream->stream_flow_ctl.fc_stream_recv_window_size);
+                xqc_stream_rate_window(stream, max_srtt);
             xqc_log(conn->log, XQC_LOG_DEBUG, "|fc_win_update|old_fc_win:%ui|fc_win:%ui|",
                     old_fc_win, stream->stream_flow_ctl.fc_stream_recv_window_size);
             new_offset = xqc_clamp_to_max_flow_ctl(
@@ -1411,6 +1630,23 @@ xqc_crypto_stream_send(xqc_stream_t *stream, xqc_list_head_t *crypto_data_list,
                 offset += send_data_written;
                 stream->stream_send_offset += send_data_written;
                 packet_out->po_used_size += n_written;
+
+#ifdef XQC_ENABLE_EVENT_LOG
+                /*
+                 * The local transport parameters travel with ClientHello
+                 * or EncryptedExtensions. Wait for the socket write of
+                 * the final fragment before logging the advertisement.
+                 */
+                if (c->log->encoded_max_path_id != XQC_UNKNOWN_PATH_ID
+                    && offset == buf->data_len && send_data_num == buf->data_len
+                    && ((c->conn_type == XQC_CONN_TYPE_CLIENT
+                         && pkt_type == XQC_PTYPE_INIT)
+                        || (c->conn_type == XQC_CONN_TYPE_SERVER
+                            && pkt_type == XQC_PTYPE_HSK)))
+                {
+                    packet_out->po_flag |= XQC_POF_QLOG_PARAMS_ON_SEND;
+                }
+#endif
 
                 xqc_usec_t now = xqc_monotonic_timestamp();
                 packet_out->po_sent_time = now;
@@ -1621,7 +1857,7 @@ xqc_stream_complete_recv_reset(xqc_stream_t *stream, uint64_t error_code,
         stream->stream_conn->conn_flow_ctl.fc_data_read +=
             final_size - stream->stream_data_in.next_read_offset;
         xqc_destroy_frame_list(&stream->stream_data_in.frames_tailq);
-        stream->stream_data_in.buffered_frame_count = 0;
+        xqc_release_buffered_frames_budget(stream->stream_conn, stream);
         stream->stream_data_in.buffered_data_bytes = 0;
         xqc_stream_recv_state_update(stream, XQC_RECV_STREAM_ST_RESET_RECVD);
         if (stream->stream_stats.peer_reset_time == 0) {
@@ -1694,9 +1930,7 @@ xqc_stream_recv(xqc_stream_t *stream, unsigned char *recv_buf, size_t recv_buf_s
             stream->stream_data_in.next_read_offset) {
             /* free frame */
             xqc_list_del_init(&stream_frame->sf_list);
-            if (stream->stream_data_in.buffered_frame_count > 0) {
-                stream->stream_data_in.buffered_frame_count--;
-            }
+            xqc_release_buffered_frame(stream->stream_conn, stream);
             if (stream->stream_data_in.buffered_data_bytes >= stream_frame->data_length) {
                 stream->stream_data_in.buffered_data_bytes -= stream_frame->data_length;
             } else {
@@ -1721,16 +1955,17 @@ xqc_stream_recv(xqc_stream_t *stream, unsigned char *recv_buf, size_t recv_buf_s
         frame_left = stream_frame->data_length - stream_frame->next_read_offset;
 
         if (read + frame_left <= recv_buf_size) {
-            memcpy(recv_buf + read, stream_frame->data + stream_frame->next_read_offset,
-                   frame_left);
+            if (frame_left > 0) {
+                memcpy(recv_buf + read,
+                       stream_frame->data + stream_frame->next_read_offset,
+                       frame_left);
+            }
             stream->stream_data_in.next_read_offset += frame_left;
             stream_frame->next_read_offset = stream_frame->data_length;
             read += frame_left;
             /* free frame */
             xqc_list_del_init(&stream_frame->sf_list);
-            if (stream->stream_data_in.buffered_frame_count > 0) {
-                stream->stream_data_in.buffered_frame_count--;
-            }
+            xqc_release_buffered_frame(stream->stream_conn, stream);
             if (stream->stream_data_in.buffered_data_bytes >= stream_frame->data_length) {
                 stream->stream_data_in.buffered_data_bytes -= stream_frame->data_length;
             } else {
@@ -1806,6 +2041,30 @@ xqc_stream_send(xqc_stream_t *stream, unsigned char *send_data, size_t send_data
         xqc_stream_shutdown_write(stream);
         return 0;
     }
+    int limit_bidi = 0;
+    if ((conn->conn_flag & XQC_CONN_FLAG_CAN_SEND_1RTT)
+        && xqc_stream_exceeds_send_stream_limit(conn, stream, &limit_bidi))
+    {
+        xqc_conn_mark_streams_blocked(conn, limit_bidi);
+        xqc_stream_ready_to_write(stream);
+        return -XQC_EAGAIN;
+    }
+    if ((conn->conn_flag & XQC_CONN_FLAG_0RTT_REJ)
+        && !xqc_list_empty(&stream->stream_write_buff_list.write_buff_list))
+    {
+        int replay_ret = xqc_stream_write_buffed_data_to_packets(stream);
+        if (replay_ret != XQC_OK) {
+            XQC_CONN_ERR(conn, TRA_INTERNAL_ERROR);
+            return replay_ret;
+        }
+        if (!xqc_list_empty(&stream->stream_write_buff_list.write_buff_list)) {
+            return -XQC_EAGAIN;
+        }
+        if (stream->stream_flag & XQC_STREAM_FLAG_FIN_WRITE) {
+            xqc_stream_shutdown_write(stream);
+            return 0;
+        }
+    }
     int ret;
     xqc_stream_ready_to_write(stream);
     size_t send_data_written = 0;
@@ -1832,7 +2091,12 @@ xqc_stream_send(xqc_stream_t *stream, unsigned char *send_data, size_t send_data
         }
     }
     while (offset < send_data_size || fin_only) {
-        if (pkt_type == XQC_PTYPE_SHORT_HEADER) {
+
+        /*
+         * RFC 9000 Section 4.5: the final size of a FIN without data is the
+         * current offset, within the limits already, so it uses no credit.
+         */
+        if (pkt_type == XQC_PTYPE_SHORT_HEADER && !fin_only) {
             ret = xqc_stream_do_send_flow_ctl(stream);
             if (ret) {
                 ret = -XQC_EAGAIN;
@@ -2001,30 +2265,110 @@ xqc_stream_write_buffed_data_to_packets(xqc_stream_t *stream)
     int ret;
     unsigned char fin;
 
-    xqc_list_for_each_safe(pos, next, &buff_list->write_buff_list)
+    if (stream->stream_state_send >= XQC_SEND_STREAM_ST_RESET_SENT
+        || conn->conn_state >= XQC_CONN_STATE_CLOSING)
     {
+        xqc_destroy_write_buff_list(&buff_list->write_buff_list);
+        return XQC_OK;
+    }
+
+    /* RFC 9000 4.6: defer replay for streams beyond the new stream limit. */
+    int limit_bidi = 0;
+    if (xqc_stream_exceeds_send_stream_limit(conn, stream, &limit_bidi)) {
+        xqc_conn_mark_streams_blocked(conn, limit_bidi);
+        xqc_stream_ready_to_write(stream);
+        xqc_log(conn->log, XQC_LOG_DEBUG,
+                "|pause 1RTT replay by stream limit|stream_id:%ui|bidi:%d|",
+                stream->stream_id, limit_bidi);
+        return XQC_OK;
+    }
+
+    xqc_list_for_each_safe(pos, next, &buff_list->write_buff_list) {
         write_buff = xqc_list_entry(pos, xqc_stream_write_buff_t, sw_list);
         send_data_size = write_buff->data_length;
-        offset = 0;
+        offset = write_buff->next_write_offset;
         fin = write_buff->fin;
         send_data = write_buff->sw_data;
         uint8_t fin_only = fin && send_data_size == 0;
 
         while (offset < send_data_size || fin_only) {
+            size_t   remaining = send_data_size - offset;
+            uint64_t conn_avail = conn->conn_flow_ctl.fc_max_data_can_send
+                                          > conn->conn_flow_ctl.fc_data_sent
+                                      ? conn->conn_flow_ctl.fc_max_data_can_send
+                                            - conn->conn_flow_ctl.fc_data_sent
+                                      : 0;
+            uint64_t stream_avail
+                = stream->stream_flow_ctl.fc_max_stream_data_can_send
+                          > stream->stream_send_offset
+                      ? stream->stream_flow_ctl.fc_max_stream_data_can_send
+                            - stream->stream_send_offset
+                      : 0;
+            uint64_t avail = xqc_min(conn_avail, stream_avail);
+
+            if (remaining > 0 && avail == 0) {
+                if (conn_avail == 0
+                    && !(conn->conn_flag & XQC_CONN_FLAG_DATA_BLOCKED))
+                {
+                    conn->conn_flag |= XQC_CONN_FLAG_DATA_BLOCKED;
+                    xqc_write_data_blocked_to_packet(
+                        conn, conn->conn_flow_ctl.fc_max_data_can_send);
+                }
+                if (stream_avail == 0
+                    && !(stream->stream_flag & XQC_STREAM_FLAG_DATA_BLOCKED))
+                {
+                    stream->stream_flag |= XQC_STREAM_FLAG_DATA_BLOCKED;
+                    xqc_write_stream_data_blocked_to_packet(
+                        conn, stream->stream_id,
+                        stream->stream_flow_ctl.fc_max_stream_data_can_send);
+                }
+                write_buff->next_write_offset = offset;
+                xqc_stream_ready_to_write(stream);
+                xqc_log(conn->log, XQC_LOG_DEBUG,
+                        "|pause 1RTT replay by flow control|stream_id:%ui|"
+                        "offset:%uz|conn_avail:%ui|stream_avail:%ui|",
+                        stream->stream_id, offset, conn_avail, stream_avail);
+                return XQC_OK;
+            }
+
+            if (!xqc_send_queue_can_write(conn->conn_send_queue)) {
+                conn->conn_send_queue->sndq_full = XQC_TRUE;
+                write_buff->next_write_offset = offset;
+                xqc_stream_ready_to_write(stream);
+                xqc_log(conn->log, XQC_LOG_DEBUG,
+                        "|pause 1RTT replay by sndq_full|stream_id:%ui|"
+                        "offset:%uz|",
+                        stream->stream_id, offset);
+                return XQC_OK;
+            }
+
+            size_t  chunk_len = remaining;
+            uint8_t chunk_fin = fin;
+            if (chunk_len > avail) {
+                chunk_len = (size_t)avail;
+                chunk_fin = 0;
+            }
+
             ret = xqc_write_stream_frame_to_packet(
-                conn, stream, pkt_type, fin, send_data + offset, send_data_size - offset,
-                &send_data_written);
+                conn, stream, pkt_type, chunk_fin, send_data + offset,
+                chunk_len, &send_data_written);
             if (ret) {
                 xqc_log(conn->log, XQC_LOG_ERROR,
                         "|xqc_write_stream_frame_to_packet error|");
                 return ret;
             }
             offset += send_data_written;
-            xqc_log(conn->log, XQC_LOG_DEBUG,
-                    "|resend 1RTT stream packets|stream_id:%ui|offset:%uz|fin:%d|",
-                    stream->stream_id, offset, fin);
+            write_buff->next_write_offset = offset;
+            xqc_log(
+                conn->log, XQC_LOG_DEBUG,
+                "|resend 1RTT stream packets|stream_id:%ui|offset:%uz|fin:%d|",
+                stream->stream_id, offset, chunk_fin);
             if (fin_only) {
                 break;
+            }
+            if (send_data_written == 0) {
+                xqc_stream_ready_to_write(stream);
+                return XQC_OK;
             }
         }
 
@@ -2053,8 +2397,35 @@ xqc_process_write_streams(xqc_connection_t *conn)
                     stream->stream_id, stream->stream_conn);
             continue;
         }
-        xqc_log(conn->log, XQC_LOG_DEBUG,
-                "|stream_write_notify|flag:%d|stream_id:%ui|conn:%p|cnt:%d|",
+        int limit_bidi = 0;
+        if (xqc_stream_exceeds_send_stream_limit(conn, stream, &limit_bidi)) {
+            xqc_conn_mark_streams_blocked(conn, limit_bidi);
+            continue;
+        }
+        if ((conn->conn_flag & XQC_CONN_FLAG_0RTT_REJ)
+            && !xqc_list_empty(&stream->stream_write_buff_list.write_buff_list))
+        {
+            ret = xqc_stream_write_buffed_data_to_packets(stream);
+            if (ret != XQC_OK) {
+                xqc_log(conn->log, XQC_LOG_ERROR,
+                        "|replay_0rtt_stream_data_failed|err:%d|stream_id:%ui|",
+                        ret, stream->stream_id);
+                XQC_CONN_ERR(conn, TRA_INTERNAL_ERROR);
+                continue;
+            }
+            if (!xqc_list_empty(
+                    &stream->stream_write_buff_list.write_buff_list))
+            {
+                continue;
+            }
+            xqc_stream_shutdown_write(stream);
+            if ((stream->stream_flag & XQC_STREAM_FLAG_FIN_WRITE)
+                || stream->stream_if->stream_write_notify == NULL)
+            {
+                continue;
+            }
+        }
+        xqc_log(conn->log, XQC_LOG_DEBUG, "|stream_write_notify|flag:%d|stream_id:%ui|conn:%p|cnt:%d|",
                 stream->stream_flag, stream->stream_id, stream->stream_conn, cnt++);
         if (stream->stream_if->stream_write_notify == NULL) {
             xqc_log(conn->log, XQC_LOG_ERROR,
@@ -2163,6 +2534,63 @@ xqc_destroy_write_buff(xqc_stream_write_buff_t *write_buff)
 {
     xqc_free(write_buff->sw_data);
     xqc_free(write_buff);
+}
+
+/*
+ * Release the connection-level budget held by an application stream's buffered
+ * frames before its frames_tailq is destroyed. The per-stream counter is
+ * cleared so the release is idempotent, and a broken counter invariant is
+ * logged instead of being silently ignored.
+ *
+ * Application streams only: the CRYPTO pseudo-stream shares the
+ * buffered_frame_count field but is never mirrored into the connection-level
+ * count, so this function and xqc_release_buffered_frame() MUST NOT be called
+ * for a crypto stream.
+ */
+void
+xqc_release_buffered_frames_budget(xqc_connection_t *conn, xqc_stream_t *stream)
+{
+    if (conn->buffered_stream_frame_count
+        >= stream->stream_data_in.buffered_frame_count)
+    {
+        conn->buffered_stream_frame_count
+            -= stream->stream_data_in.buffered_frame_count;
+    } else {
+        xqc_log(conn->log, XQC_LOG_ERROR,
+                "|conn buffered frame count less than "
+                "stream|conn_count:%ui|stream_count:%ui|stream_id:%ui|",
+                conn->buffered_stream_frame_count,
+                stream->stream_data_in.buffered_frame_count, stream->stream_id);
+        /*
+         * keep the aggregate count: zeroing it would drop the budget still
+         * held by other streams and silently disable the aggregate cap
+         */
+    }
+    stream->stream_data_in.buffered_frame_count = 0;
+}
+
+/*
+ * Release the connection-level budget held by a single buffered frame after
+ * its node is unlinked (e.g. consumed by xqc_stream_recv). The per-stream
+ * count is the source of truth, mirroring the paired increment in
+ * xqc_insert_stream_frame(). Application streams only (see
+ * xqc_release_buffered_frames_budget).
+ */
+void
+xqc_release_buffered_frame(xqc_connection_t *conn, xqc_stream_t *stream)
+{
+    if (stream->stream_data_in.buffered_frame_count > 0) {
+        stream->stream_data_in.buffered_frame_count--;
+        if (conn->buffered_stream_frame_count > 0) {
+            conn->buffered_stream_frame_count--;
+        } else {
+            xqc_log(conn->log, XQC_LOG_ERROR,
+                    "|conn buffered frame count "
+                    "underflow|stream_count:%ui|stream_id:%ui|",
+                    stream->stream_data_in.buffered_frame_count,
+                    stream->stream_id);
+        }
+    }
 }
 
 void

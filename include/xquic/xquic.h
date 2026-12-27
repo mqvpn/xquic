@@ -12,9 +12,10 @@
 #include "xqc_configure.h"
 #include "xquic_typedef.h"
 
-#if defined(XQC_SYS_WINDOWS) && !defined(XQC_ON_MINGW)
-#  include <winsock2.h>
-#  include <ws2tcpip.h>
+/* MinGW-w64 has the Windows socket headers, not the POSIX ones */
+#if defined(XQC_SYS_WINDOWS)
+#include <winsock2.h>
+#include <ws2tcpip.h>
 #else
 #  include <sys/socket.h>
 #  include <arpa/inet.h>
@@ -274,9 +275,10 @@ typedef void (*xqc_save_string_pt)(const char *data, size_t data_len,
 /**
  * @brief session ticket callback function
  *
- * session ticket is essential for 0-RTT connections. with the same storage requirements
- * and strategy as token. when initiating a new connection, session ticket is part of
- * xqc_conn_ssl_config_t parameter
+ * session ticket is essential for 0-RTT connections. with the same storage requirements and
+ * strategy as token. when initiating a new connection, session ticket is part of
+ * xqc_conn_ssl_config_t parameter. a ticket that does not allow early data
+ * is delivered too: it resumes the session, without 0-RTT.
  */
 typedef xqc_save_string_pt xqc_save_session_pt;
 
@@ -731,7 +733,8 @@ typedef struct xqc_transport_callbacks_s {
     xqc_save_trans_param_pt save_tp_cb;
 
     /**
-     * tls certificate verify callback. REQUIRED for client
+     * tls certificate verify callback. OPTIONAL for client. Without it, a
+     * certificate chain that fails verification is always rejected
      */
     xqc_cert_verify_pt cert_verify_cb;
 
@@ -961,6 +964,7 @@ typedef enum {
  */
 typedef struct xqc_cc_params_s {
     uint32_t customize_on;
+    /** BBRv3 uses a fixed initial window of 10 x 1200 bytes. */
     uint32_t init_cwnd;
     uint32_t min_cwnd;
     uint32_t expect_bw;
@@ -1094,6 +1098,19 @@ typedef struct xqc_congestion_control_callback_s {
 
 #ifdef XQC_ENABLE_RENO
 XQC_EXPORT_PUBLIC_API XQC_EXTERN const xqc_cong_ctrl_callback_t xqc_reno_cb;
+#endif
+#ifdef XQC_ENABLE_BBR3
+/* Experimental RTT exits for STARTUP and ProbeBW UP. */
+#define XQC_BBR3_FLAG_DELAY_EXIT 0x100u
+#define XQC_BBR3_FLAG_HYSTART    0x200u
+#define XQC_BBR3_FLAG_FEEDBACK   0x400u
+#define XQC_BBR3_FLAG_PTO_SEED   0x800u
+#define XQC_BBR3_FLAG_RANGES     0x1000u
+/* Independent exits. DELAY_EXIT still enables both. */
+#define XQC_BBR3_FLAG_DELAY_STARTUP 0x2000u
+#define XQC_BBR3_FLAG_DELAY_UP      0x4000u
+#define XQC_BBR3_FLAG_RAPID         0x8000u
+XQC_EXPORT_PUBLIC_API XQC_EXTERN const xqc_cong_ctrl_callback_t xqc_bbr3_cb;
 #endif
 #ifdef XQC_ENABLE_BBR2
 XQC_EXPORT_PUBLIC_API XQC_EXTERN const xqc_cong_ctrl_callback_t xqc_bbr2_cb;
@@ -1448,9 +1465,12 @@ typedef struct xqc_conn_ssl_config_s {
 
 typedef struct xqc_linger_s {
     /** close connection after all data sent and acked, default: 0 */
-    uint32_t linger_on;
-    /** 3*PTO if linger_timeout is 0 */
-    xqc_usec_t linger_timeout;
+    uint32_t                    linger_on;
+    /**
+     * the longest wait after xqc_conn_close. If 0, the wait ends after 3*PTO
+     * without an acknowledgment of new packets
+     */
+    xqc_usec_t                  linger_timeout; 
 } xqc_linger_t;
 
 typedef enum {
@@ -1464,6 +1484,8 @@ typedef enum {
     XQC_FEC_02 = 0x02,
 } xqc_fec_version_t;
 
+
+#define XQC_ACK_EXT_FEATURE_BIT_RECV_TS 2
 
 /**
  * @brief structures of connection settings
@@ -1495,8 +1517,21 @@ typedef struct xqc_conn_settings_s {
      */
     uint32_t max_stream_unsent_packets;
     /**
-     * Max buffered out-of-order STREAM frame nodes per stream (reassembly
-     * cap, CWE-770 mitigation per RFC 9000 §21.7).
+     * Cap on DATAGRAM packets written but not sent yet, checked before a
+     * DATAGRAM write. 0 (default) = no cap. At the cap, the datagram send
+     * calls return -XQC_EAGAIN, and dgram_write_notify is called once half
+     * of them have been sent. Datagrams have no flow control, so without a
+     * cap a sender faster than the paths fills the send queue up to
+     * sndq_packets_used_max, and every later packet waits behind it. Only
+     * DATAGRAM packets count, so stream data waiting behind its own cap
+     * (max_stream_unsent_packets) does not hold datagrams back.
+     */
+    uint32_t max_dgram_unsent_packets;
+    /**
+     * Max buffered STREAM frame nodes per stream (reassembly cap, CWE-770
+     * mitigation per RFC 9000 §21.7). The cap counts every node the
+     * application has not read yet, not only out-of-order ones; adjacent
+     * non-empty frames that fit in 2048 bytes together share a node.
      *
      * 0 selects the built-in two-tier default: past 8192 nodes the density
      * budget charges 256 bytes of payload for every buffered node except one
@@ -1640,17 +1675,29 @@ typedef struct xqc_conn_settings_s {
      * NOTE: the minimal rate limitation is (63000/RTT) Bps. For instance, if RTT is 60ms,
      * the minimal valid rate limitation is about 1MBps. Any recv_rate_bytes_per_sec less
      * than the minimal valid rate limitation will not be guaranteed.
+     * With enable_stream_rate_limit or max_body_buf_per_stream non-zero, the
+     * connection receive window never shrinks: after an RTT spike it stays as
+     * large as the spike made it, up to 16 MiB.
      * default: 0 (no limitation).
      */
     uint64_t recv_rate_bytes_per_sec;
 
     /**
      * The switch to enable stream-level recv rate throttling. Default: off (0)
+     * Turning it on also keeps the connection receive window from shrinking.
+     * See recv_rate_bytes_per_sec.
+     * With recv_rate_bytes_per_sec also set, a rate-limited stream's receive
+     * window is capped at its share of the connection receive window
+     * (connection window * stream rate / recv_rate_bytes_per_sec).
      */
     uint8_t enable_stream_rate_limit;
 
     /**
      * initial recv window. Default: 0 (use the internal default value)
+     * With enable_stream_rate_limit, also the smallest window of a
+     * rate-limited stream; to stay within the share, set it to at most
+     * 63000 (the smallest connection window) * stream rate /
+     * recv_rate_bytes_per_sec.
      */
     uint32_t init_recv_window;
 
@@ -1706,10 +1753,20 @@ typedef struct xqc_conn_settings_s {
      * 0: (default) connection level
      * 1: stream level, only be applied to MOQ
      */
-    xqc_fec_level_e fec_level;
-    uint64_t extended_ack_features;
-    uint64_t max_receive_timestamps_per_ack;
-    uint64_t receive_timestamps_exponent;
+    xqc_fec_level_e             fec_level;
+    /**
+     * Set XQC_ACK_EXT_FEATURE_BIT_RECV_TS to enable receive timestamps.
+     * Prefer draft-ietf-quic-receive-ts-04, with ACK_EXTENDED fallback
+     * for legacy single-path peers. Disabled by default.
+     */
+    uint64_t                    extended_ack_features;
+    /**
+     * Maximum timestamps to receive per ACK. Clamped to 63. Zero allows
+     * sending reports to a requesting peer without receiving reports.
+     */
+    uint64_t                    max_receive_timestamps_per_ack;
+    /** Requested timestamp granularity in 2^exponent us (0..20). */
+    uint64_t                    receive_timestamps_exponent;
 
     uint8_t disable_pn_skipping;
 
@@ -1864,6 +1921,66 @@ typedef struct xqc_conn_settings_s {
     uint8_t                     defer_send_flush;
     /* draft-ietf-quic-reliable-stream-reset-09 Section 3; default off. */
     xqc_bool_t                  enable_reset_stream_at;
+
+    /**
+     * Per-request limit, in bytes, on HTTP/3 DATA payload that the HTTP/3 layer
+     * has read but the application has not yet taken with
+     * xqc_h3_request_recv_body(); bytes held while the request waits for QPACK
+     * updates count too. 0, the default, means no limit.
+     *
+     * At the limit the request is no longer read (checked before each read, so
+     * it can overshoot by one read, at most 4 KiB) until the application drains
+     * it to a quarter of the limit. Its stream credit is held back meanwhile,
+     * so the peer can send only what it was already granted. A request is not
+     * paused once its FIN is read, after a RESET_STREAM, or once the reliable
+     * part of a RESET_STREAM_AT is read. Set max_blocked_buf_per_stream to at
+     * least this limit plus 4 KiB, or a QPACK-blocked request can hit that
+     * limit's connection error first.
+     *
+     * While this is non-zero, a request closed with xqc_h3_request_close() is
+     * read and dropped: the application normally gets only the close
+     * notification, and the QPACK decoder sends Stream Cancellation once, as a
+     * best effort, unless the connection is closing or the decoder's maximum
+     * table capacity is 0 (RFC 9204 Sections 2.2.2.2, 4.4.2). An application
+     * that stops taking a request's body must close the request. A request
+     * whose stream closed while it waited for QPACK is not discarded, and its
+     * replay can still notify the application.
+     *
+     * Independent of this setting, connection credit is extended net of bytes
+     * received but not yet read (RFC 9000 Section 4.2), and a peer's
+     * RESET_STREAM returns its unread bytes (Section 4.5). With this setting or
+     * enable_stream_rate_limit the connection window never shrinks
+     * (Section 4.1).
+     *
+     * Limits. With the default caps and a stream window of at most 16 MiB,
+     * contiguous non-empty frames sent into a paused request cannot reach the
+     * transport's per-stream frame cap (8192 nodes averaging under 256 bytes,
+     * 32768 in any case) before the stream's credit is used, because adjacent
+     * frames share a node. Frames separated by holes (for example while
+     * reordered packets are in flight), overlapping frames and empty frames
+     * stay one node each and can still reach it. Further frames for the
+     * request are then refused, in practice every one: each packet carrying
+     * one is not acknowledged and loses the frames after it, DATAGRAMs
+     * included, until the request drains or is closed. When the connection
+     * window is smaller than a stream's (is_interop_mode or
+     * recv_rate_bytes_per_sec), one paused request can stall every other
+     * stream on the connection until it drains or is closed.
+     *
+     * ABI: appended last; source-compatible, not binary-compatible with callers
+     * built against the previous header.
+     */
+    size_t                      max_body_buf_per_stream;
+
+    /**
+     * Maximum number of buffered STREAM frame nodes across all application
+     * streams on this connection (RFC 9000 Section 21.7). The count includes
+     * out-of-order frames and in-order frames awaiting application reads;
+     * a frame past the limit closes the connection. The connection receive
+     * window is limited to 512 bytes per node (32 MiB at the default), which
+     * contiguous data fills with about half this many nodes.
+     * A value of 0 uses the engine default (initially 65536 nodes).
+     */
+    uint64_t                    max_buffered_stream_frames;
 } xqc_conn_settings_t;
 
 
@@ -2031,8 +2148,12 @@ xqc_engine_t *xqc_engine_create(xqc_engine_type_t engine_type,
 
 /**
  * @brief destroy engine. this is called after all connections are destroyed \n
- * NOTICE: MUST NOT be called in any xquic callback functions, for this function will
- * destroy engine immediately, result in segmentation fault.
+ * NOTICE: MUST NOT be called in any xquic callback functions, for this function will destroy engine
+ * immediately, result in segmentation fault. For the same reason it MUST NOT be
+ * called from a signal handler: a signal can interrupt xquic at any point, and
+ * xquic is not async-signal-safe. Let the handler only wake the event loop in
+ * an async-signal-safe way (a self-pipe, or libevent's signal events), and
+ * destroy the engine once the loop has returned.
  */
 XQC_EXPORT_PUBLIC_API
 void xqc_engine_destroy(xqc_engine_t *engine);
@@ -2326,14 +2447,17 @@ void xqc_conn_unset_pkt_filter_callback(xqc_connection_t *conn);
 
 
 /**
- * @brief get public local transport settings.
+ * @brief get public local transport settings: the local
+ * max_datagram_frame_size and the connection's datagram_redundancy, or all
+ * zero when conn is NULL.
  */
 XQC_EXPORT_PUBLIC_API
 xqc_conn_public_local_trans_settings_t
 xqc_conn_get_public_local_trans_settings(xqc_connection_t *conn);
 
 /**
- * @brief set public local transport settings
+ * @brief set public local transport settings. Only max_datagram_frame_size
+ * is applied.
  */
 XQC_EXPORT_PUBLIC_API
 void xqc_conn_set_public_local_trans_settings(
