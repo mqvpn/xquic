@@ -883,8 +883,8 @@ grep_err_log
 
 # ── WLB at both ends: the client's only path fails silently for 2 s, long
 # enough for each end to have blackholed it, then comes back (case IDs
-# 1332/1333). Each end then sends only WLB's PING probes, and gets the path
-# back once the other end acknowledges one. The client sends a datagram
+# 1332/1333). Each end then sends only probes, WLB's PINGs and its PTO
+# probes, and gets the path back once the other end acknowledges one. The client sends a datagram
 # every 20 ms and the server echoes it; resume_ms is the time from the end
 # of the outage to the first echo.
 # 1332: ACK_MP frames go on any path, through the scheduler

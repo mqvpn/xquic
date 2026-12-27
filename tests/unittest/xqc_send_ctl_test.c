@@ -3430,20 +3430,27 @@ xqc_test_send_ctl_ack_mp_packet(xqc_connection_t *conn,
     return po;
 }
 
-/* is po on the schedule buffer of type send_type of path? */
+/* is po on the list head? */
 static xqc_bool_t
-xqc_test_send_ctl_scheduled_on(xqc_path_ctx_t *path, xqc_send_type_t send_type,
-                               xqc_packet_out_t *po)
+xqc_test_send_ctl_on_list(xqc_list_head_t *head, xqc_packet_out_t *po)
 {
     xqc_list_head_t *pos;
 
-    xqc_list_for_each(pos, &path->path_schedule_buf[send_type])
+    xqc_list_for_each(pos, head)
     {
         if (xqc_list_entry(pos, xqc_packet_out_t, po_list) == po) {
             return XQC_TRUE;
         }
     }
     return XQC_FALSE;
+}
+
+/* is po on the schedule buffer of type send_type of path? */
+static xqc_bool_t
+xqc_test_send_ctl_scheduled_on(xqc_path_ctx_t *path, xqc_send_type_t send_type,
+                               xqc_packet_out_t *po)
+{
+    return xqc_test_send_ctl_on_list(&path->path_schedule_buf[send_type], po);
 }
 
 /*
@@ -3477,6 +3484,39 @@ xqc_test_send_ctl_ack_mp_any_path_all_blackholed(void)
     CU_ASSERT(ack->po_path_id == p1->path_id);
     CU_ASSERT(!xqc_test_send_ctl_scheduled_on(p0, XQC_SEND_TYPE_NORMAL, ping));
     CU_ASSERT(!xqc_test_send_ctl_scheduled_on(p1, XQC_SEND_TYPE_NORMAL, ping));
+
+    xqc_test_pair_destroy(pair);
+}
+
+/*
+ * An ACK_MP for the packets of a frozen path, with the other path
+ * blackholed, stays queued: no packet goes on a frozen path, with or
+ * without mp_ack_on_any_path.
+ */
+void
+xqc_test_send_ctl_ack_mp_any_path_frozen_path(void)
+{
+    xqc_test_pair_t  *pair = xqc_test_send_ctl_wlb_ack_any_pair();
+    xqc_connection_t *conn = pair->client.conn;
+    xqc_path_ctx_t   *p0 = conn->conn_initial_path;
+    xqc_path_ctx_t   *p1 = xqc_conn_find_path_by_path_id(conn, 1);
+    xqc_packet_out_t *ack;
+
+    CU_ASSERT_PTR_NOT_NULL_FATAL(p1);
+    CU_ASSERT_FATAL(xqc_set_application_path_status(
+                        p1, XQC_APP_PATH_STATUS_FROZEN, XQC_TRUE)
+                    == XQC_OK);
+    p0->path_send_ctl->ctl_pto_count = 3;
+
+    ack = xqc_test_send_ctl_ack_mp_packet(conn, p1);
+    xqc_conn_schedule_packets_to_paths(conn);
+
+    CU_ASSERT(xqc_test_send_ctl_on_list(
+        &conn->conn_send_queue->sndq_send_packets_high_pri, ack));
+    CU_ASSERT(!xqc_test_send_ctl_scheduled_on(p0, XQC_SEND_TYPE_NORMAL_HIGH_PRI,
+                                              ack));
+    CU_ASSERT(!xqc_test_send_ctl_scheduled_on(p1, XQC_SEND_TYPE_NORMAL_HIGH_PRI,
+                                              ack));
 
     xqc_test_pair_destroy(pair);
 }

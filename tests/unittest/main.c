@@ -1845,6 +1845,8 @@ main(int argc, char *argv[])
         || !CU_add_test(pSuite,
                         "xqc_test_send_ctl_ack_mp_any_path_all_blackholed",
                         xqc_test_send_ctl_ack_mp_any_path_all_blackholed)
+        || !CU_add_test(pSuite, "xqc_test_send_ctl_ack_mp_any_path_frozen_path",
+                        xqc_test_send_ctl_ack_mp_any_path_frozen_path)
         || !CU_add_test(pSuite, "xqc_test_send_ctl_ack_mp_any_path_live_path",
                         xqc_test_send_ctl_ack_mp_any_path_live_path)
         /* RFC 9000 14.4: no congestion reaction to a lost PMTU probe */

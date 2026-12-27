@@ -613,8 +613,9 @@ static void xqc_client_ready_to_create_path(const xqc_cid_t *cid, void *conn_use
  * WLB at both ends, for XQC_TEST_WLB_ALL_OUTAGE_US, long enough for each end
  * to have its path blackholed; the client's own packets are lost only from
  * XQC_TEST_WLB_ALL_SENDS_US on, so that the server has echoes in flight that
- * are never acknowledged. Each end then sends only WLB's PING probes, and
- * the path is back for it once the other end acknowledges one.
+ * are never acknowledged. Each end then sends only probes, WLB's PINGs and
+ * its PTO probes, and the path is back for it once the other end
+ * acknowledges one.
  *   1332: ACK_MP frames go on any path (mp_ack_on_any_path), through the
  *         scheduler.
  *   1333: they go on the path they acknowledge, xquic's default.
@@ -8208,7 +8209,8 @@ int main(int argc, char *argv[]) {
 
     /*
      * cases 1332-1333: a connection that does not come back ends at its
-     * idle timeout, 2 s after the report, instead of 120 s later
+     * idle timeout, about 8 s after the client closes it, instead of 120 s
+     * later
      */
     if (xqc_client_wlb_all_case()) {
         conn_settings.scheduler_callback = xqc_wlb_scheduler_cb;
