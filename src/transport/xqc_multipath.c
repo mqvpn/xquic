@@ -143,12 +143,13 @@ xqc_conn_is_path_abandoned(xqc_connection_t *conn, uint64_t path_id)
 xqc_int_t
 xqc_conn_update_curr_max_path_id(xqc_connection_t *conn)
 {
-    uint64_t new_max = xqc_min(conn->local_max_path_id,
-                               conn->remote_max_path_id);
+    uint64_t new_max
+        = xqc_min(conn->local_max_path_id, conn->remote_max_path_id);
 
     if (new_max > conn->curr_max_path_id) {
         if (xqc_conn_add_path_cid_sets(conn, conn->curr_max_path_id + 1,
-                                       new_max) != XQC_OK)
+                                       new_max)
+            != XQC_OK)
         {
             return -XQC_EMALLOC;
         }
@@ -1414,9 +1415,11 @@ xqc_conn_create_path(xqc_engine_t *engine, const xqc_cid_t *scid, uint64_t *new_
         xqc_usec_t pto = xqc_conn_get_max_pto(conn);
         if (conn->last_paths_blocked_sent_us == 0
             || (now - conn->last_paths_blocked_sent_us) >= pto) {
-            /* §4.7: the limit the peer set (its initial_max_path_id or
+            /*
+             * §4.7: the limit the peer set (its initial_max_path_id or
              * latest MAX_PATH_ID), not ours; a value above the maximum it
-             * advertised is a PROTOCOL_VIOLATION there */
+             * advertised is a PROTOCOL_VIOLATION there
+             */
             uint64_t observed_cap = conn->remote_max_path_id;
             if (xqc_write_paths_blocked_frame_to_packet(conn, observed_cap) == XQC_OK) {
                 conn->last_paths_blocked_sent_us = now;

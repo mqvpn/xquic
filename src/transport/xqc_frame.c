@@ -3222,7 +3222,7 @@ xqc_int_t
 xqc_process_max_path_id_frame(xqc_connection_t *conn, xqc_packet_in_t *packet_in)
 {
     xqc_int_t ret = XQC_ERROR;
-    uint64_t max_path_id;
+    uint64_t  max_path_id;
 
     ret = xqc_parse_max_path_id_frame(packet_in, &max_path_id);
     if (ret != XQC_OK) {

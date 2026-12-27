@@ -309,7 +309,7 @@ typedef struct {
 static xqc_key_update_stale_test_t xqc_key_update_stale_test;
 
 #define XQC_DEMO_INTERFACE_MAX_LEN 64
-#define XQC_DEMO_MAX_PATH_COUNT    16
+#define XQC_DEMO_MAX_PATH_COUNT 16
 #define MAX_HEADER_KEY_LEN 128
 #define MAX_HEADER_VALUE_LEN 4096
 

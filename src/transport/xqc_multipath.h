@@ -393,10 +393,12 @@ typedef enum {
 xqc_max_path_id_validation_t xqc_validate_max_path_id(xqc_connection_t *conn,
                                                       uint64_t value);
 
-/* Raise curr_max_path_id to the lower of local_max_path_id and
+/*
+ * Raise curr_max_path_id to the lower of local_max_path_id and
  * remote_max_path_id after either grew, adding the connection ID sets of
  * the path IDs this makes usable. Returns -XQC_EMALLOC, curr_max_path_id
- * unchanged, when a set cannot be allocated. */
+ * unchanged, when a set cannot be allocated.
+ */
 xqc_int_t xqc_conn_update_curr_max_path_id(xqc_connection_t *conn);
 
 /* draft-21 §3.2.1 / §4.6 mp21 L2 — MAX_PATH_ID credit grant.
@@ -411,7 +413,8 @@ xqc_int_t xqc_conn_update_curr_max_path_id(xqc_connection_t *conn);
  * servers set, so a client mirroring a server's grant is not limited. */
 #define XQC_MAX_PATH_ID_MIRROR_DEFAULT   128
 
-/* Evaluate whether a MAX_PATH_ID credit grant should fire on receipt of
+/*
+ * Evaluate whether a MAX_PATH_ID credit grant should fire on receipt of
  * PATHS_BLOCKED. Side-effects: when the grant fires, advances
  * conn->local_max_path_id, then curr_max_path_id with the connection ID
  * sets of the path IDs granted (xqc_conn_update_curr_max_path_id), and
@@ -422,7 +425,8 @@ xqc_int_t xqc_conn_update_curr_max_path_id(xqc_connection_t *conn);
  *
  * Caller is responsible for emitting the MAX_PATH_ID frame when the
  * return value is non-zero. Splitting state mutation from emission lets
- * tests exercise the gate without a fully-wired send queue. */
+ * tests exercise the gate without a fully-wired send queue.
+ */
 uint64_t xqc_try_grant_max_path_id(xqc_connection_t *conn);
 
 /* draft-21 §3.1: zero-length CIDs are forbidden once multipath is
