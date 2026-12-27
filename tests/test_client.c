@@ -144,12 +144,13 @@ printf_null(const char *format, ...)
 #define XQC_TEST_CASE_HQ_REQUEST_DELAYED_FIN 1703
 /*
  * the min_rtt window of BBR (818, 819) or BBRv2 (820, 821) expires while the
- * server holds the ACK of a lone PING (818, 820) or of two PINGs (819, 821)
+ * server holds the ACK of every PING and reports the hold (818, 820) or an
+ * eighth of it (819, 821) in the ACK Delay field
  */
-#define XQC_TEST_CASE_BBR_MIN_RTT_LONE_DELAYED_ACK 818
-#define XQC_TEST_CASE_BBR_MIN_RTT_PAIR_DELAYED_ACK 819
-#define XQC_TEST_CASE_BBR2_MIN_RTT_LONE_DELAYED_ACK 820
-#define XQC_TEST_CASE_BBR2_MIN_RTT_PAIR_DELAYED_ACK 821
+#define XQC_TEST_CASE_BBR_MIN_RTT_REPORTED_HOLD 818
+#define XQC_TEST_CASE_BBR_MIN_RTT_UNREPORTED_HOLD 819
+#define XQC_TEST_CASE_BBR2_MIN_RTT_REPORTED_HOLD 820
+#define XQC_TEST_CASE_BBR2_MIN_RTT_UNREPORTED_HOLD 821
 
 static xqc_bool_t xqc_client_is_hq_case(void);
 
@@ -317,17 +318,16 @@ typedef struct {
 static xqc_key_update_stale_test_t xqc_key_update_stale_test;
 
 /*
- * Cases 818-821: once the echo request is done, a PING every 100 ms, or two
- * at once in 819 and 821, for a second longer than the min_rtt window of BBR
- * (10 s) or BBRv2 (2.5 s). The server acknowledges them on its ACK timer
- * alone, so the RTT sample of every ACK holds that delay.
+ * Cases 818-821: once the echo request is done, a PING every 100 ms for a
+ * second longer than the min_rtt window of BBR (10 s) or BBRv2 (2.5 s). The
+ * server acknowledges each on its ACK timer, so the RTT sample of every ACK
+ * holds that delay.
  */
 typedef struct {
     struct event *ev_ping;
     user_conn_t  *user_conn;
     xqc_usec_t    start_time;
     xqc_usec_t    duration;
-    int           pings_per_tick;
     int           pings;
 } xqc_min_rtt_window_test_t;
 
@@ -5642,8 +5642,8 @@ xqc_client_request_read_notify(xqc_h3_request_t *h3_request, xqc_request_notify_
 static xqc_bool_t
 xqc_client_is_min_rtt_window_case(void)
 {
-    return g_test_case >= XQC_TEST_CASE_BBR_MIN_RTT_LONE_DELAYED_ACK
-           && g_test_case <= XQC_TEST_CASE_BBR2_MIN_RTT_PAIR_DELAYED_ACK;
+    return g_test_case >= XQC_TEST_CASE_BBR_MIN_RTT_REPORTED_HOLD
+           && g_test_case <= XQC_TEST_CASE_BBR2_MIN_RTT_UNREPORTED_HOLD;
 }
 
 static void
@@ -5652,21 +5652,17 @@ xqc_client_min_rtt_window_ping(int fd, short what, void *arg)
     xqc_min_rtt_window_test_t *test = (xqc_min_rtt_window_test_t *)arg;
     xqc_usec_t                 elapsed = xqc_now() - test->start_time;
     struct timeval             tv = {0, 100000};
-    xqc_int_t                  ret;
-    int                        i;
 
     if (elapsed >= test->duration) {
-        printf("[min-rtt-window]|pings:%d|per_tick:%d|elapsed_ms:%" PRIu64
-               "|\n",
-               test->pings, test->pings_per_tick, elapsed / 1000);
+        printf("[min-rtt-window]|pings:%d|elapsed_ms:%" PRIu64 "|\n",
+               test->pings, elapsed / 1000);
         return;
     }
 
-    for (i = 0; i < test->pings_per_tick; i++) {
-        ret = xqc_h3_conn_send_ping(ctx.engine, &test->user_conn->cid, NULL);
-        if (ret == XQC_OK) {
-            test->pings++;
-        }
+    if (xqc_h3_conn_send_ping(ctx.engine, &test->user_conn->cid, NULL)
+        == XQC_OK)
+    {
+        test->pings++;
     }
     event_add(test->ev_ping, &tv);
 }
@@ -5676,17 +5672,14 @@ xqc_client_min_rtt_window_start(user_conn_t *user_conn)
 {
     xqc_min_rtt_window_test_t *test = &xqc_min_rtt_window_test;
     struct timeval             tv = {0, 100000};
-    xqc_bool_t                 bbr2, pair;
+    xqc_bool_t                 bbr2;
 
-    bbr2 = g_test_case >= XQC_TEST_CASE_BBR2_MIN_RTT_LONE_DELAYED_ACK;
-    pair = g_test_case == XQC_TEST_CASE_BBR_MIN_RTT_PAIR_DELAYED_ACK
-           || g_test_case == XQC_TEST_CASE_BBR2_MIN_RTT_PAIR_DELAYED_ACK;
+    bbr2 = g_test_case >= XQC_TEST_CASE_BBR2_MIN_RTT_REPORTED_HOLD;
 
     test->user_conn = user_conn;
     test->start_time = xqc_now();
     /* the min_rtt window, 10 s or 2.5 s, and a second */
     test->duration = (bbr2 ? 2500000 : 10000000) + 1000000;
-    test->pings_per_tick = pair ? 2 : 1;
     test->ev_ping = event_new(eb, -1, 0, xqc_client_min_rtt_window_ping, test);
     event_add(test->ev_ping, &tv);
 }

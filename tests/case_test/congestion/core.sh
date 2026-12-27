@@ -495,21 +495,25 @@ fi
 grep_err_log
 }
 
-# Recovery: an expired min_rtt window of BBR and BBRv2 skips the RTT sample
-# of the delayed ACK of a lone packet, which holds the peer's ACK timer, but
-# takes that of the delayed ACK of two packets (case IDs 818-821). After its
+# Recovery: the min_rtt filters of BBR and BBRv2 take RTT samples less the
+# ACK Delay that the peer reported for them, so a held ACK does not put the
+# peer's ACK timer into min_rtt when the window expires, but a hold that the
+# peer does not report stays in the sample (case IDs 818-821). After its
 # echo request, the client pings the idle connection for a second longer
-# than the window, one PING at a time or two at once, and the server holds
-# every ACK for 49 ms: a lone packet with its ACK timer, two of them with an
-# ACK frequency of 3 (see test_server.c).
+# than the window, and the server holds every ACK for 49 ms, on its ACK
+# timer, and reports the hold or an eighth of it (see test_server.c).
 
 # Check the client log of such a case. A held sample is the RTT sample of an
 # ACK whose ACK Delay is the timer granularity (1 ms) or more and that took
 # half the hold or more; count those that came more than the window ($2, in
 # us) after the last sample of an ACK sent at once, and read BBR's min_rtt
 # in the "bbr on ack" lines from the first held sample on, before and after
-# the window expired. min_rtt stays below half the hold before; after, with
-# $3 "skip" it stays there, with "take" it takes a held sample.
+# the window expired. The window starts again at a sample that the filter
+# takes, which need not be the last of the samples of ACKs sent at once, so
+# the lines of a held sample that came between the window after the first
+# and the window after the last of those samples count for neither. min_rtt
+# stays below half the hold before; after, with $3 "keep" it stays there,
+# with "take" it takes a held sample.
 case_congestion_core_check_min_rtt_window()
 {
 LC_ALL=C awk -F'|' -v window="$2" -v want="$3" -v hold=49000 '
@@ -534,21 +538,31 @@ function line_time(    t) {
 index($0, "|after update rtt|") {
     now = line_time()
     if (field("ack_delay:") + 0 < 1000) {
+        if (!prompt_run) {
+            first_prompt = now
+            prompt_run = 1
+        }
         prompt = now
         prompt_seen = 1
     } else if (prompt_seen && field("latest_rtt:") + 0 >= hold / 2) {
+        prompt_run = 0
         held++
         if (now > prompt + window) {
             expired++
+            phase = "after"
+        } else if (now > first_prompt + window) {
+            phase = "unknown"
+        } else {
+            phase = "before"
         }
     }
     next
 }
 index($0, "|bbr on ack|") && held {
     min_rtt = field("min_rtt:") + 0
-    if (!expired) {
+    if (phase == "before") {
         before = min_rtt > before ? min_rtt : before
-    } else {
+    } else if (phase == "after") {
         after = min_rtt > after ? min_rtt : after
     }
 }
@@ -556,7 +570,7 @@ END {
     printf "held:%d expired:%d min_rtt_before:%d min_rtt_after:%d\n", \
         held, expired, before, after
     if (expired < 5 || before >= hold / 2 \
-        || (want == "skip" && after >= hold / 2) \
+        || (want == "keep" && after >= hold / 2) \
         || (want == "take" && after < hold / 2)) {
         exit 1
     }
@@ -592,35 +606,36 @@ fi
 grep_err_log
 }
 
-case_congestion_core_bbr_expired_min_rtt_skips_lone_delayed_ack()
+case_congestion_core_bbr_expired_min_rtt_drops_reported_hold()
 {
-# 818 happy path: every ACK that the expired window of BBR (10 s) meets
-# acknowledges one PING after 49 ms, and min_rtt keeps the path's RTT.
+# 818 happy path: every sample that the expired window of BBR (10 s) meets
+# holds the 49 ms that the ACK Delay field reports, and min_rtt keeps the
+# path's RTT.
 case_congestion_core_min_rtt_window \
-    bbr_expired_min_rtt_skips_lone_delayed_ack 818 bbr 10000000 skip
+    bbr_expired_min_rtt_drops_reported_hold 818 bbr 10000000 keep
 }
 
-case_congestion_core_bbr_expired_min_rtt_takes_delayed_ack_of_two()
+case_congestion_core_bbr_expired_min_rtt_keeps_unreported_hold()
 {
-# 819 abnormal path: the ACKs, as late, acknowledge two PINGs each, and the
-# expired window takes one: min_rtt follows the delayed sample, as it did
-# for every sample before the guard.
+# 819 abnormal path: the ACK Delay field reports an eighth of the hold, and
+# the expired window takes the rest of it: min_rtt follows the held sample,
+# as it did for every sample before the change.
 case_congestion_core_min_rtt_window \
-    bbr_expired_min_rtt_takes_delayed_ack_of_two 819 bbr 10000000 take
+    bbr_expired_min_rtt_keeps_unreported_hold 819 bbr 10000000 take
 }
 
-case_congestion_core_bbr2_expired_min_rtt_skips_lone_delayed_ack()
+case_congestion_core_bbr2_expired_min_rtt_drops_reported_hold()
 {
 # 820 happy path, BBRv2 and its 2.5 s window
 case_congestion_core_min_rtt_window \
-    bbr2_expired_min_rtt_skips_lone_delayed_ack 820 bbr2 2500000 skip
+    bbr2_expired_min_rtt_drops_reported_hold 820 bbr2 2500000 keep
 }
 
-case_congestion_core_bbr2_expired_min_rtt_takes_delayed_ack_of_two()
+case_congestion_core_bbr2_expired_min_rtt_keeps_unreported_hold()
 {
 # 821 abnormal path, BBRv2 and its 2.5 s window
 case_congestion_core_min_rtt_window \
-    bbr2_expired_min_rtt_takes_delayed_ack_of_two 821 bbr2 2500000 take
+    bbr2_expired_min_rtt_keeps_unreported_hold 821 bbr2 2500000 take
 }
 
 case_test_case "BBR" --id native --mode self-reporting --run case_congestion_core_BBR
@@ -643,10 +658,10 @@ case_test_case "sengmmsg_with_10_percent_loss" --id native --mode self-reporting
 case_test_case "max_pkt_out_size" --id native --mode self-reporting --run case_congestion_core_max_pkt_out_size
 case_test_case "lost_pmtud_probe_no_congestion_event" --id 804 --mode self-reporting --run case_congestion_core_lost_pmtud_probe_no_congestion_event
 case_test_case "lost_data_packet_congestion_event" --id 805 --mode self-reporting --run case_congestion_core_lost_data_packet_congestion_event
-case_test_case "bbr_expired_min_rtt_skips_lone_delayed_ack" --id 818 --mode self-reporting --run case_congestion_core_bbr_expired_min_rtt_skips_lone_delayed_ack
-case_test_case "bbr_expired_min_rtt_takes_delayed_ack_of_two" --id 819 --mode self-reporting --run case_congestion_core_bbr_expired_min_rtt_takes_delayed_ack_of_two
-case_test_case "bbr2_expired_min_rtt_skips_lone_delayed_ack" --id 820 --mode self-reporting --run case_congestion_core_bbr2_expired_min_rtt_skips_lone_delayed_ack
-case_test_case "bbr2_expired_min_rtt_takes_delayed_ack_of_two" --id 821 --mode self-reporting --run case_congestion_core_bbr2_expired_min_rtt_takes_delayed_ack_of_two
+case_test_case "bbr_expired_min_rtt_drops_reported_hold" --id 818 --mode self-reporting --run case_congestion_core_bbr_expired_min_rtt_drops_reported_hold
+case_test_case "bbr_expired_min_rtt_keeps_unreported_hold" --id 819 --mode self-reporting --run case_congestion_core_bbr_expired_min_rtt_keeps_unreported_hold
+case_test_case "bbr2_expired_min_rtt_drops_reported_hold" --id 820 --mode self-reporting --run case_congestion_core_bbr2_expired_min_rtt_drops_reported_hold
+case_test_case "bbr2_expired_min_rtt_keeps_unreported_hold" --id 821 --mode self-reporting --run case_congestion_core_bbr2_expired_min_rtt_keeps_unreported_hold
 
 if case_test_is_discovery; then
     case_test_run
