@@ -1461,7 +1461,7 @@ wlb_test_invoke_frames(wlb_test_fixture_t *f, xqc_frame_type_bit_t types,
 
 /*
  * During the handshake a client's PTO count only grows until the server has
- * acknowledged a Handshake packet (RFC 9002 Section 6.2.1). Past
+ * acknowledged a Handshake packet (RFC 9002 Appendix A.8). Past
  * WLB_PTO_EVICT_THRESH, its only path still takes the handshake and its
  * ACKs, within its cwnd, instead of holding them until a backed-off PTO.
  */

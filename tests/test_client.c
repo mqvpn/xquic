@@ -863,7 +863,8 @@ xqc_client_mtu_dropped(const unsigned char *buf, size_t size)
  *         CONNECTION_CLOSE is lost too.
  * The connection must end with its closing period, not with the idle
  * timeout, XQC_TEST_WLB_CLOSE_IDLE_MS. The 10 ms initial RTT gets 1330 to
- * its third PTO in about 0.2 s.
+ * its third PTO in about 0.2 s: 30, 60 and 120 ms, as an Initial PTO has no
+ * max_ack_delay (RFC 9002 Section 6.2.1).
  */
 #define XQC_TEST_WLB_CLOSE_PTOS 3
 #define XQC_TEST_WLB_CLOSE_IDLE_MS 3000
