@@ -114,6 +114,7 @@ void xqc_test_h3_empty_data_fin();
 
 /* RFC 9114 §4.1, RFC 9110 §15.2: interim responses before the final one */
 void xqc_test_h3_interim_responses_accepted(void);
+void xqc_test_h3_many_interim_responses_accepted(void);
 void xqc_test_h3_interim_response_errors(void);
 void xqc_test_h3_interim_response_unchanged(void);
 

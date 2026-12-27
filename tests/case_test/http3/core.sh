@@ -1001,26 +1001,6 @@ else
 fi
 }
 
-case_http3_core_h3_interim_responses_over_limit_rejected()
-{
-echo -e "HTTP/3 33 interim responses get H3_EXCESSIVE_LOAD ...\c"
-case_http3_core_h3_interim_start 1095
-sent=`grep "\[h3-interim-test\]|case:1095|interim_sent:33|" \
-    h3_interim_server.log`
-detected=`grep -a "|interim responses exceed 32|" clog`
-client_err=`grep "conn errno:263" stdlog`
-application_type=`grep "conn_err_type:2" stdlog`
-wire_err=`grep -a "with err:0x107" slog`
-if [ -n "$sent" ] && [ -n "$detected" ] && [ -n "$client_err" ] \
-    && [ -n "$application_type" ] && [ -n "$wire_err" ]; then
-    echo ">>>>>>>> pass:1"
-    case_print_result "h3_interim_responses_over_limit_rejected" "pass"
-else
-    echo ">>>>>>>> pass:0"
-    case_print_result "h3_interim_responses_over_limit_rejected" "fail"
-fi
-}
-
 case_http3_core_h3_client_push_promise_rejected()
 {
 
@@ -1611,9 +1591,6 @@ case_test_case "h3_interim_responses_accepted" --id 1097 \
 case_test_case "h3_data_after_interim_response_rejected" --id 1096 \
     --mode self-reporting \
     --run case_http3_core_h3_data_after_interim_response_rejected
-case_test_case "h3_interim_responses_over_limit_rejected" --id 1095 \
-    --mode self-reporting \
-    --run case_http3_core_h3_interim_responses_over_limit_rejected
 case_test_case "h3_client_push_promise_rejected" --id native --mode self-reporting --run case_http3_core_h3_client_push_promise_rejected
 case_test_case "h3_max_push_id_increase_accepted" --id native --mode self-reporting --run case_http3_core_h3_max_push_id_increase_accepted
 case_test_case "h3_max_push_id_decrease_rejected" --id native --mode self-reporting --run case_http3_core_h3_max_push_id_decrease_rejected

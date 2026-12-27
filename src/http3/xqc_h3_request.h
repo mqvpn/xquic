@@ -10,15 +10,6 @@
 
 #define XQC_H3_REQUEST_INITIAL_HEADERS_CAPACITY 32
 
-/*
- * Interim responses a client accepts on one request. Each one reuses the
- * header section, so memory stays at one section, but costs a decode and a
- * read notification. 100 (Continue) comes once and 103 (Early Hints) a few
- * times (RFC 8297 Section 2); a peer sending more makes excessive load
- * (RFC 9114 Section 10.5).
- */
-#define XQC_H3_REQUEST_MAX_INTERIM_RESPONSES 32
-
 typedef struct xqc_h3_request_s {
     /* h3 stream handler */
     xqc_h3_stream_t                *h3_stream;
@@ -42,8 +33,6 @@ typedef struct xqc_h3_request_s {
     xqc_http_headers_t              h3_header[XQC_H3_REQUEST_MAX_HEADERS_CNT];
     /* number of fully processed HEADERS frames */
     uint8_t                         completed_header_count;
-    /* interim responses received, client side */
-    uint8_t                         interim_response_count;
     /* the header section holds an interim response */
     xqc_bool_t                      header_is_interim;
 

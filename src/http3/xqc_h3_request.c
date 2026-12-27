@@ -1021,18 +1021,6 @@ xqc_h3_request_on_recv_header(xqc_h3_request_t *h3r)
     if (h3r->completed_header_count == XQC_H3_REQUEST_HEADER
         && xqc_h3_request_is_interim_response(h3r, headers))
     {
-        if (h3r->interim_response_count >= XQC_H3_REQUEST_MAX_INTERIM_RESPONSES)
-        {
-            xqc_log(h3r->h3_stream->log, XQC_LOG_ERROR,
-                    "|interim responses exceed %d|stream_id:%ui|",
-                    XQC_H3_REQUEST_MAX_INTERIM_RESPONSES,
-                    h3r->h3_stream->stream_id);
-            XQC_H3_CONN_ERR(h3r->h3_stream->h3c, H3_EXCESSIVE_LOAD,
-                            -XQC_H3_EPROC_REQUEST);
-            return -XQC_H3_EPROC_REQUEST;
-        }
-
-        h3r->interim_response_count++;
         h3r->header_is_interim = XQC_TRUE;
         h3r->read_flag |= XQC_REQ_NOTIFY_READ_HEADER;
 

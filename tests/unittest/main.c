@@ -1555,6 +1555,8 @@ main(int argc, char *argv[])
                         xqc_test_h3_empty_data_fin)
         || !CU_add_test(pSuite, "xqc_test_h3_interim_responses_accepted",
                         xqc_test_h3_interim_responses_accepted)
+        || !CU_add_test(pSuite, "xqc_test_h3_many_interim_responses_accepted",
+                        xqc_test_h3_many_interim_responses_accepted)
         || !CU_add_test(pSuite, "xqc_test_h3_interim_response_errors",
                         xqc_test_h3_interim_response_errors)
         || !CU_add_test(pSuite, "xqc_test_h3_interim_response_unchanged",
