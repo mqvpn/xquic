@@ -568,7 +568,7 @@ xqc_fec_ctl_create(xqc_connection_t *conn)
     }
 
     fec_ctl->conn = conn;
-    fec_ctl->fec_max_fin_blk_id = -1;   /* no block finished yet */
+    fec_ctl->fec_max_fin_blk_id = -1; /* no block finished yet */
     if (conn->conn_settings.fec_params.fec_code_rate == 0) {
         fec_ctl->fec_send_required_repair_num[XQC_DEFAULT_SIZE_REQ] = 1;
 
@@ -1295,10 +1295,10 @@ xqc_get_min_src_blk_num(xqc_connection_t *conn)
     xqc_fec_src_syb_t *src_symbol;
     xqc_int_t          oldest = -1;
 
-    xqc_list_for_each(pos, &conn->fec_ctl->fec_recv_src_syb_list) {
+    xqc_list_for_each(pos, &conn->fec_ctl->fec_recv_src_syb_list)
+    {
         src_symbol = xqc_list_entry(pos, xqc_fec_src_syb_t, fec_list);
-        if (oldest == -1
-            || xqc_fec_blk_precedes(src_symbol->block_id, oldest))
+        if (oldest == -1 || xqc_fec_blk_precedes(src_symbol->block_id, oldest))
         {
             oldest = src_symbol->block_id;
         }
@@ -1313,10 +1313,10 @@ xqc_get_min_rpr_blk_num(xqc_connection_t *conn)
     xqc_fec_rpr_syb_t *rpr_symbol;
     xqc_int_t          oldest = -1;
 
-    xqc_list_for_each(pos, &conn->fec_ctl->fec_recv_rpr_syb_list) {
+    xqc_list_for_each(pos, &conn->fec_ctl->fec_recv_rpr_syb_list)
+    {
         rpr_symbol = xqc_list_entry(pos, xqc_fec_rpr_syb_t, fec_list);
-        if (oldest == -1
-            || xqc_fec_blk_precedes(rpr_symbol->block_id, oldest))
+        if (oldest == -1 || xqc_fec_blk_precedes(rpr_symbol->block_id, oldest))
         {
             oldest = rpr_symbol->block_id;
         }

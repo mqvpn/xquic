@@ -375,8 +375,8 @@ xqc_test_fec_repair_frame_past_packet(void)
  * million blocks. The receivers below decode as mqvpn's do: XOR, three
  * source symbols per block.
  */
-#define XQC_TEST_FEC_WRAP_SYMBOLS       3
-#define XQC_TEST_FEC_WRAP_SYMBOL_LEN    32
+#define XQC_TEST_FEC_WRAP_SYMBOLS 3
+#define XQC_TEST_FEC_WRAP_SYMBOL_LEN 32
 
 static xqc_connection_t *
 xqc_test_fec_wrap_receiver(uint64_t window)
@@ -404,8 +404,8 @@ xqc_test_fec_wrap_sender(void)
     CU_ASSERT_PTR_NOT_NULL_FATAL(conn);
     CU_ASSERT_PTR_NOT_NULL_FATAL(conn->fec_ctl);
     conn->conn_settings.fec_params.fec_encoder_scheme = XQC_XOR_CODE;
-    conn->fec_ctl->fec_send_block_num[XQC_DEFAULT_SIZE_REQ] =
-        XQC_FEC_MAX_BLOCK_NUM - XQC_BLOCK_MODE_LEN;
+    conn->fec_ctl->fec_send_block_num[XQC_DEFAULT_SIZE_REQ]
+        = XQC_FEC_MAX_BLOCK_NUM - XQC_BLOCK_MODE_LEN;
     return conn;
 }
 
@@ -425,14 +425,14 @@ static void
 xqc_test_fec_wrap_recv_source(xqc_connection_t *conn, uint64_t block_id,
                               uint64_t symbol_idx)
 {
-    unsigned char    payload[XQC_TEST_FEC_WRAP_SYMBOL_LEN + 16];
-    unsigned char   *p = payload + XQC_TEST_FEC_WRAP_SYMBOL_LEN;
-    xqc_packet_in_t  packet_in;
+    unsigned char   payload[XQC_TEST_FEC_WRAP_SYMBOL_LEN + 16];
+    unsigned char  *p = payload + XQC_TEST_FEC_WRAP_SYMBOL_LEN;
+    xqc_packet_in_t packet_in;
 
     memset(payload, 0, sizeof(payload));
-    p = xqc_put_varint(p, 0xfec5);                      /* SID */
-    p = xqc_put_varint(p, 0);                           /* flow ID */
-    p = xqc_put_varint(p, block_id << 8 | symbol_idx);  /* payload ID */
+    p = xqc_put_varint(p, 0xfec5);                     /* SID */
+    p = xqc_put_varint(p, 0);                          /* flow ID */
+    p = xqc_put_varint(p, block_id << 8 | symbol_idx); /* payload ID */
 
     memset(&packet_in, 0, sizeof(packet_in));
     packet_in.decode_payload = payload;
@@ -446,16 +446,16 @@ xqc_test_fec_wrap_recv_source(xqc_connection_t *conn, uint64_t block_id,
 static void
 xqc_test_fec_wrap_recv_repair(xqc_connection_t *conn, uint64_t block_id)
 {
-    unsigned char    frame[XQC_TEST_FEC_WRAP_SYMBOL_LEN + 32];
-    unsigned char   *p = frame;
-    xqc_packet_in_t  packet_in;
+    unsigned char   frame[XQC_TEST_FEC_WRAP_SYMBOL_LEN + 32];
+    unsigned char  *p = frame;
+    xqc_packet_in_t packet_in;
 
-    p = xqc_put_varint(p, 0xfec6);          /* REPAIR */
-    p = xqc_put_varint(p, 0);               /* flow ID */
-    p = xqc_put_varint(p, block_id);        /* block ID */
-    p = xqc_put_varint(p, 0);               /* repair payload ID */
-    p = xqc_put_varint(p, 1);               /* Repair Key Size */
-    *p++ = 0x01;                            /* Repair Key */
+    p = xqc_put_varint(p, 0xfec6);   /* REPAIR */
+    p = xqc_put_varint(p, 0);        /* flow ID */
+    p = xqc_put_varint(p, block_id); /* block ID */
+    p = xqc_put_varint(p, 0);        /* repair payload ID */
+    p = xqc_put_varint(p, 1);        /* Repair Key Size */
+    *p++ = 0x01;                     /* Repair Key */
     p = xqc_put_varint(p, XQC_TEST_FEC_WRAP_SYMBOL_LEN);
     memset(p, 0, XQC_TEST_FEC_WRAP_SYMBOL_LEN);
     p += XQC_TEST_FEC_WRAP_SYMBOL_LEN;
@@ -482,11 +482,11 @@ void
 xqc_test_fec_block_number_wrap(void)
 {
     xqc_connection_t *sender = xqc_test_fec_wrap_sender();
-    xqc_connection_t *receiver = xqc_test_fec_wrap_receiver(
-        XQC_SYMBOL_CACHE_LEN);
-    uint64_t          last, block_id;
-    uint32_t          recovered;
-    int               i;
+    xqc_connection_t *receiver
+        = xqc_test_fec_wrap_receiver(XQC_SYMBOL_CACHE_LEN);
+    uint64_t last, block_id;
+    uint32_t recovered;
+    int      i;
 
     /* the last block before the restart arrives whole */
     last = xqc_test_fec_wrap_next_block(sender);
@@ -519,11 +519,11 @@ void
 xqc_test_fec_block_number_wrap_late_block(void)
 {
     xqc_connection_t *sender = xqc_test_fec_wrap_sender();
-    xqc_connection_t *receiver = xqc_test_fec_wrap_receiver(
-        XQC_SYMBOL_CACHE_LEN);
-    uint64_t          last, block_id;
-    uint32_t          recovered;
-    int               i, j;
+    xqc_connection_t *receiver
+        = xqc_test_fec_wrap_receiver(XQC_SYMBOL_CACHE_LEN);
+    uint64_t last, block_id;
+    uint32_t recovered;
+    int      i, j;
 
     last = xqc_test_fec_wrap_next_block(sender);
     xqc_test_fec_wrap_recv_source(receiver, last, 0);
@@ -564,8 +564,8 @@ xqc_test_fec_block_number_wrap_window(void)
     int               i;
 
     /* the block before the last one loses all but its first symbol */
-    sender->fec_ctl->fec_send_block_num[XQC_DEFAULT_SIZE_REQ] -=
-        XQC_BLOCK_MODE_LEN;
+    sender->fec_ctl->fec_send_block_num[XQC_DEFAULT_SIZE_REQ]
+        -= XQC_BLOCK_MODE_LEN;
     stale = xqc_test_fec_wrap_next_block(sender);
     xqc_test_fec_wrap_recv_source(receiver, stale, 0);
 
