@@ -98,7 +98,7 @@ test_udp_framing_roundtrip(void)
     CU_ASSERT_EQUAL(flen, 1 + 1 + paylen); /* qid(1) + ctx(1) + payload */
 
     uint64_t qid = 0, ctx = 0;
-    size_t poff = 0, plen = 0;
+    size_t   poff = 0, plen = 0;
     int rc = masque_unframe_udp_datagram(framed, flen, &qid, &ctx, &poff, &plen);
     CU_ASSERT_EQUAL(rc, 0);
     CU_ASSERT_EQUAL(qid, 0);
@@ -135,7 +135,7 @@ test_udp_framing_errors(void)
     /* unframe: truncated buffer (only quarter_id, no context_id) */
     uint8_t trunc[1] = {0x00};
     uint64_t qid = 0, ctx = 0;
-    size_t poff = 0, plen = 0;
+    size_t   poff = 0, plen = 0;
     int rc = masque_unframe_udp_datagram(trunc, 1, &qid, &ctx, &poff, &plen);
     /* should fail: only 1 byte = quarter_id OK, but no room for context_id */
     CU_ASSERT_EQUAL(rc, -1);
@@ -180,7 +180,7 @@ test_capsule_roundtrip(void)
     CU_ASSERT_EQUAL(enc_len, 1 + 1 + paylen); /* type(1) + len(1) + payload */
 
     uint64_t type = 0;
-    size_t poff = 0, plen = 0;
+    size_t   poff = 0, plen = 0;
     int rc = masque_capsule_decode(buf, enc_len, &type, &poff, &plen);
     CU_ASSERT_EQUAL(rc, 0);
     CU_ASSERT_EQUAL(type, MASQUE_CAPSULE_DATAGRAM);
@@ -217,7 +217,7 @@ test_capsule_errors(void)
 
     /* decode: empty buffer */
     uint64_t type = 0;
-    size_t poff = 0, plen = 0;
+    size_t   poff = 0, plen = 0;
     CU_ASSERT_EQUAL(masque_capsule_decode(buf, 0, &type, &poff, &plen), -1);
 
     /* decode: only type byte, no length */
@@ -255,8 +255,8 @@ test_address_assign_parse(void)
     payload[6] = 32; /* /32 */
 
     uint64_t req_id = 0;
-    uint8_t ip_ver = 0, ip_addr[16] = {0}, pfx_len = 0;
-    size_t ip_addr_len = 0;
+    uint8_t  ip_ver = 0, ip_addr[16] = {0}, pfx_len = 0;
+    size_t   ip_addr_len = 0;
     int rc = masque_parse_address_assign(payload, sizeof(payload), &req_id, &ip_ver,
                                          ip_addr, &ip_addr_len, &pfx_len);
     CU_ASSERT_EQUAL(rc, 0);
@@ -316,8 +316,8 @@ test_address_request_build(void)
 
     /* Verify by parsing back with masque_parse_address_assign (same wire format) */
     uint64_t req_id = 0;
-    uint8_t ip_ver = 0, ip_addr[16] = {0}, pfx_len = 0;
-    size_t ip_addr_len = 0;
+    uint8_t  ip_ver = 0, ip_addr[16] = {0}, pfx_len = 0;
+    size_t   ip_addr_len = 0;
     int rc = masque_parse_address_assign(buf, len, &req_id, &ip_ver, ip_addr,
                                          &ip_addr_len, &pfx_len);
     CU_ASSERT_EQUAL(rc, 0);
@@ -368,7 +368,7 @@ test_address_request_build(void)
     CU_ASSERT(cap_len > 0);
 
     uint64_t cap_type = 0;
-    size_t pay_off = 0, pay_len = 0;
+    size_t   pay_off = 0, pay_len = 0;
     rc = masque_capsule_decode(capsule_buf, cap_len, &cap_type, &pay_off, &pay_len);
     CU_ASSERT_EQUAL(rc, 0);
     CU_ASSERT_EQUAL(cap_type, MASQUE_CAPSULE_ADDRESS_REQUEST);
@@ -401,7 +401,7 @@ test_route_advertisement_parse(void)
     route[9] = 0;   /* protocol: all */
 
     uint8_t ip_ver = 0, start_ip[16] = {0}, end_ip[16] = {0}, ip_proto = 0;
-    size_t addr_len = 0, consumed = 0;
+    size_t  addr_len = 0, consumed = 0;
     int rc = masque_parse_route_advertisement(route, sizeof(route), &ip_ver, start_ip,
                                               end_ip, &addr_len, &ip_proto, &consumed);
     CU_ASSERT_EQUAL(rc, 0);
@@ -481,7 +481,7 @@ static void
 test_route_advertisement_errors(void)
 {
     uint8_t ip_ver = 0, start_ip[16] = {0}, end_ip[16] = {0}, ip_proto = 0;
-    size_t addr_len = 0, consumed = 0;
+    size_t  addr_len = 0, consumed = 0;
 
     /* Empty buffer */
     int rc = masque_parse_route_advertisement(NULL, 0, &ip_ver, start_ip, end_ip,
@@ -625,7 +625,7 @@ test_capsule_chaining(void)
     /* Now decode both capsules sequentially */
     size_t parse_off = 0;
     uint64_t type = 0;
-    size_t pay_off = 0, pay_len = 0;
+    size_t   pay_off = 0, pay_len = 0;
 
     /* Decode capsule 1 */
     int rc = masque_capsule_decode(buf + parse_off, off - parse_off, &type, &pay_off,
@@ -636,8 +636,8 @@ test_capsule_chaining(void)
 
     /* Verify ADDRESS_ASSIGN payload */
     uint64_t req_id = 0;
-    uint8_t ip_ver = 0, ip_addr[16] = {0}, pfx_len = 0;
-    size_t ip_addr_len = 0;
+    uint8_t  ip_ver = 0, ip_addr[16] = {0}, pfx_len = 0;
+    size_t   ip_addr_len = 0;
     rc = masque_parse_address_assign(buf + parse_off + pay_off, pay_len, &req_id, &ip_ver,
                                      ip_addr, &ip_addr_len, &pfx_len);
     CU_ASSERT_EQUAL(rc, 0);
@@ -655,7 +655,7 @@ test_capsule_chaining(void)
 
     /* Verify ROUTE_ADVERTISEMENT payload */
     uint8_t r_ver = 0, start_ip[16] = {0}, end_ip[16] = {0}, r_proto = 0;
-    size_t r_addr_len = 0, consumed = 0;
+    size_t  r_addr_len = 0, consumed = 0;
     rc = masque_parse_route_advertisement(buf + parse_off + pay_off, pay_len, &r_ver,
                                           start_ip, end_ip, &r_addr_len, &r_proto,
                                           &consumed);
@@ -681,7 +681,7 @@ test_capsule_large_payload(void)
     CU_ASSERT_EQUAL(enc_len, 1 + 2 + 100);
 
     uint64_t type = 0;
-    size_t pay_off = 0, pay_len = 0;
+    size_t   pay_off = 0, pay_len = 0;
     int rc = masque_capsule_decode(buf, enc_len, &type, &pay_off, &pay_len);
     CU_ASSERT_EQUAL(rc, 0);
     CU_ASSERT_EQUAL(type, MASQUE_CAPSULE_DATAGRAM);
@@ -701,7 +701,7 @@ test_capsule_unknown_type(void)
     CU_ASSERT(enc_len > 0);
 
     uint64_t type = 0;
-    size_t pay_off = 0, pay_len = 0;
+    size_t   pay_off = 0, pay_len = 0;
     int rc = masque_capsule_decode(buf, enc_len, &type, &pay_off, &pay_len);
     CU_ASSERT_EQUAL(rc, 0);
     CU_ASSERT_EQUAL(type, 0xFF);
@@ -721,7 +721,7 @@ test_udp_framing_empty_payload(void)
     CU_ASSERT_EQUAL(flen, 2); /* qid(1) + ctx(1) */
 
     uint64_t qid = 0, ctx = 0;
-    size_t poff = 0, plen = 0;
+    size_t   poff = 0, plen = 0;
     int rc = masque_unframe_udp_datagram(framed, flen, &qid, &ctx, &poff, &plen);
     CU_ASSERT_EQUAL(rc, 0);
     CU_ASSERT_EQUAL(qid, 0);
@@ -744,7 +744,7 @@ test_capsule_truncated_payload(void)
 
     /* Decode should succeed (it trusts the length field) */
     uint64_t type = 0;
-    size_t pay_off = 0, pay_len = 0;
+    size_t   pay_off = 0, pay_len = 0;
     int rc = masque_capsule_decode(buf, enc_len, &type, &pay_off, &pay_len);
     CU_ASSERT_EQUAL(rc, 0);
     CU_ASSERT_EQUAL(pay_len, 20);
@@ -761,8 +761,8 @@ static void
 test_address_assign_truncation_variants(void)
 {
     uint64_t req_id = 0;
-    uint8_t ip_ver = 0, ip_addr[16] = {0}, pfx_len = 0;
-    size_t ip_addr_len = 0;
+    uint8_t  ip_ver = 0, ip_addr[16] = {0}, pfx_len = 0;
+    size_t   ip_addr_len = 0;
 
     /* Empty payload */
     CU_ASSERT_EQUAL(masque_parse_address_assign(NULL, 0, &req_id, &ip_ver, ip_addr,
@@ -833,15 +833,15 @@ test_capsule_address_assign_full(void)
 
     /* Decode capsule header */
     uint64_t type = 0;
-    size_t pay_off = 0, pay_len = 0;
+    size_t   pay_off = 0, pay_len = 0;
     int rc = masque_capsule_decode(capsule, cap_len, &type, &pay_off, &pay_len);
     CU_ASSERT_EQUAL(rc, 0);
     CU_ASSERT_EQUAL(type, 1);
 
     /* Decode address assign payload */
     uint64_t req_id = 0;
-    uint8_t ip_ver = 0, ip_addr[16] = {0}, pfx_len = 0;
-    size_t ip_addr_len = 0;
+    uint8_t  ip_ver = 0, ip_addr[16] = {0}, pfx_len = 0;
+    size_t   ip_addr_len = 0;
     rc = masque_parse_address_assign(capsule + pay_off, pay_len, &req_id, &ip_ver,
                                      ip_addr, &ip_addr_len, &pfx_len);
     CU_ASSERT_EQUAL(rc, 0);
@@ -874,7 +874,7 @@ test_connect_ip_datagram_roundtrip(void)
 
     /* Unframe */
     uint64_t qid = 0, ctx = 0;
-    size_t pay_off = 0, pay_len = 0;
+    size_t   pay_off = 0, pay_len = 0;
     int rc =
         masque_unframe_udp_datagram(dgram, dgram_len, &qid, &ctx, &pay_off, &pay_len);
     CU_ASSERT_EQUAL(rc, 0);
@@ -918,9 +918,9 @@ test_frame_ctx(void)
     /* roundtrip across varint length boundaries */
     const uint64_t ids[] = {0, 2, 63, 64, 16383, 16384};
     for (size_t i = 0; i < sizeof(ids) / sizeof(ids[0]); i++) {
-        uint64_t qid = 0, ctx = 0;
+        uint64_t       qid = 0, ctx = 0;
         const uint8_t *pp = NULL;
-        size_t pn = 0;
+        size_t         pn = 0;
         CU_ASSERT_EQUAL(
             xqc_h3_ext_masque_frame_udp(out, sizeof(out), &w, 8, ids[i], pl, 1), XQC_OK);
         CU_ASSERT_EQUAL(xqc_h3_ext_masque_unframe_udp(out, w, &qid, &ctx, &pp, &pn),
