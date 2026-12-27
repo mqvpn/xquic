@@ -177,6 +177,11 @@ typedef struct xqc_send_ctl_s {
 
     uint64_t                    ctl_bytes_send;
     uint64_t                    ctl_bytes_recv;
+    /*
+     * the anti-amplification limit held a datagram back since the last
+     * datagram received
+     */
+    xqc_bool_t                  ctl_aal_blocked;
 
     /* only accounts for stream and datagram packets */
     uint64_t                    ctl_app_bytes_send;
@@ -389,7 +394,9 @@ xqc_anti_amplification_budget(uint64_t recv_bytes, uint64_t sent_bytes,
  * limit, after the datagrams of pending bytes prepared before it. On a new
  * path that a server has not validated, it also decides whether a
  * PATH_CHALLENGE or PATH_RESPONSE datagram is expanded to 1200 bytes, and
- * takes the padding out of one sent again that is not.
+ * takes the padding out of one sent again that is not. When it does not let
+ * a server send on the initial path, the server sends no PTO probe either
+ * until it receives another datagram.
  */
 xqc_bool_t xqc_send_ctl_amplification_allows(xqc_send_ctl_t *send_ctl,
     xqc_packet_out_t *packet_out, size_t pending);
