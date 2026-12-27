@@ -871,6 +871,34 @@ xqc_h3_request_recv_body(xqc_h3_request_t *h3_request, unsigned char *recv_buf,
     return n_recv;
 }
 
+/* the :status of a response section, -1 without a three-digit one */
+static int
+xqc_h3_headers_status(xqc_http_headers_t *headers)
+{
+    xqc_http_header_t   *hdr;
+    const unsigned char *v;
+
+    for (size_t i = 0; i < headers->count; i++) {
+        hdr = &headers->headers[i];
+        if (xqc_h3_hdr_type(hdr->name.iov_base, hdr->name.iov_len)
+            != XQC_HDR__STATUS)
+        {
+            continue;
+        }
+
+        v = hdr->value.iov_base;
+        if (hdr->value.iov_len != 3 || v[0] < '0' || v[0] > '9' || v[1] < '0'
+            || v[1] > '9' || v[2] < '0' || v[2] > '9')
+        {
+            return -1;
+        }
+
+        return (v[0] - '0') * 100 + (v[1] - '0') * 10 + (v[2] - '0');
+    }
+
+    return -1;
+}
+
 xqc_int_t
 xqc_h3_request_on_recv_header(xqc_h3_request_t *h3r)
 {
@@ -977,6 +1005,18 @@ xqc_h3_request_on_recv_header(xqc_h3_request_t *h3r)
                     i, hdr->name.iov_len);
             return -XQC_H3_EMALFORMED_HEADER;
         }
+    }
+
+    /*
+     * RFC 9114 Section 4.5: HTTP/3 does not support 101 (Switching
+     * Protocols), so a response with it is malformed (Section 4.1.2).
+     */
+    if (h3r->h3_stream->h3c->conn->conn_type == XQC_CONN_TYPE_CLIENT
+        && xqc_h3_headers_status(headers) == 101)
+    {
+        xqc_log(h3r->h3_stream->log, XQC_LOG_ERROR,
+                "|101 response|stream_id:%ui|", h3r->h3_stream->stream_id);
+        return -XQC_H3_EMALFORMED_HEADER;
     }
 
     /* set read flag */

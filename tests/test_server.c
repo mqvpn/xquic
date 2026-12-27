@@ -97,6 +97,7 @@ printf_null(const char *format, ...)
 #define XQC_TEST_CASE_H3_DATA_BEFORE_HEADERS 1021
 #define XQC_TEST_CASE_H3_CUSTOM_SETTINGS_ACCEPT 1026
 #define XQC_TEST_CASE_H3_CUSTOM_SETTINGS_REJECT 1027
+#define XQC_TEST_CASE_H3_STATUS_101 1092
 #define XQC_TEST_CASE_AEAD_CONFIDENTIALITY_BELOW_LIMIT 902
 #define XQC_TEST_CASE_AEAD_CONFIDENTIALITY_AT_LIMIT 903
 #define XQC_TEST_CASE_AEAD_CONFIDENTIALITY_EARLY_UPDATE 906
@@ -2145,6 +2146,11 @@ xqc_server_request_send(xqc_h3_request_t *h3_request, user_stream_t *user_stream
         && user_stream->split_fin.sender)
     {
         send_fin = 0;
+    }
+
+    if (g_test_case == XQC_TEST_CASE_H3_STATUS_101) {
+        /* HTTP/3 has no 101 (RFC 9114 Section 4.5): the client rejects it */
+        header[5].value.iov_base = "101";
     }
 
     if (g_echo && user_stream->recv_body_len == 0) {
