@@ -471,8 +471,12 @@ xqc_test_fec_wrap_recv_repair(xqc_connection_t *conn, uint64_t block_id)
 static uint32_t
 xqc_test_fec_wrap_recovered(xqc_connection_t *conn)
 {
-    return xqc_conn_get_stats(conn->engine, &conn->scid_set.user_scid)
-        .fec_recover_pkt_cnt;
+    xqc_conn_stats_t stats;
+
+    stats = xqc_conn_get_stats(conn->engine, &conn->scid_set.user_scid);
+    /* the caller frees the path metrics (xqc_conn_stats_t) */
+    free(stats.paths_info);
+    return stats.fec_recover_pkt_cnt;
 }
 
 /*
