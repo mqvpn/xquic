@@ -157,10 +157,10 @@ clear_log
 echo -e "MP PATHS_BLOCKED answered by MAX_PATH_ID ...\c"
 case_test_sudo ${CLIENT_BIN} -s 1024000 -l d -t 1 -E -M -i lo -i lo -i lo -x 1303 > stdlog
 result=`grep ">>>>>>>> pass:1" stdlog`
-sent=`grep "|PATHS_BLOCKED sent|max_path_id:1|" clog`
-granted=`grep "|MAX_PATH_ID auto-grant|" slog`
+sent=`grep -a "|PATHS_BLOCKED sent|max_path_id:1|" clog`
+granted=`grep -a "|MAX_PATH_ID auto-grant|" slog`
 opened=`grep "create a new path. index: 2, path_id: 2" stdlog`
-cli_res=`grep -E "xqc_conn_destroy\|.*\|err:0x0\|.*\|mp_enable:1\|create:3\|validated:3\|" clog`
+cli_res=`grep -a -E "xqc_conn_destroy\|.*\|err:0x0\|.*\|mp_enable:1\|create:3\|validated:3\|" clog`
 errlog=`grep_err_log`
 if [ -z "$errlog" ] && [ -n "$result" ] && [ -n "$sent" ] && [ -n "$granted" ] \
     && [ -n "$opened" ] && [ -n "$cli_res" ]; then
@@ -187,9 +187,9 @@ echo -e "MP PATHS_BLOCKED at the server's limit keeps the connection ...\c"
 case_test_sudo ${CLIENT_BIN} -s 1024000 -l d -t 1 -E -M -i lo -i lo -i lo -x 1304 > stdlog
 result=`grep ">>>>>>>> pass:1" stdlog`
 refused=`grep "xqc_conn_create_path err = -651" stdlog`
-accepted=`grep "|PATHS_BLOCKED received|peer_max:1|local_max:1|" slog`
-granted=`grep "|MAX_PATH_ID auto-grant|" slog`
-cli_res=`grep -E "xqc_conn_destroy\|.*\|err:0x0\|.*\|mp_enable:1\|create:2\|validated:2\|" clog`
+accepted=`grep -a "|PATHS_BLOCKED received|peer_max:1|local_max:1|" slog`
+granted=`grep -a "|MAX_PATH_ID auto-grant|" slog`
+cli_res=`grep -a -E "xqc_conn_destroy\|.*\|err:0x0\|.*\|mp_enable:1\|create:2\|validated:2\|" clog`
 errlog=`grep_err_log`
 if [ -z "$errlog" ] && [ -n "$result" ] && [ -n "$refused" ] && [ -n "$accepted" ] \
     && [ -z "$granted" ] && [ -n "$cli_res" ]; then
@@ -221,12 +221,12 @@ echo -e "MP MAX_PATH_ID grant within the client's limit ...\c"
 case_test_sudo ${CLIENT_BIN} -s 1024000 -l d -t 1 -E -M -i lo -i lo -i lo -i lo -i lo \
     -i lo -i lo -i lo -i lo -i lo -x 1306 > stdlog
 result=`grep ">>>>>>>> pass:1" stdlog`
-sent=`grep "|PATHS_BLOCKED sent|max_path_id:8|" clog`
-granted=`grep "|MAX_PATH_ID auto-grant|new_local_max:16|" slog`
-reciprocal=`grep "|MAX_PATH_ID reciprocal grant|" clog`
-retired=`grep "smaller than largest_retire_prior_to" slog`
+sent=`grep -a "|PATHS_BLOCKED sent|max_path_id:8|" clog`
+granted=`grep -a "|MAX_PATH_ID auto-grant|new_local_max:16|" slog`
+reciprocal=`grep -a "|MAX_PATH_ID reciprocal grant|" clog`
+retired=`grep -a "smaller than largest_retire_prior_to" slog`
 opened=`grep "create a new path. index: 9, path_id: 9" stdlog`
-cli_res=`grep -E "xqc_conn_destroy\|.*\|err:0x0\|.*\|mp_enable:1\|create:10\|validated:10\|" clog`
+cli_res=`grep -a -E "xqc_conn_destroy\|.*\|err:0x0\|.*\|mp_enable:1\|create:10\|validated:10\|" clog`
 errlog=`grep_err_log`
 if [ -z "$errlog" ] && [ -n "$result" ] && [ -n "$sent" ] && [ -n "$granted" ] \
     && [ -z "$reciprocal" ] && [ -z "$retired" ] && [ -n "$opened" ] \
