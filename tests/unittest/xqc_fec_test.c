@@ -368,6 +368,8 @@ xqc_test_fec_repair_frame_past_packet(void)
     xqc_engine_destroy(conn->engine);
 }
 
+#ifdef XQC_ENABLE_XOR
+
 /*
  * FEC block numbers across their restart: the sender numbers the blocks of
  * a mode with 24 bits and starts again from the mode once the number nears
@@ -599,6 +601,28 @@ xqc_test_fec_block_number_wrap_window(void)
     xqc_engine_destroy(receiver->engine);
     xqc_engine_destroy(sender->engine);
 }
+
+#else
+
+void
+xqc_test_fec_block_number_wrap(void)
+{
+    /* needs the XOR scheme (XQC_ENABLE_XOR) */
+}
+
+void
+xqc_test_fec_block_number_wrap_late_block(void)
+{
+    /* needs the XOR scheme (XQC_ENABLE_XOR) */
+}
+
+void
+xqc_test_fec_block_number_wrap_window(void)
+{
+    /* needs the XOR scheme (XQC_ENABLE_XOR) */
+}
+
+#endif
 
 void
 xqc_test_fec()
