@@ -1530,26 +1530,28 @@ xqc_process_ping_frame(xqc_connection_t *conn, xqc_packet_in_t *packet_in)
  */
 static xqc_int_t
 xqc_retire_dcids_prior_to(xqc_connection_t *conn, uint64_t path_id,
-    uint64_t from, uint64_t retire_prior_to)
+                          uint64_t from, uint64_t retire_prior_to)
 {
-    uint64_t                limit;
-    xqc_cid_inner_t        *inner_cid;
-    xqc_list_head_t        *pos, *next;
-    xqc_cid_set_inner_t    *inner_set;
+    uint64_t             limit;
+    xqc_cid_inner_t     *inner_cid;
+    xqc_list_head_t     *pos, *next;
+    xqc_cid_set_inner_t *inner_set;
 
     inner_set = xqc_get_path_cid_set(&conn->dcid_set, path_id);
     if (inner_set == NULL) {
         return XQC_OK;
     }
 
-    xqc_list_for_each_safe(pos, next, &inner_set->cid_list) {
+    xqc_list_for_each_safe(pos, next, &inner_set->cid_list)
+    {
         inner_cid = xqc_list_entry(pos, xqc_cid_inner_t, list);
-        if ((inner_cid->state == XQC_CID_UNUSED || inner_cid->state == XQC_CID_USED)
+        if ((inner_cid->state == XQC_CID_UNUSED
+             || inner_cid->state == XQC_CID_USED)
             && inner_cid->cid.cid_seq_num >= from
             && inner_cid->cid.cid_seq_num < retire_prior_to)
         {
-            xqc_cid_switch_to_next_state(&conn->dcid_set, inner_cid, XQC_CID_RETIRED,
-                                         path_id);
+            xqc_cid_switch_to_next_state(&conn->dcid_set, inner_cid,
+                                         XQC_CID_RETIRED, path_id);
         }
     }
 
@@ -1569,30 +1571,32 @@ xqc_retire_dcids_prior_to(xqc_connection_t *conn, uint64_t path_id,
 /* send the frames retiring what xqc_retire_dcids_prior_to() marked */
 static xqc_int_t
 xqc_send_retired_dcids(xqc_connection_t *conn, uint64_t path_id, uint64_t from,
-    uint64_t retire_prior_to, xqc_bool_t mp_frame)
+                       uint64_t retire_prior_to, xqc_bool_t mp_frame)
 {
-    xqc_int_t               ret;
-    uint64_t                seq_num;
-    xqc_cid_inner_t        *inner_cid;
-    xqc_list_head_t        *pos, *next;
-    xqc_cid_set_inner_t    *inner_set;
+    xqc_int_t            ret;
+    uint64_t             seq_num;
+    xqc_cid_inner_t     *inner_cid;
+    xqc_list_head_t     *pos, *next;
+    xqc_cid_set_inner_t *inner_set;
 
     inner_set = xqc_get_path_cid_set(&conn->dcid_set, path_id);
     if (inner_set == NULL) {
         return XQC_OK;
     }
 
-    xqc_list_for_each_safe(pos, next, &inner_set->cid_list) {
+    xqc_list_for_each_safe(pos, next, &inner_set->cid_list)
+    {
         inner_cid = xqc_list_entry(pos, xqc_cid_inner_t, list);
         seq_num = inner_cid->cid.cid_seq_num;
-        if (inner_cid->state != XQC_CID_RETIRED
-            || seq_num < from || seq_num >= retire_prior_to)
+        if (inner_cid->state != XQC_CID_RETIRED || seq_num < from
+            || seq_num >= retire_prior_to)
         {
             continue;
         }
 
         if (mp_frame) {
-            ret = xqc_write_mp_retire_conn_id_frame_to_packet(conn, seq_num, path_id);
+            ret = xqc_write_mp_retire_conn_id_frame_to_packet(conn, seq_num,
+                                                              path_id);
 
         } else {
             ret = xqc_write_retire_conn_id_frame_to_packet(conn, seq_num);
@@ -1608,7 +1612,6 @@ xqc_send_retired_dcids(xqc_connection_t *conn, uint64_t path_id, uint64_t from,
 
     return XQC_OK;
 }
-
 
 xqc_int_t
 xqc_process_new_conn_id_frame(xqc_connection_t *conn, xqc_packet_in_t *packet_in)

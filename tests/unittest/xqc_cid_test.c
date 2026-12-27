@@ -338,31 +338,30 @@ xqc_test_cid()
     xqc_test_retire_cid_with_odcid_in_set();
 }
 
-
 /*
  * The peer's NEW_CONNECTION_ID (path_id 0, mp 0) or PATH_NEW_CONNECTION_ID
  * for seq_num, with retire_prior_to, processed by conn.
  */
 static xqc_int_t
 xqc_test_rpt_new_cid(xqc_connection_t *conn, xqc_bool_t mp, uint64_t path_id,
-    uint64_t seq_num, uint64_t retire_prior_to)
+                     uint64_t seq_num, uint64_t retire_prior_to)
 {
-    int                 i;
-    ssize_t             n;
-    xqc_cid_t           cid;
-    unsigned char       buf[128];
-    uint8_t             sr_token[XQC_STATELESS_RESET_TOKENLEN];
-    xqc_packet_in_t     pi;
-    xqc_packet_out_t    po;
+    int              i;
+    ssize_t          n;
+    xqc_cid_t        cid;
+    unsigned char    buf[128];
+    uint8_t          sr_token[XQC_STATELESS_RESET_TOKENLEN];
+    xqc_packet_in_t  pi;
+    xqc_packet_out_t po;
 
     /* path_id, then seq_num: each connection ID and token is distinct */
     memset(&cid, 0, sizeof(cid));
     cid.cid_len = 8;
-    cid.cid_buf[0] = 0x30 + (uint8_t) path_id;
+    cid.cid_buf[0] = 0x30 + (uint8_t)path_id;
     memset(sr_token, 0, sizeof(sr_token));
-    sr_token[0] = 0x70 + (uint8_t) path_id;
+    sr_token[0] = 0x70 + (uint8_t)path_id;
     for (i = 1; i < 8; i++) {
-        cid.cid_buf[i] = (uint8_t) (seq_num >> (8 * (i - 1)));
+        cid.cid_buf[i] = (uint8_t)(seq_num >> (8 * (i - 1)));
         sr_token[i] = cid.cid_buf[i];
     }
     cid.cid_seq_num = seq_num;
@@ -372,8 +371,8 @@ xqc_test_rpt_new_cid(xqc_connection_t *conn, xqc_bool_t mp, uint64_t path_id,
     po.po_buf_cap = sizeof(buf);
     po.po_buf_size = sizeof(buf);
     if (mp) {
-        n = xqc_gen_mp_new_conn_id_frame(conn, &po, &cid, retire_prior_to, sr_token,
-                                         path_id);
+        n = xqc_gen_mp_new_conn_id_frame(conn, &po, &cid, retire_prior_to,
+                                         sr_token, path_id);
 
     } else {
         n = xqc_gen_new_conn_id_frame(&po, &cid, retire_prior_to, sr_token);
@@ -407,8 +406,8 @@ xqc_test_rpt_state(xqc_connection_t *conn, uint64_t path_id, uint64_t seq_num)
 void
 xqc_test_retire_prior_to_full_set(void)
 {
-    uint64_t            seq;
-    xqc_connection_t   *conn = test_engine_connect();
+    uint64_t          seq;
+    xqc_connection_t *conn = test_engine_connect();
 
     CU_ASSERT_FATAL(conn != NULL);
     conn->local_settings.active_connection_id_limit = 2;
@@ -423,8 +422,8 @@ xqc_test_retire_prior_to_full_set(void)
     }
     CU_ASSERT(xqc_test_rpt_state(conn, 0, 3) == XQC_CID_USED);
     CU_ASSERT(conn->conn_initial_path->path_dcid.cid_seq_num == 3);
-    CU_ASSERT(xqc_test_count_packets_with_frame(conn,
-                                                XQC_FRAME_BIT_RETIRE_CONNECTION_ID)
+    CU_ASSERT(xqc_test_count_packets_with_frame(
+                  conn, XQC_FRAME_BIT_RETIRE_CONNECTION_ID)
               == 3);
 
     xqc_engine_destroy(conn->engine);
@@ -438,7 +437,7 @@ xqc_test_retire_prior_to_full_set(void)
 void
 xqc_test_retire_prior_to_still_over_limit(void)
 {
-    xqc_connection_t   *conn = test_engine_connect();
+    xqc_connection_t *conn = test_engine_connect();
 
     CU_ASSERT_FATAL(conn != NULL);
     conn->local_settings.active_connection_id_limit = 2;
@@ -458,7 +457,7 @@ xqc_test_retire_prior_to_still_over_limit(void)
 void
 xqc_test_mp_retire_prior_to_full_set(void)
 {
-    xqc_connection_t   *conn = test_engine_connect();
+    xqc_connection_t *conn = test_engine_connect();
 
     CU_ASSERT_FATAL(conn != NULL);
     conn->local_settings.active_connection_id_limit = 2;
@@ -478,8 +477,8 @@ xqc_test_mp_retire_prior_to_full_set(void)
     CU_ASSERT(xqc_test_rpt_state(conn, 1, 1) == XQC_CID_RETIRED);
     CU_ASSERT(xqc_test_rpt_state(conn, 1, 2) == XQC_CID_UNUSED);
     CU_ASSERT(xqc_cid_set_get_unused_cnt(&conn->dcid_set, 1) == 1);
-    CU_ASSERT(xqc_test_count_packets_with_frame(conn,
-                                                XQC_FRAME_BIT_MP_RETIRE_CONNECTION_ID)
+    CU_ASSERT(xqc_test_count_packets_with_frame(
+                  conn, XQC_FRAME_BIT_MP_RETIRE_CONNECTION_ID)
               == 2);
 
     xqc_engine_destroy(conn->engine);
@@ -489,13 +488,14 @@ xqc_test_mp_retire_prior_to_full_set(void)
 static size_t
 xqc_test_rpt_stored(xqc_cid_set_t *cid_set, uint64_t path_id)
 {
-    size_t                  n = 0;
-    xqc_list_head_t        *pos;
-    xqc_cid_set_inner_t    *inner_set;
+    size_t               n = 0;
+    xqc_list_head_t     *pos;
+    xqc_cid_set_inner_t *inner_set;
 
     inner_set = xqc_get_path_cid_set(cid_set, path_id);
     CU_ASSERT_FATAL(inner_set != NULL);
-    xqc_list_for_each(pos, &inner_set->cid_list) {
+    xqc_list_for_each(pos, &inner_set->cid_list)
+    {
         n++;
     }
     return n;
@@ -505,8 +505,8 @@ xqc_test_rpt_stored(xqc_cid_set_t *cid_set, uint64_t path_id)
 static size_t
 xqc_test_rpt_hashed(xqc_str_hash_table_t *hash_tab, xqc_connection_t *conn)
 {
-    size_t                  i, n = 0;
-    xqc_str_hash_node_t    *node;
+    size_t               i, n = 0;
+    xqc_str_hash_node_t *node;
 
     for (i = 0; i < hash_tab->count; i++) {
         for (node = hash_tab->list[i]; node != NULL; node = node->next) {
@@ -522,13 +522,15 @@ xqc_test_rpt_hashed(xqc_str_hash_table_t *hash_tab, xqc_connection_t *conn)
 static void
 xqc_test_rpt_ack_retire_frames(xqc_connection_t *conn)
 {
-    xqc_list_head_t        *pos;
-    xqc_packet_out_t       *po;
+    xqc_list_head_t  *pos;
+    xqc_packet_out_t *po;
 
-    xqc_list_for_each(pos, &conn->conn_send_queue->sndq_send_packets_high_pri) {
+    xqc_list_for_each(pos, &conn->conn_send_queue->sndq_send_packets_high_pri)
+    {
         po = xqc_list_entry(pos, xqc_packet_out_t, po_list);
-        if ((po->po_frame_types & (XQC_FRAME_BIT_RETIRE_CONNECTION_ID
-                                   | XQC_FRAME_BIT_MP_RETIRE_CONNECTION_ID))
+        if ((po->po_frame_types
+             & (XQC_FRAME_BIT_RETIRE_CONNECTION_ID
+                | XQC_FRAME_BIT_MP_RETIRE_CONNECTION_ID))
             && !po->po_acked)
         {
             xqc_send_ctl_on_packet_acked(conn->conn_initial_path->path_send_ctl,
@@ -549,10 +551,10 @@ xqc_test_rpt_ack_retire_frames(xqc_connection_t *conn)
 void
 xqc_test_retire_prior_to_rotation_bounded(void)
 {
-    uint64_t            n;
-    xqc_int_t           ret;
-    xqc_engine_t       *engine;
-    xqc_connection_t   *conn = test_engine_connect();
+    uint64_t          n;
+    xqc_int_t         ret;
+    xqc_engine_t     *engine;
+    xqc_connection_t *conn = test_engine_connect();
 
     CU_ASSERT_FATAL(conn != NULL);
     engine = conn->engine;
@@ -578,10 +580,10 @@ xqc_test_retire_prior_to_rotation_bounded(void)
 void
 xqc_test_mp_retire_prior_to_rotation_bounded(void)
 {
-    uint64_t            n;
-    xqc_int_t           ret;
-    xqc_engine_t       *engine;
-    xqc_connection_t   *conn = test_engine_connect();
+    uint64_t          n;
+    xqc_int_t         ret;
+    xqc_engine_t     *engine;
+    xqc_connection_t *conn = test_engine_connect();
 
     CU_ASSERT_FATAL(conn != NULL);
     engine = conn->engine;
@@ -619,8 +621,8 @@ xqc_test_mp_retire_prior_to_rotation_bounded(void)
 void
 xqc_test_retire_prior_to_unacked_limit(void)
 {
-    uint64_t            n;
-    xqc_connection_t   *conn = test_engine_connect();
+    uint64_t          n;
+    xqc_connection_t *conn = test_engine_connect();
 
     CU_ASSERT_FATAL(conn != NULL);
     conn->local_settings.active_connection_id_limit = 2;

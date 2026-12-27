@@ -6497,15 +6497,18 @@ xqc_conn_purge_removed_scid(xqc_connection_t *conn, xqc_cid_inner_t *inner_cid)
     xqc_free(inner_cid);
 }
 
-/* take the peer's connection ID dcid out of both the engine's DCID and its
-   stateless reset token hashes */
+/*
+ * take the peer's connection ID dcid out of both the engine's DCID and its
+ * stateless reset token hashes
+ */
 static void
 xqc_conn_remove_dcid_hash_entries(xqc_connection_t *conn, const xqc_cid_t *dcid)
 {
     if (conn->engine->conns_hash_dcid) {
         /* delete relationship from conns_hash_dcid */
         if (xqc_find_conns_hash(conn->engine->conns_hash_dcid, conn,
-                                dcid->cid_buf, dcid->cid_len)) {
+                                dcid->cid_buf, dcid->cid_len))
+        {
             xqc_remove_conns_hash(conn->engine->conns_hash_dcid, conn,
                                   dcid->cid_buf, dcid->cid_len);
         }
@@ -6513,11 +6516,10 @@ xqc_conn_remove_dcid_hash_entries(xqc_connection_t *conn, const xqc_cid_t *dcid)
     if (conn->engine->conns_hash_sr_token) {
         /* delete relationship from conns_hash_sr_token */
         if (xqc_find_conns_hash(conn->engine->conns_hash_sr_token, conn,
-                                dcid->sr_token,
-                                XQC_STATELESS_RESET_TOKENLEN)) {
+                                dcid->sr_token, XQC_STATELESS_RESET_TOKENLEN))
+        {
             xqc_remove_conns_hash(conn->engine->conns_hash_sr_token, conn,
-                                  dcid->sr_token,
-                                  XQC_STATELESS_RESET_TOKENLEN);
+                                  dcid->sr_token, XQC_STATELESS_RESET_TOKENLEN);
         }
     }
 }
@@ -6583,19 +6585,20 @@ xqc_conn_destroy_cids(xqc_connection_t *conn)
  */
 void
 xqc_conn_on_retire_conn_id_acked(xqc_connection_t *conn, uint64_t path_id,
-    uint64_t seq_num)
+                                 uint64_t seq_num)
 {
-    xqc_cid_t               dcid;
-    xqc_cid_inner_t        *inner_cid;
-    xqc_list_head_t        *pos, *next;
-    xqc_cid_set_inner_t    *inner_set;
+    xqc_cid_t            dcid;
+    xqc_cid_inner_t     *inner_cid;
+    xqc_list_head_t     *pos, *next;
+    xqc_cid_set_inner_t *inner_set;
 
     inner_set = xqc_get_path_cid_set(&conn->dcid_set, path_id);
     if (inner_set == NULL) {
         return;
     }
 
-    xqc_list_for_each_safe(pos, next, &inner_set->cid_list) {
+    xqc_list_for_each_safe(pos, next, &inner_set->cid_list)
+    {
         inner_cid = xqc_list_entry(pos, xqc_cid_inner_t, list);
         if (inner_cid->state != XQC_CID_RETIRED
             || inner_cid->cid.cid_seq_num != seq_num)

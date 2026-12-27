@@ -1679,13 +1679,14 @@ xqc_server_h3_conn_handshake_finished(xqc_h3_conn_t *h3_conn, void *conn_user_da
      */
     if (g_test_case == 788) {
         xqc_connection_t *conn = xqc_h3_conn_get_xqc_conn(h3_conn);
-        uint64_t retire_prior_to;
-        xqc_int_t ret;
+        uint64_t          retire_prior_to;
+        xqc_int_t         ret;
 
-        retire_prior_to = xqc_cid_set_get_largest_seq_or_rpt(&conn->scid_set,
-                                                             XQC_INITIAL_PATH_ID) + 1;
+        retire_prior_to = xqc_cid_set_get_largest_seq_or_rpt(
+                              &conn->scid_set, XQC_INITIAL_PATH_ID)
+                          + 1;
         ret = xqc_write_new_conn_id_frame_to_packet(conn, retire_prior_to);
-        printf("[retire-prior-to-test]|retire_prior_to:%"PRIu64"|ret:%d|\n",
+        printf("[retire-prior-to-test]|retire_prior_to:%" PRIu64 "|ret:%d|\n",
                retire_prior_to, ret);
         fflush(stdout);
     }
