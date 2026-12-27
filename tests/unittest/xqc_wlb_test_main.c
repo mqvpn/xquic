@@ -134,6 +134,13 @@ main(void)
         return (int)CU_get_error();
     }
 
+    if (!CU_add_test(s, "recovery_pass_logs_path_weights",
+                     xqc_test_wlb_recovery_pass_logs_path_weights))
+    {
+        CU_cleanup_registry();
+        return (int)CU_get_error();
+    }
+
     CU_basic_set_mode(CU_BRM_VERBOSE);
     CU_basic_run_tests();
     unsigned failed = CU_get_number_of_tests_failed();

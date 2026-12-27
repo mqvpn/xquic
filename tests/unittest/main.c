@@ -2212,6 +2212,8 @@ main(int argc, char *argv[])
         || !CU_add_test(pSuite, "xqc_test_wlb_sym_multiflow_distributes", xqc_test_wlb_sym_multiflow_distributes)
         || !CU_add_test(pSuite, "xqc_test_wlb_recovery_skips_initial_path_addition", xqc_test_wlb_recovery_skips_initial_path_addition)
         || !CU_add_test(pSuite, "xqc_test_wlb_recovery_narrow_return_takes_its_share", xqc_test_wlb_recovery_narrow_return_takes_its_share)
+        || !CU_add_test(pSuite, "xqc_test_wlb_recovery_pass_logs_path_weights",
+                        xqc_test_wlb_recovery_pass_logs_path_weights)
         || !CU_add_test(pSuite, "xqc_test_wlb_recovery_narrow_return_gives_lone_flow_back", xqc_test_wlb_recovery_narrow_return_gives_lone_flow_back)
         || !CU_add_test(pSuite, "xqc_test_wlb_recovery_wide_return_takes_lone_flow", xqc_test_wlb_recovery_wide_return_takes_lone_flow)
         || !CU_add_test(pSuite, "xqc_test_wlb_recovery_equal_paths_split_again", xqc_test_wlb_recovery_equal_paths_split_again)
