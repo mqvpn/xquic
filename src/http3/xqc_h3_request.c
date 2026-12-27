@@ -871,6 +871,40 @@ xqc_h3_request_recv_body(xqc_h3_request_t *h3_request, unsigned char *recv_buf,
     return n_recv;
 }
 
+/*
+ * RFC 9114 Section 4.1: zero or more interim responses (1xx) precede the
+ * final response, and a client MUST be able to parse them (RFC 9110 Section
+ * 15.2). HTTP/3 does not support 101 (RFC 9114 Section 4.5), which is
+ * therefore not taken for one.
+ */
+static xqc_bool_t
+xqc_h3_request_is_interim_response(xqc_h3_request_t   *h3r,
+                                   xqc_http_headers_t *headers)
+{
+    xqc_http_header_t   *hdr;
+    const unsigned char *v;
+
+    if (h3r->h3_stream->h3c->conn->conn_type != XQC_CONN_TYPE_CLIENT) {
+        return XQC_FALSE;
+    }
+
+    for (size_t i = 0; i < headers->count; i++) {
+        hdr = &headers->headers[i];
+        if (xqc_h3_hdr_type(hdr->name.iov_base, hdr->name.iov_len)
+            != XQC_HDR__STATUS)
+        {
+            continue;
+        }
+
+        v = hdr->value.iov_base;
+        return hdr->value.iov_len == 3 && v[0] == '1' && v[1] >= '0'
+               && v[1] <= '9' && v[2] >= '0' && v[2] <= '9'
+               && !(v[1] == '0' && v[2] == '1');
+    }
+
+    return XQC_FALSE;
+}
+
 xqc_int_t
 xqc_h3_request_on_recv_header(xqc_h3_request_t *h3r)
 {
@@ -979,13 +1013,38 @@ xqc_h3_request_on_recv_header(xqc_h3_request_t *h3r)
         }
     }
 
-    /* set read flag */
-    h3r->read_flag |= hdr_type_2_flag[h3r->completed_header_count];
+    /*
+     * An interim response is delivered as the header section and keeps its
+     * place: the next HEADERS frame starts another response, which takes it
+     * over once the application has read this one.
+     */
+    if (h3r->completed_header_count == XQC_H3_REQUEST_HEADER
+        && xqc_h3_request_is_interim_response(h3r, headers))
+    {
+        if (h3r->interim_response_count >= XQC_H3_REQUEST_MAX_INTERIM_RESPONSES)
+        {
+            xqc_log(h3r->h3_stream->log, XQC_LOG_ERROR,
+                    "|interim responses exceed %d|stream_id:%ui|",
+                    XQC_H3_REQUEST_MAX_INTERIM_RESPONSES,
+                    h3r->h3_stream->stream_id);
+            XQC_H3_CONN_ERR(h3r->h3_stream->h3c, H3_EXCESSIVE_LOAD,
+                            -XQC_H3_EPROC_REQUEST);
+            return -XQC_H3_EPROC_REQUEST;
+        }
+
+        h3r->interim_response_count++;
+        h3r->header_is_interim = XQC_TRUE;
+        h3r->read_flag |= XQC_REQ_NOTIFY_READ_HEADER;
+
+    } else {
+        /* set read flag */
+        h3r->read_flag |= hdr_type_2_flag[h3r->completed_header_count];
+
+        /* prepare to process next header */
+        h3r->completed_header_count++;
+    }
 
     h3r->header_recvd += headers->total_len;
-
-    /* prepare to process next header */
-    h3r->completed_header_count++;
 
     /* header notify callback */
     if (h3r->request_if->h3_request_read_notify
@@ -1087,6 +1146,21 @@ xqc_h3_stream_id(xqc_h3_request_t *h3_request)
 xqc_http_headers_t *
 xqc_h3_request_get_writing_headers(xqc_h3_request_t *h3r)
 {
+    if (h3r->header_is_interim) {
+        /* the first HEADERS frame after an interim response */
+        h3r->header_is_interim = XQC_FALSE;
+        if (h3r->read_flag & XQC_REQ_NOTIFY_READ_HEADER) {
+            /*
+             * Unread: it stays the header section, and this frame takes
+             * the trailer section, as without interim responses.
+             */
+            h3r->completed_header_count++;
+
+        } else {
+            xqc_h3_headers_clear(&h3r->h3_header[XQC_H3_REQUEST_HEADER]);
+        }
+    }
+
     if (h3r->completed_header_count >= XQC_H3_REQUEST_MAX_HEADERS_CNT) {
         return NULL;
     }

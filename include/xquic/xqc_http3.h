@@ -21,7 +21,12 @@ typedef enum {
     /** nothing readable */
     XQC_REQ_NOTIFY_READ_NULL            = 0,
 
-    /** read header section flag, this will be set when the first HEADERS is processed */
+    /**
+     * read header section flag, this will be set when the first HEADERS is
+     * processed. On a client, interim (1xx) responses come first, one at a
+     * time: each sets this flag, and the next response replaces it in the
+     * header section once it has been read
+     */
     XQC_REQ_NOTIFY_READ_HEADER          = 1 << 0,
 
     /** read body flag, this will be set when a DATA frame is processed */

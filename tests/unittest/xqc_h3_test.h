@@ -112,6 +112,11 @@ void xqc_test_h3_pseudo_header_after_regular_rejected();
 /* RFC 9114 §4.1: final empty DATA ends the message */
 void xqc_test_h3_empty_data_fin();
 
+/* RFC 9114 §4.1, RFC 9110 §15.2: interim responses before the final one */
+void xqc_test_h3_interim_responses_accepted(void);
+void xqc_test_h3_interim_response_errors(void);
+void xqc_test_h3_interim_response_unchanged(void);
+
 /* xqc_h3_request_create() failures, made through xqc_alloc_wrap.h */
 #ifdef XQC_TEST_ALLOC_WRAP
 void xqc_test_h3_request_create_alloc_failures(void);
