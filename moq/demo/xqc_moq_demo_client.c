@@ -740,6 +740,7 @@ xqc_client_conn_handshake_finished(xqc_connection_t *conn, void *user_data, void
     user_conn_t *user_conn = (user_conn_t *)user_session->data;
     xqc_moq_session_t *session = user_session->session;
     xqc_conn_stats_t stats = xqc_conn_get_stats(ctx.engine, &user_conn->cid);
+    free(stats.paths_info); /* caller-owned, unused here */
     printf("handshake alpn:%s legacy_session:%d\n", stats.alpn,
            session != NULL);
     if (g_moqt_config.version == XQC_MOQT_VERSION_DRAFT_22) {

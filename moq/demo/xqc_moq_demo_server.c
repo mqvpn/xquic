@@ -627,6 +627,7 @@ xqc_server_conn_handshake_finished(xqc_connection_t *conn, void *user_data, void
     xqc_moq_user_session_t *user_session = user_data;
     user_conn_t *user_conn = (user_conn_t *) user_session->data;
     xqc_conn_stats_t stats = xqc_conn_get_stats(ctx.engine, &user_conn->cid);
+    free(stats.paths_info); /* caller-owned, unused here */
     printf("handshake alpn:%s legacy_session:%d\n", stats.alpn,
            user_session->session != NULL);
     if (user_session->session == NULL) {
