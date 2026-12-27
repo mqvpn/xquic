@@ -881,6 +881,106 @@ fi
 grep_err_log
 }
 
+# ── A WLB client's anti-deadlock probes (case IDs 816/817, RFC 9002 Section
+# 6.2.2.1). The server acknowledges the ClientHello, but its ServerHello does
+# not arrive: up to the client's first PTO no datagram from the server
+# arrives, then only its ACK-only Initials do. The client is left at PTO count
+# 1 with nothing in flight and no Handshake keys, so it sends an Initial PING
+# at each PTO, at counts 2, 3, ...: the server acknowledges each one, which
+# does not reset the count, and from 3 on WLB keeps packets off the path. The
+# client prints each datagram it sends while only ACKs arrive, with its PTO
+# count, and the time and PTO count at which it closes; times are from the
+# moment the ACKs arrive.
+
+# 816 happy path: every datagram arrives again once the PTO count has passed
+# 5. Until then the client must send a probe on each PTO, at PTO counts 2 to
+# 5; every probe the client sends must reach the server; the server's next
+# copy of the ServerHello then lets the handshake and the echo complete.
+case_fork_core_wlb_client_probes_each_pto_until_server_hello()
+{
+case_test_start_server ${SERVER_BIN} -l d -e > /dev/null
+rm -rf tp_localhost test_session xqc_token
+clear_log
+echo -e "WLB client probes on each PTO until the ServerHello arrives ...\c"
+${CLIENT_BIN} -s 1024 -l d -t 2 -E -1 -T 1 -x 816 > stdlog
+acks_only=`grep -a -c "\[hsk_probe\]|acks_only|" stdlog`
+sent=`grep -a -c "\[hsk_probe\]|sent|" stdlog`
+# "ok" when the probes are at PTO counts 2, 3, 4, 5: one per PTO, or two
+# when a PTO fires before the ACK of the previous probe has arrived
+counts=`grep -a "\[hsk_probe\]|sent|" stdlog | awk -F'|' 'BEGIN { last = 1 }
+    { split($4, c, ":") }
+    c[2] == last && !rep { rep = 1; next }
+    c[2] != last + 1 { bad = 1 }
+    { last = c[2]; rep = 0 }
+    END { if (last == 5 && !bad) print "ok" }'`
+cli_pings=`grep -a -c "|<==|.*|pkt_type:INIT|frame:PADDING PING |" clog`
+srv_pings=`grep -a -c "|====>|.*|pkt_type:INIT|.*|frame:PADDING PING |" slog`
+passed=`grep -a ">>>>>>>> pass:1" stdlog`
+errlog=`grep_err_log`
+if [ -z "$errlog" ] && [ "$acks_only" = "1" ] && [ "$counts" = "ok" ] \
+    && [ "$cli_pings" -ge "$sent" ] && [ "$srv_pings" = "$cli_pings" ] \
+    && [ -n "$passed" ]; then
+    echo ">>>>>>>> pass:1"
+    case_print_result "wlb_client_probes_each_pto_until_server_hello" "pass"
+else
+    echo ">>>>>>>> pass:0 (acks_only:$acks_only sent:$sent counts:$counts" \
+        "cli_pings:$cli_pings srv_pings:$srv_pings echo:${passed:+y}" \
+        "errlog:${errlog:+y})"
+    case_print_result "wlb_client_probes_each_pto_until_server_hello" "fail"
+fi
+grep_err_log
+}
+
+# 817 abnormal path: the ServerHello never arrives. The client must probe on
+# each PTO, at PTO counts 2, 3, ... backed off, and the server must get each
+# probe, until the client's 3 s idle timeout, which restarts on each ACK,
+# closes the connection after the last one: no error, no handshake.
+case_fork_core_wlb_client_probes_until_idle_timeout()
+{
+case_test_start_server ${SERVER_BIN} -l d -e > /dev/null
+rm -rf tp_localhost test_session xqc_token
+clear_log
+echo -e "WLB client probes until its idle timeout ...\c"
+${CLIENT_BIN} -s 1024 -l d -t 6 -E -1 -T 1 -x 817 > stdlog
+sent=`grep -a -c "\[hsk_probe\]|sent|" stdlog`
+# "ok" when the probes are at PTO counts 2, 3, ... as in 816, and:
+#  - the first probe at each count c comes at least 2^(c - 1) ms after the
+#    first one at c - 1. After a probe at count c - 1, xquic arms the PTO no
+#    earlier than the probe plus the PTO duration, at least kGranularity
+#    (1 ms), times 2^(c - 1). A timer that fires late lengthens the gap it
+#    ends, and the next PTO is armed from the late probe: no gap shrinks;
+#  - the connection closed 3 to 4 s after the last probe, as its ACK came
+#    then, at the PTO count of that probe, or the next one if that PTO fired
+#    with the idle timeout: no PTO went without a probe.
+backoff=`grep -a -E "\[hsk_probe\]\|(sent|closed)\|" stdlog | awk -F'|' '
+    BEGIN { last = 1 }
+    $2 == "closed" {
+        split($3, t, ":"); closed = t[2]; split($4, c, ":"); final = c[2]; next
+    }
+    { split($4, c, ":"); split($5, t, ":"); end = t[2] }
+    c[2] == last && !rep { rep = 1; next }
+    c[2] != last + 1 { bad = 1 }
+    n++ && t[2] - prev < 1000 * 2 ^ (c[2] - 1) { bad = 1 }
+    { last = c[2]; rep = 0; prev = t[2] }
+    END { idle = closed - end; ok = n >= 4 && !bad && final - last <= 1
+          if (ok && final >= last && idle >= 3000000 && idle < 4000000)
+              print "ok" }'`
+srv_pings=`grep -a -c "|====>|.*|pkt_type:INIT|.*|frame:PADDING PING |" slog`
+passed=`grep -a ">>>>>>>> pass:1" stdlog`
+closed=`grep -a "|handshake_time:0|.*|err:0x0|close_msg:idle timeout|" clog`
+errlog=`grep_err_log`
+if [ -z "$errlog" ] && [ "$backoff" = "ok" ] && [ "$srv_pings" = "$sent" ] \
+    && [ -z "$passed" ] && [ -n "$closed" ]; then
+    echo ">>>>>>>> pass:1"
+    case_print_result "wlb_client_probes_until_idle_timeout" "pass"
+else
+    echo ">>>>>>>> pass:0 (sent:$sent backoff:$backoff srv_pings:$srv_pings" \
+        "echo:${passed:+y} closed:${closed:+y} errlog:${errlog:+y})"
+    case_print_result "wlb_client_probes_until_idle_timeout" "fail"
+fi
+grep_err_log
+}
+
 # 811: size-specific black-hole recovery with bidirectional datagrams.
 case_fork_core_pmtud_path_shrinks_by_8_bytes()
 {
@@ -936,6 +1036,8 @@ case_test_case "MP_only_path_stream_data_kept_through_outage" --id 1314 --mode s
 case_test_case "MP_wlb_takes_path_back_after_silent_outage" --id 1311 --mode self-reporting --run case_fork_core_MP_wlb_takes_path_back_after_silent_outage
 case_test_case "MP_wlb_sends_no_datagram_on_dead_path" --id 1312 --mode self-reporting --run case_fork_core_MP_wlb_sends_no_datagram_on_dead_path
 case_test_case "pmtud_path_shrinks_by_8_bytes" --id 811 --mode self-reporting --run case_fork_core_pmtud_path_shrinks_by_8_bytes
+case_test_case "wlb_client_probes_each_pto_until_server_hello" --id 816 --mode self-reporting --run case_fork_core_wlb_client_probes_each_pto_until_server_hello
+case_test_case "wlb_client_probes_until_idle_timeout" --id 817 --mode self-reporting --run case_fork_core_wlb_client_probes_until_idle_timeout
 
 if case_test_is_discovery; then
     case_test_run
