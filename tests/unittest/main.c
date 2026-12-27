@@ -1498,8 +1498,15 @@ main(int argc, char *argv[])
         || !CU_add_test(pSuite,
                         "xqc_test_h3_headers_capacity_uses_internal_error",
                         xqc_test_h3_headers_capacity_uses_internal_error)
+        || !CU_add_test(pSuite, "xqc_test_h3_trailer_section_accepted",
+                        xqc_test_h3_trailer_section_accepted)
         || !CU_add_test(pSuite, "xqc_test_h3_status_101_rejected",
                         xqc_test_h3_status_101_rejected)
+        || !CU_add_test(pSuite, "xqc_test_h3_pseudo_header_in_trailer_rejected",
+                        xqc_test_h3_pseudo_header_in_trailer_rejected)
+        || !CU_add_test(pSuite,
+                        "xqc_test_h3_frame_after_trailer_section_rejected",
+                        xqc_test_h3_frame_after_trailer_section_rejected)
         || !CU_add_test(pSuite, "xqc_test_h3_valid_headers_smoke",
                         xqc_test_h3_valid_headers_smoke)
         || !CU_add_test(pSuite, "xqc_test_h3_blocked_stream_reject_after_close",

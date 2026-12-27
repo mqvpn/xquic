@@ -1287,54 +1287,21 @@ xqc_test_h3_malformed_headers_uses_message_error()
     xqc_h3_msgerr_teardown(h3s, h3c, conn);
 }
 
-
-void
-xqc_test_h3_headers_capacity_uses_internal_error()
-{
-    xqc_connection_t *conn = NULL;
-    xqc_h3_conn_t *h3c = NULL;
-    xqc_h3_stream_t *h3s = xqc_h3_msgerr_setup(&conn, &h3c);
-    CU_ASSERT_FATAL(h3s != NULL);
-
-    /*
-     * Simulate two prior HEADERS sections (request + trailer) by
-     * jumping completed_header_count to the cap. A third HEADERS frame then
-     * makes xqc_h3_request_get_writing_headers return NULL inside
-     * xqc_h3_stream_process_request (xqc_h3_stream.c:920), which is
-     * an implementation-side capacity exhaustion. Post-fix this must
-     * be H3_INTERNAL_ERROR (0x102), not the previous
-     * H3_GENERAL_PROTOCOL_ERROR (0x101). XQC_H3_CONN_ERR is
-     * first-write-wins so the outer process_in mapping at line 1521
-     * does not overwrite it.
-     */
-    h3s->h3r->completed_header_count = XQC_H3_REQUEST_MAX_HEADERS_CNT;
-
-    CU_ASSERT(conn->conn_err == 0);
-
-    unsigned char buf[sizeof(xqc_h3_msgerr_valid_headers)];
-    xqc_memcpy(buf, xqc_h3_msgerr_valid_headers, sizeof(buf));
-
-    xqc_int_t ret = xqc_h3_stream_process_in(h3s, buf, sizeof(buf),
-            XQC_TRUE);
-
-    CU_ASSERT(ret == -XQC_H3_EPROC_REQUEST);
-    CU_ASSERT(XQC_CONN_ERR_CODE(conn->conn_err) == H3_INTERNAL_ERROR);
-    CU_ASSERT(XQC_CONN_ERR_CODE(conn->conn_err) == 0x102);
-    CU_ASSERT(XQC_CONN_ERR_IS_APPLICATION(conn->conn_err));
-    CU_ASSERT((conn->conn_flag & XQC_CONN_FLAG_ERROR) != 0);
-
-    xqc_h3_msgerr_teardown(h3s, h3c, conn);
-}
-
-
 /*
  * HEADERS frames of one field line from the QPACK static table (RFC 9204
- * Appendix A): :status 103 (24). 101 is a literal with the name of entry 24.
+ * Appendix A): :status 103 (24) and 200 (25), :path "/" (1), and "age: 0"
+ * (2), a field a trailer section may carry. 101 is a literal with the name
+ * of entry 24.
  */
 static const unsigned char xqc_h3_seq_status_103[]
     = {0x01, 0x03, 0x00, 0x00, 0xd8};
+static const unsigned char xqc_h3_seq_status_200[]
+    = {0x01, 0x03, 0x00, 0x00, 0xd9};
 static const unsigned char xqc_h3_seq_status_101[]
     = {0x01, 0x08, 0x00, 0x00, 0x5f, 0x09, 0x03, '1', '0', '1'};
+static const unsigned char xqc_h3_seq_path[] = {0x01, 0x03, 0x00, 0x00, 0xc1};
+static const unsigned char xqc_h3_seq_age[] = {0x01, 0x03, 0x00, 0x00, 0xc2};
+static const unsigned char xqc_h3_seq_data[] = {XQC_H3_FRM_DATA, 0x01, 0x2a};
 
 #define XQC_H3_SEQ_TEST_SECTIONS 4
 
@@ -1421,6 +1388,129 @@ xqc_h3_seq_assert_message_error(xqc_h3_stream_t *h3s, xqc_connection_t *conn)
     CU_ASSERT((conn->conn_flag & XQC_CONN_FLAG_ERROR) == 0);
 }
 
+/* the frame was rejected as an invalid sequence: H3_FRAME_UNEXPECTED */
+static void
+xqc_h3_seq_assert_frame_unexpected(xqc_int_t ret, xqc_connection_t *conn)
+{
+    CU_ASSERT_EQUAL(ret, -XQC_H3_EPROC_REQUEST);
+    CU_ASSERT_EQUAL(XQC_CONN_ERR_CODE(conn->conn_err), H3_FRAME_UNEXPECTED);
+    CU_ASSERT(XQC_CONN_ERR_IS_APPLICATION(conn->conn_err));
+}
+
+/*
+ * The two header sections a request keeps can hold, on a client, an
+ * interim response and the next response (both unread here). A third
+ * section then has no place: an implementation limit (H3_INTERNAL_ERROR,
+ * RFC 9114 Section 8.1), not an invalid frame sequence from the peer.
+ */
+void
+xqc_test_h3_headers_capacity_uses_internal_error()
+{
+    xqc_connection_t *conn = NULL;
+    xqc_h3_conn_t    *h3c = NULL;
+    xqc_h3_stream_t  *h3s = xqc_h3_msgerr_setup(&conn, &h3c);
+    xqc_int_t         ret;
+
+    CU_ASSERT_FATAL(h3s != NULL);
+    CU_ASSERT_EQUAL(xqc_h3_seq_feed(h3s, xqc_h3_seq_status_103,
+                                    sizeof(xqc_h3_seq_status_103), XQC_FALSE),
+                    XQC_OK);
+    CU_ASSERT_EQUAL(xqc_h3_seq_feed(h3s, xqc_h3_seq_status_200,
+                                    sizeof(xqc_h3_seq_status_200), XQC_FALSE),
+                    XQC_OK);
+    CU_ASSERT_EQUAL(h3s->h3r->completed_header_count,
+                    XQC_H3_REQUEST_MAX_HEADERS_CNT);
+    CU_ASSERT(conn->conn_err == 0);
+
+    ret = xqc_h3_seq_feed(h3s, xqc_h3_seq_age, sizeof(xqc_h3_seq_age),
+                          XQC_TRUE);
+
+    CU_ASSERT(ret == -XQC_H3_EPROC_REQUEST);
+    CU_ASSERT(XQC_CONN_ERR_CODE(conn->conn_err) == H3_INTERNAL_ERROR);
+    CU_ASSERT(XQC_CONN_ERR_CODE(conn->conn_err) == 0x102);
+    CU_ASSERT(XQC_CONN_ERR_IS_APPLICATION(conn->conn_err));
+    CU_ASSERT((conn->conn_flag & XQC_CONN_FLAG_ERROR) != 0);
+
+    xqc_h3_msgerr_teardown(h3s, h3c, conn);
+}
+
+/*
+ * RFC 9114 Section 4.1: a message ends with an optional trailer section.
+ * The trailer section of a response, and of a request, is delivered with
+ * XQC_REQ_NOTIFY_READ_TRAILER; on a client, the section after an interim
+ * response is the next response and keeps its :status.
+ */
+void
+xqc_test_h3_trailer_section_accepted(void)
+{
+    xqc_connection_t     *conn = NULL;
+    xqc_h3_conn_t        *h3c = NULL;
+    xqc_h3_seq_test_ctx_t ctx;
+    xqc_h3_stream_t      *h3s;
+
+    /* a response, its content and its trailer section, ending the stream */
+    h3s = xqc_h3_seq_setup(&conn, &h3c, XQC_CONN_TYPE_CLIENT, &ctx);
+    CU_ASSERT_FATAL(h3s != NULL);
+    CU_ASSERT_EQUAL(xqc_h3_seq_feed(h3s, xqc_h3_seq_status_200,
+                                    sizeof(xqc_h3_seq_status_200), XQC_FALSE),
+                    XQC_OK);
+    CU_ASSERT_EQUAL(xqc_h3_seq_feed(h3s, xqc_h3_seq_data,
+                                    sizeof(xqc_h3_seq_data), XQC_FALSE),
+                    XQC_OK);
+    CU_ASSERT_EQUAL(
+        xqc_h3_seq_feed(h3s, xqc_h3_seq_age, sizeof(xqc_h3_seq_age), XQC_TRUE),
+        XQC_OK);
+    CU_ASSERT_EQUAL(conn->conn_err, 0);
+    CU_ASSERT_EQUAL(h3s->stream->stream_err, 0);
+    CU_ASSERT_EQUAL(ctx.sections, 2);
+    CU_ASSERT_EQUAL(ctx.flag[0], XQC_REQ_NOTIFY_READ_HEADER);
+    CU_ASSERT_STRING_EQUAL(ctx.status[0], "200");
+    CU_ASSERT_EQUAL(ctx.flag[1], XQC_REQ_NOTIFY_READ_TRAILER);
+    CU_ASSERT_STRING_EQUAL(ctx.status[1], "");
+    CU_ASSERT(ctx.fin);
+    CU_ASSERT_EQUAL(h3s->h3r->body_buf_count, 1);
+    xqc_h3_msgerr_teardown(h3s, h3c, conn);
+
+    /* an interim response, then the final one and its content */
+    h3s = xqc_h3_seq_setup(&conn, &h3c, XQC_CONN_TYPE_CLIENT, &ctx);
+    CU_ASSERT_FATAL(h3s != NULL);
+    CU_ASSERT_EQUAL(xqc_h3_seq_feed(h3s, xqc_h3_seq_status_103,
+                                    sizeof(xqc_h3_seq_status_103), XQC_FALSE),
+                    XQC_OK);
+    CU_ASSERT_EQUAL(xqc_h3_seq_feed(h3s, xqc_h3_seq_status_200,
+                                    sizeof(xqc_h3_seq_status_200), XQC_FALSE),
+                    XQC_OK);
+    CU_ASSERT_EQUAL(xqc_h3_seq_feed(h3s, xqc_h3_seq_data,
+                                    sizeof(xqc_h3_seq_data), XQC_TRUE),
+                    XQC_OK);
+    CU_ASSERT_EQUAL(conn->conn_err, 0);
+    CU_ASSERT_EQUAL(h3s->stream->stream_err, 0);
+    CU_ASSERT_EQUAL(ctx.sections, 2);
+    CU_ASSERT_STRING_EQUAL(ctx.status[0], "103");
+    CU_ASSERT_STRING_EQUAL(ctx.status[1], "200");
+    CU_ASSERT_EQUAL(h3s->h3r->body_buf_count, 1);
+    xqc_h3_msgerr_teardown(h3s, h3c, conn);
+
+    /* a request, its content and its trailer section */
+    h3s = xqc_h3_seq_setup(&conn, &h3c, XQC_CONN_TYPE_SERVER, &ctx);
+    CU_ASSERT_FATAL(h3s != NULL);
+    CU_ASSERT_EQUAL(xqc_h3_seq_feed(h3s, xqc_h3_seq_path,
+                                    sizeof(xqc_h3_seq_path), XQC_FALSE),
+                    XQC_OK);
+    CU_ASSERT_EQUAL(xqc_h3_seq_feed(h3s, xqc_h3_seq_data,
+                                    sizeof(xqc_h3_seq_data), XQC_FALSE),
+                    XQC_OK);
+    CU_ASSERT_EQUAL(
+        xqc_h3_seq_feed(h3s, xqc_h3_seq_age, sizeof(xqc_h3_seq_age), XQC_TRUE),
+        XQC_OK);
+    CU_ASSERT_EQUAL(conn->conn_err, 0);
+    CU_ASSERT_EQUAL(h3s->stream->stream_err, 0);
+    CU_ASSERT_EQUAL(ctx.sections, 2);
+    CU_ASSERT_EQUAL(ctx.flag[1], XQC_REQ_NOTIFY_READ_TRAILER);
+    CU_ASSERT(ctx.fin);
+    xqc_h3_msgerr_teardown(h3s, h3c, conn);
+}
+
 /*
  * RFC 9114 Section 4.5: HTTP/3 does not support 101 (Switching Protocols).
  * A response with it is malformed (Section 4.1.2), as the first response
@@ -1455,6 +1545,116 @@ xqc_test_h3_status_101_rejected(void)
     CU_ASSERT_EQUAL(ctx.sections, 1);
     CU_ASSERT_STRING_EQUAL(ctx.status[0], "103");
     xqc_h3_msgerr_teardown(h3s, h3c, conn);
+}
+
+/*
+ * RFC 9114 Section 4.3: pseudo-header fields must not appear in a trailer
+ * section, and Section 4.1: a response after the final response is
+ * malformed. Either makes the message malformed (Section 4.1.2).
+ */
+void
+xqc_test_h3_pseudo_header_in_trailer_rejected(void)
+{
+    xqc_connection_t     *conn = NULL;
+    xqc_h3_conn_t        *h3c = NULL;
+    xqc_h3_seq_test_ctx_t ctx;
+    xqc_h3_stream_t      *h3s;
+
+    /* an interim response after the final response and its content */
+    h3s = xqc_h3_seq_setup(&conn, &h3c, XQC_CONN_TYPE_CLIENT, &ctx);
+    CU_ASSERT_FATAL(h3s != NULL);
+    CU_ASSERT_EQUAL(xqc_h3_seq_feed(h3s, xqc_h3_seq_status_200,
+                                    sizeof(xqc_h3_seq_status_200), XQC_FALSE),
+                    XQC_OK);
+    CU_ASSERT_EQUAL(xqc_h3_seq_feed(h3s, xqc_h3_seq_data,
+                                    sizeof(xqc_h3_seq_data), XQC_FALSE),
+                    XQC_OK);
+    CU_ASSERT_EQUAL(xqc_h3_seq_feed(h3s, xqc_h3_seq_status_103,
+                                    sizeof(xqc_h3_seq_status_103), XQC_TRUE),
+                    XQC_OK);
+    xqc_h3_seq_assert_message_error(h3s, conn);
+    CU_ASSERT_EQUAL(ctx.sections, 1);
+    CU_ASSERT_STRING_EQUAL(ctx.status[0], "200");
+    xqc_h3_msgerr_teardown(h3s, h3c, conn);
+
+    /* a second final response */
+    h3s = xqc_h3_seq_setup(&conn, &h3c, XQC_CONN_TYPE_CLIENT, &ctx);
+    CU_ASSERT_FATAL(h3s != NULL);
+    CU_ASSERT_EQUAL(xqc_h3_seq_feed(h3s, xqc_h3_seq_status_200,
+                                    sizeof(xqc_h3_seq_status_200), XQC_FALSE),
+                    XQC_OK);
+    CU_ASSERT_EQUAL(xqc_h3_seq_feed(h3s, xqc_h3_seq_status_200,
+                                    sizeof(xqc_h3_seq_status_200), XQC_TRUE),
+                    XQC_OK);
+    xqc_h3_seq_assert_message_error(h3s, conn);
+    CU_ASSERT_EQUAL(ctx.sections, 1);
+    xqc_h3_msgerr_teardown(h3s, h3c, conn);
+
+    /* a request pseudo-header in the trailer section of a request */
+    h3s = xqc_h3_seq_setup(&conn, &h3c, XQC_CONN_TYPE_SERVER, &ctx);
+    CU_ASSERT_FATAL(h3s != NULL);
+    CU_ASSERT_EQUAL(xqc_h3_seq_feed(h3s, xqc_h3_seq_path,
+                                    sizeof(xqc_h3_seq_path), XQC_FALSE),
+                    XQC_OK);
+    CU_ASSERT_EQUAL(xqc_h3_seq_feed(h3s, xqc_h3_seq_path,
+                                    sizeof(xqc_h3_seq_path), XQC_TRUE),
+                    XQC_OK);
+    xqc_h3_seq_assert_message_error(h3s, conn);
+    CU_ASSERT_EQUAL(ctx.sections, 1);
+    xqc_h3_msgerr_teardown(h3s, h3c, conn);
+}
+
+/*
+ * RFC 9114 Section 4.1: a HEADERS or DATA frame after the trailing HEADERS
+ * frame is an invalid frame sequence (H3_FRAME_UNEXPECTED), on a response
+ * and on a request.
+ */
+void
+xqc_test_h3_frame_after_trailer_section_rejected(void)
+{
+    /* the header section of a response and of a request, then the frame */
+    static const struct {
+        xqc_conn_type_t      role;
+        const unsigned char *header;
+        size_t               header_len;
+        const unsigned char *frame;
+        size_t               frame_len;
+    } cases[] = {
+        {XQC_CONN_TYPE_CLIENT, xqc_h3_seq_status_200,
+         sizeof(xqc_h3_seq_status_200), xqc_h3_seq_age, sizeof(xqc_h3_seq_age)},
+        {XQC_CONN_TYPE_CLIENT, xqc_h3_seq_status_200,
+         sizeof(xqc_h3_seq_status_200), xqc_h3_seq_data,
+         sizeof(xqc_h3_seq_data)},
+        {XQC_CONN_TYPE_SERVER, xqc_h3_seq_path, sizeof(xqc_h3_seq_path),
+         xqc_h3_seq_age, sizeof(xqc_h3_seq_age)},
+        {XQC_CONN_TYPE_SERVER, xqc_h3_seq_path, sizeof(xqc_h3_seq_path),
+         xqc_h3_seq_data, sizeof(xqc_h3_seq_data)},
+    };
+    xqc_connection_t     *conn = NULL;
+    xqc_h3_conn_t        *h3c = NULL;
+    xqc_h3_seq_test_ctx_t ctx;
+    xqc_h3_stream_t      *h3s;
+
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        h3s = xqc_h3_seq_setup(&conn, &h3c, cases[i].role, &ctx);
+        CU_ASSERT_FATAL(h3s != NULL);
+        CU_ASSERT_EQUAL(xqc_h3_seq_feed(h3s, cases[i].header,
+                                        cases[i].header_len, XQC_FALSE),
+                        XQC_OK);
+        /* the trailer section */
+        CU_ASSERT_EQUAL(xqc_h3_seq_feed(h3s, xqc_h3_seq_age,
+                                        sizeof(xqc_h3_seq_age), XQC_FALSE),
+                        XQC_OK);
+        CU_ASSERT_EQUAL(ctx.sections, 2);
+        CU_ASSERT_EQUAL(conn->conn_err, 0);
+
+        xqc_h3_seq_assert_frame_unexpected(
+            xqc_h3_seq_feed(h3s, cases[i].frame, cases[i].frame_len, XQC_TRUE),
+            conn);
+        CU_ASSERT_EQUAL(ctx.sections, 2);
+        CU_ASSERT(xqc_list_empty(&h3s->h3r->body_buf));
+        xqc_h3_msgerr_teardown(h3s, h3c, conn);
+    }
 }
 
 void

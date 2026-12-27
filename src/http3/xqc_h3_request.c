@@ -899,6 +899,24 @@ xqc_h3_headers_status(xqc_http_headers_t *headers)
     return -1;
 }
 
+/*
+ * RFC 9114 Section 4.1: the section after the header section is the
+ * trailer section, except on a client after an interim (1xx) response,
+ * where it starts the next response.
+ */
+static xqc_bool_t
+xqc_h3_request_second_is_trailer(xqc_h3_request_t *h3r)
+{
+    int status;
+
+    if (h3r->h3_stream->h3c->conn->conn_type != XQC_CONN_TYPE_CLIENT) {
+        return XQC_TRUE;
+    }
+
+    status = xqc_h3_headers_status(&h3r->h3_header[XQC_H3_REQUEST_HEADER]);
+    return status < 100 || status > 199;
+}
+
 xqc_int_t
 xqc_h3_request_on_recv_header(xqc_h3_request_t *h3r)
 {
@@ -976,12 +994,29 @@ xqc_h3_request_on_recv_header(xqc_h3_request_t *h3r)
      * byte-transparent, so enforce those constraints at the H3 boundary.
      */
     xqc_bool_t regular_field_seen = XQC_FALSE;
+    xqc_bool_t is_trailer
+        = h3r->completed_header_count == XQC_H3_REQUEST_TRAILER
+          && xqc_h3_request_second_is_trailer(h3r);
     for (size_t i = 0; i < headers->count; i++) {
         xqc_http_header_t *hdr = &headers->headers[i];
         xqc_bool_t is_pseudo = hdr->name.iov_len > 0
             && *((unsigned char *)hdr->name.iov_base) == ':';
 
         if (is_pseudo) {
+            /*
+             * RFC 9114 Section 4.3: no pseudo-header field in a trailer
+             * section. A :status there is a response after the final
+             * response, malformed as well (RFC 9114 Section 4.1).
+             */
+            if (is_trailer) {
+                xqc_log(h3r->h3_stream->log, XQC_LOG_ERROR,
+                        "|pseudo-header in trailer section|conn:%p|"
+                        "stream_id:%ui|field_index:%uz|name_len:%uz|",
+                        h3r->h3_stream->h3c->conn, h3r->h3_stream->stream_id, i,
+                        hdr->name.iov_len);
+                return -XQC_H3_EMALFORMED_HEADER;
+            }
+
             if (regular_field_seen) {
                 xqc_log(h3r->h3_stream->log, XQC_LOG_ERROR,
                         "|pseudo-header after regular field|conn:%p|"
@@ -1026,6 +1061,11 @@ xqc_h3_request_on_recv_header(xqc_h3_request_t *h3r)
 
     /* prepare to process next header */
     h3r->completed_header_count++;
+
+    /* the trailer section ends the message (RFC 9114 Section 4.1) */
+    if (is_trailer) {
+        h3r->trailer_recvd = XQC_TRUE;
+    }
 
     /* header notify callback */
     if (h3r->request_if->h3_request_read_notify

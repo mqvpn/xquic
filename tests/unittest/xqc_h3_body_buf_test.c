@@ -63,7 +63,8 @@ struct h3bb_fx_s {
 /* RFC 9114 Section 7.2.1: DATA frame; the HEADERS frame (Section 7.2.2) is a
  * minimal valid field section (see xqc_h3_test.c). */
 static const uint8_t h3bb_valid_headers[] = {0x01, 0x03, 0x00, 0x00, 0xC0};
-
+/* "age: 0": a trailer section has no pseudo-header (RFC 9114 Section 4.3) */
+static const uint8_t h3bb_valid_trailer[] = {0x01, 0x03, 0x00, 0x00, 0xC2};
 
 static void
 h3bb_set_event_timer(xqc_usec_t wake_after, void *engine_user_data)
@@ -1166,7 +1167,7 @@ xqc_test_h3bb_resume_loop_no_notify_after_close(void)
     h3bb_notifies_at_close = 0;
     h3bb_feed_headers(&fx, i);
     h3bb_feed_data(&fx, i, H3BB_LIMIT + 6000, 1400, 0);
-    h3bb_feed(&fx, i, h3bb_valid_headers, sizeof(h3bb_valid_headers), 0);
+    h3bb_feed(&fx, i, h3bb_valid_trailer, sizeof(h3bb_valid_trailer), 0);
 
     h3bb_read(&fx, i);
 
@@ -1591,8 +1592,8 @@ h3bb_feed_data_and_trailer(h3bb_fx_t *fx, int i, size_t payload)
     }
     memset(buf + n, 0xa5, payload);
     n += payload;
-    memcpy(buf + n, h3bb_valid_headers, sizeof(h3bb_valid_headers));
-    n += sizeof(h3bb_valid_headers);
+    memcpy(buf + n, h3bb_valid_trailer, sizeof(h3bb_valid_trailer));
+    n += sizeof(h3bb_valid_trailer);
     h3bb_feed(fx, i, buf, n, 0);
     xqc_free(buf);
 }
@@ -1643,7 +1644,7 @@ xqc_test_h3bb_close_before_trailer_notify(void)
     h3bb_notifies_at_nested_close = 0;
     h3bb_feed_headers(&fx, i);
     h3bb_feed_data(&fx, i, H3BB_LIMIT + 6000, 1400, 0);
-    h3bb_feed(&fx, i, h3bb_valid_headers, sizeof(h3bb_valid_headers), 0);
+    h3bb_feed(&fx, i, h3bb_valid_trailer, sizeof(h3bb_valid_trailer), 0);
 
     h3bb_read(&fx, i);
 

@@ -49,8 +49,11 @@ void xqc_test_h3_recv_header_field_section_size();
 void xqc_test_h3_message_error_code_value();
 void xqc_test_h3_malformed_headers_uses_message_error();
 void xqc_test_h3_headers_capacity_uses_internal_error();
-/* RFC 9114 §4.5: no 101 in HTTP/3 */
+/* RFC 9114 §4.1, §4.3, §4.5: trailer sections, 101 */
+void xqc_test_h3_trailer_section_accepted(void);
 void xqc_test_h3_status_101_rejected(void);
+void xqc_test_h3_pseudo_header_in_trailer_rejected(void);
+void xqc_test_h3_frame_after_trailer_section_rejected(void);
 void xqc_test_h3_valid_headers_smoke();
 /* transport stream closed while QPACK-blocked, then oversized HEADERS rejected */
 void xqc_test_h3_blocked_stream_reject_after_close();

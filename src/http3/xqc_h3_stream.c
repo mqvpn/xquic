@@ -1085,13 +1085,29 @@ xqc_h3_stream_process_request(xqc_h3_stream_t *h3s, unsigned char *data, size_t 
         if (pctx->state >= XQC_H3_FRM_STATE_PAYLOAD) {
             switch (pctx->frame.type) {
             case XQC_H3_FRM_HEADERS:
+                /*
+                 * RFC 9114 Section 4.1: a HEADERS frame after the trailing
+                 * HEADERS frame is an invalid frame sequence.
+                 */
+                if (h3s->h3r->trailer_recvd) {
+                    xqc_log(h3s->log, XQC_LOG_ERROR,
+                            "|HEADERS after trailer section|stream_id:%ui|",
+                            h3s->stream_id);
+                    xqc_h3_frm_reset_pctx(pctx);
+                    XQC_H3_CONN_ERR(h3s->h3c, H3_FRAME_UNEXPECTED,
+                                    -XQC_H3_REQUEST_FRAME_UNEXPECTED);
+                    return -XQC_H3_REQUEST_FRAME_UNEXPECTED;
+                }
+
                 /* get headers memory for writing */
                 hdrs = xqc_h3_request_get_writing_headers(h3s->h3r);
                 if (NULL == hdrs) {
                     xqc_log(h3s->log, XQC_LOG_ERROR, "|get writing header error|");
                     /* NULL here means completed_header_count has reached
-                     * XQC_H3_REQUEST_MAX_HEADERS_CNT (=2): our internal
-                     * capacity for stored header blocks is exhausted.
+                     * XQC_H3_REQUEST_MAX_HEADERS_CNT (=2) with no trailer
+                     * section: on a client, an interim response and the
+                     * next response hold both, and our internal capacity
+                     * for stored header blocks is exhausted.
                      * This is an implementation-side limit, not malformed
                      * peer input, so H3_INTERNAL_ERROR is the proper
                      * wire-level code. The -XQC_H3_INVALID_HEADER internal
@@ -1204,11 +1220,17 @@ xqc_h3_stream_process_request(xqc_h3_stream_t *h3s, unsigned char *data, size_t 
             case XQC_H3_FRM_DATA:
                 /*
                  * RFC 9114 Section 4.1: DATA before the initial HEADERS
-                 * frame is an invalid frame sequence.
+                 * frame is an invalid frame sequence, and so is DATA after
+                 * the trailing HEADERS frame. The content comes after the
+                 * header section, the common case, tested first.
                  */
-                if (h3s->h3r->completed_header_count == 0) {
-                    xqc_log(h3s->log, XQC_LOG_ERROR,
-                            "|DATA before initial HEADERS|stream_id:%ui|",
+                if (h3s->h3r->completed_header_count != 1
+                    && (h3s->h3r->completed_header_count == 0
+                        || h3s->h3r->trailer_recvd))
+                {
+                    xqc_log(h3s->log, XQC_LOG_ERROR, "|DATA %s|stream_id:%ui|",
+                            h3s->h3r->trailer_recvd ? "after trailer section"
+                                                    : "before initial HEADERS",
                             h3s->stream_id);
                     xqc_h3_frm_reset_pctx(pctx);
                     XQC_H3_CONN_ERR(h3s->h3c, H3_FRAME_UNEXPECTED,
