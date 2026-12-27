@@ -3690,6 +3690,12 @@ main(int argc, char *argv[])
         conn_settings.scheduler_callback = xqc_backup_fec_scheduler_cb;
     }
 
+    /* cases 1332-1333: WLB at both ends; 1332 sends ACK_MP on any path */
+    if (g_test_case == 1332 || g_test_case == 1333) {
+        conn_settings.scheduler_callback = xqc_wlb_scheduler_cb;
+        conn_settings.mp_ack_on_any_path = g_test_case == 1332;
+    }
+
     if (g_enable_fec) {
         xqc_fec_params_t fec_params;
         memset(&fec_params, 0, sizeof(xqc_fec_params_t));

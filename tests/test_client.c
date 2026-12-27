@@ -608,6 +608,16 @@ static void xqc_client_ready_to_create_path(const xqc_cid_t *cid, void *conn_use
  *         heals, so only WLB's probe can bring the path back into use soon.
  *   1312: the path stays dead for the rest of the run. Once WLB has
  *         evicted it, no datagram may be sent on it, as it would be lost.
+ *
+ * Cases 1332 and 1333 run 1301's blackhole on a client with one path and
+ * WLB at both ends, for XQC_TEST_WLB_ALL_OUTAGE_US, long enough for each end
+ * to have its path blackholed; the client's own packets are lost only from
+ * XQC_TEST_WLB_ALL_SENDS_US on, so that the server has echoes in flight that
+ * are never acknowledged. Each end then sends only WLB's PING probes, and
+ * the path is back for it once the other end acknowledges one.
+ *   1332: ACK_MP frames go on any path (mp_ack_on_any_path), through the
+ *         scheduler.
+ *   1333: they go on the path they acknowledge, xquic's default.
  */
 #define XQC_TEST_SILENT_DGRAM_SIZE      100
 #define XQC_TEST_SILENT_WARMUP          25
@@ -618,6 +628,9 @@ static void xqc_client_ready_to_create_path(const xqc_cid_t *cid, void *conn_use
 #define XQC_TEST_WLB_FLOW_HASH          0x1311
 /* WLB evicts a path after 3 PTOs, which takes well under this long on lo */
 #define XQC_TEST_WLB_EVICTED_US         1000000
+#define XQC_TEST_WLB_ALL_OUTAGE_US 2000000
+#define XQC_TEST_WLB_ALL_SENDS_US 50000
+#define XQC_TEST_WLB_ALL_IDLE_MS 8000
 
 typedef struct xqc_test_silent_path_s {
     xqc_usec_t  mark_time;  /* 0 until the warm-up is over */
@@ -644,11 +657,18 @@ xqc_client_wlb_case(void)
     return g_test_case == 1311 || g_test_case == 1312;
 }
 
+/* cases 1332-1333: WLB at both ends, the client's only path silent */
+static int
+xqc_client_wlb_all_case(void)
+{
+    return g_test_case == 1332 || g_test_case == 1333;
+}
+
 static int
 xqc_client_silent_case(void)
 {
-    return g_test_case == 1300 || g_test_case == 1301
-           || xqc_client_wlb_case();
+    return g_test_case == 1300 || g_test_case == 1301 || xqc_client_wlb_case()
+           || xqc_client_wlb_all_case();
 }
 
 /* cases 1311-1312: a packet with a datagram in it, rather than a PING
@@ -674,14 +694,28 @@ xqc_client_wlb_on_send(uint64_t path_id, size_t size)
     }
 }
 
+/* is a packet received from, or sent to, the server on path_id lost? */
 static int
-xqc_client_silent_dropped(uint64_t path_id)
+xqc_client_silent_dropped(uint64_t path_id, int received)
 {
+    xqc_usec_t now = xqc_now();
+
     if (!xqc_client_silent_case() || g_silent.start == 0) {
         return 0;
     }
 
-    if (g_silent.end != 0 && xqc_now() >= g_silent.end) {
+    if (g_silent.end != 0 && now >= g_silent.end) {
+        return 0;
+    }
+
+    /*
+     * cases 1332-1333: the server's packets are lost from the start, the
+     * client's only XQC_TEST_WLB_ALL_SENDS_US later, so that each end has
+     * packets in flight that are never acknowledged
+     */
+    if (xqc_client_wlb_all_case() && !received
+        && now < g_silent.start + XQC_TEST_WLB_ALL_SENDS_US)
+    {
         return 0;
     }
 
@@ -896,9 +930,11 @@ xqc_client_silent_start(xqc_usec_t now)
     size_t most = 0;
 
     g_silent.start = now;
-    if (g_test_case == 1301) {
+    if (g_test_case == 1301 || xqc_client_wlb_all_case()) {
         g_silent.all_paths = 1;
-        g_silent.end = now + XQC_TEST_SILENT_ALL_US;
+        g_silent.end = now
+                       + (g_test_case == 1301 ? XQC_TEST_SILENT_ALL_US
+                                              : XQC_TEST_WLB_ALL_OUTAGE_US);
         printf("[dgram]|silent_path|start|path:all|\n");
         return;
     }
@@ -949,7 +985,8 @@ xqc_client_silent_epoch(user_conn_t *user_conn)
 
     if (g_silent.mark_time == 0) {
         if (g_silent.echoed >= XQC_TEST_SILENT_WARMUP
-            && xqc_client_silent_active_paths(user_conn) >= 2)
+            && xqc_client_silent_active_paths(user_conn)
+                   >= (xqc_client_wlb_all_case() ? 1 : 2))
         {
             g_silent.mark_time = now;
             for (int i = 0; i < XQC_DEMO_MAX_PATH_COUNT; i++) {
@@ -1946,7 +1983,7 @@ xqc_client_write_socket_ex(uint64_t path_id,
 
     /* cases 1300-1301 and 1311-1312: the packet is lost without any error */
     xqc_client_wlb_on_send(path_id, size);
-    if (xqc_client_silent_dropped(path_id)) {
+    if (xqc_client_silent_dropped(path_id, 0)) {
         return size;
     }
 
@@ -5987,7 +6024,7 @@ xqc_client_socket_read_handler(user_conn_t *user_conn, int fd)
         if (TEST_DROP) continue;
 
         /* cases 1300-1301 and 1311-1312 */
-        if (xqc_client_silent_dropped(path_id)) {
+        if (xqc_client_silent_dropped(path_id, 1)) {
             continue;
         }
 
@@ -8167,6 +8204,16 @@ int main(int argc, char *argv[]) {
 
     if (xqc_client_wlb_case()) {
         conn_settings.scheduler_callback = xqc_wlb_scheduler_cb;
+    }
+
+    /*
+     * cases 1332-1333: a connection that does not come back ends at its
+     * idle timeout, 2 s after the report, instead of 120 s later
+     */
+    if (xqc_client_wlb_all_case()) {
+        conn_settings.scheduler_callback = xqc_wlb_scheduler_cb;
+        conn_settings.mp_ack_on_any_path = g_test_case == 1332;
+        conn_settings.idle_time_out = XQC_TEST_WLB_ALL_IDLE_MS;
     }
 
    if (g_token_len > 0) {

@@ -3379,6 +3379,136 @@ xqc_test_send_ctl_frozen_path_obsolete_copies_dropped(void)
 }
 
 /*
+ * A client with WLB and mp_ack_on_any_path, connected in memory with a
+ * second active path; each path is blackholed (WLB_PTO_EVICT_THRESH, 3,
+ * PTOs) when its pto_count is set.
+ */
+static xqc_test_pair_t *
+xqc_test_send_ctl_wlb_ack_any_pair(void)
+{
+    xqc_conn_settings_t settings;
+    xqc_test_pair_t    *pair;
+    xqc_connection_t   *conn;
+    xqc_path_ctx_t     *path;
+
+    memset(&settings, 0, sizeof(settings));
+    settings.proto_version = XQC_VERSION_V1;
+    settings.enable_multipath = 1;
+    settings.multipath_version = XQC_MULTIPATH_10;
+    settings.init_max_path_id = 1;
+    settings.scheduler_callback = xqc_wlb_scheduler_cb;
+    settings.mp_ack_on_any_path = 1;
+
+    pair = xqc_test_pair_connect(&settings);
+    CU_ASSERT_PTR_NOT_NULL_FATAL(pair);
+    conn = pair->client.conn;
+    CU_ASSERT_FATAL(conn->enable_multipath == XQC_CONN_MP_ENABLED);
+    CU_ASSERT_FATAL(conn->conn_settings.mp_ack_on_any_path == 1);
+
+    path = xqc_conn_create_path_inner(conn, NULL, NULL,
+                                      XQC_APP_PATH_STATUS_AVAILABLE, 1);
+    CU_ASSERT_PTR_NOT_NULL_FATAL(path);
+    xqc_path_validate(path);
+    CU_ASSERT_FATAL(path->path_state == XQC_PATH_STATE_ACTIVE);
+    return pair;
+}
+
+/* an ACK_MP for the packets of acked_path, as the ACK writer queues it */
+static xqc_packet_out_t *
+xqc_test_send_ctl_ack_mp_packet(xqc_connection_t *conn,
+                                xqc_path_ctx_t   *acked_path)
+{
+    xqc_packet_out_t *po;
+
+    po = xqc_write_new_packet(conn, XQC_PTYPE_SHORT_HEADER);
+    CU_ASSERT_FATAL(po != NULL);
+    po->po_frame_types |= XQC_FRAME_BIT_ACK_MP;
+    po->po_used_size += 16;
+    po->po_path_flag |= XQC_PATH_SPECIFIED_BY_ACK;
+    po->po_path_id = acked_path->path_id;
+    xqc_send_queue_move_to_high_pri(&po->po_list, conn->conn_send_queue);
+    return po;
+}
+
+/* is po on the schedule buffer of type send_type of path? */
+static xqc_bool_t
+xqc_test_send_ctl_scheduled_on(xqc_path_ctx_t *path, xqc_send_type_t send_type,
+                               xqc_packet_out_t *po)
+{
+    xqc_list_head_t *pos;
+
+    xqc_list_for_each(pos, &path->path_schedule_buf[send_type])
+    {
+        if (xqc_list_entry(pos, xqc_packet_out_t, po_list) == po) {
+            return XQC_TRUE;
+        }
+    }
+    return XQC_FALSE;
+}
+
+/*
+ * With mp_ack_on_any_path, the scheduler places ACK_MP packets. WLB places
+ * none while every path is blackholed, and an ACK it held waited for one of
+ * this end's paths to come back, which needs the peer's ACK of a probe: a
+ * peer with every path blackholed as well, waiting for this ACK in turn,
+ * never sent it. The ACK now goes on the path whose packets it
+ * acknowledges, as it goes without the setting. A packet that takes
+ * congestion window still waits for a path to come back.
+ */
+void
+xqc_test_send_ctl_ack_mp_any_path_all_blackholed(void)
+{
+    xqc_test_pair_t  *pair = xqc_test_send_ctl_wlb_ack_any_pair();
+    xqc_connection_t *conn = pair->client.conn;
+    xqc_path_ctx_t   *p0 = conn->conn_initial_path;
+    xqc_path_ctx_t   *p1 = xqc_conn_find_path_by_path_id(conn, 1);
+    xqc_packet_out_t *ack, *ping;
+
+    CU_ASSERT_PTR_NOT_NULL_FATAL(p1);
+    p0->path_send_ctl->ctl_pto_count = 3;
+    p1->path_send_ctl->ctl_pto_count = 3;
+
+    ack = xqc_test_send_ctl_ack_mp_packet(conn, p1);
+    ping = xqc_test_send_ctl_fresh_packet(conn);
+    xqc_conn_schedule_packets_to_paths(conn);
+
+    CU_ASSERT(
+        xqc_test_send_ctl_scheduled_on(p1, XQC_SEND_TYPE_NORMAL_HIGH_PRI, ack));
+    CU_ASSERT(ack->po_path_id == p1->path_id);
+    CU_ASSERT(!xqc_test_send_ctl_scheduled_on(p0, XQC_SEND_TYPE_NORMAL, ping));
+    CU_ASSERT(!xqc_test_send_ctl_scheduled_on(p1, XQC_SEND_TYPE_NORMAL, ping));
+
+    xqc_test_pair_destroy(pair);
+}
+
+/*
+ * With a path that WLB can use, an ACK_MP for the packets of a blackholed
+ * path still goes where the scheduler places it: on the live path.
+ */
+void
+xqc_test_send_ctl_ack_mp_any_path_live_path(void)
+{
+    xqc_test_pair_t  *pair = xqc_test_send_ctl_wlb_ack_any_pair();
+    xqc_connection_t *conn = pair->client.conn;
+    xqc_path_ctx_t   *p0 = conn->conn_initial_path;
+    xqc_path_ctx_t   *p1 = xqc_conn_find_path_by_path_id(conn, 1);
+    xqc_packet_out_t *ack;
+
+    CU_ASSERT_PTR_NOT_NULL_FATAL(p1);
+    p1->path_send_ctl->ctl_pto_count = 3;
+
+    ack = xqc_test_send_ctl_ack_mp_packet(conn, p1);
+    xqc_conn_schedule_packets_to_paths(conn);
+
+    CU_ASSERT(
+        xqc_test_send_ctl_scheduled_on(p0, XQC_SEND_TYPE_NORMAL_HIGH_PRI, ack));
+    CU_ASSERT(!xqc_test_send_ctl_scheduled_on(p1, XQC_SEND_TYPE_NORMAL_HIGH_PRI,
+                                              ack));
+
+    xqc_test_pair_destroy(pair);
+}
+
+/*
  * The lossy transfer: each burst that the client writes is lost whole with
  * the probability below (per mille), as test_client drops a whole sendmmsg
  * batch with -x 20 and -d, and each datagram of the server on its own.

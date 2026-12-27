@@ -2771,6 +2771,34 @@ xqc_check_acked_or_dropped_pkt(xqc_connection_t *conn, xqc_packet_out_t *packet_
     return XQC_FALSE;
 }
 
+/*
+ * With mp_ack_on_any_path, the scheduler picks the path of an ACK_MP packet.
+ * One that it places on no path, as WLB does while every path is
+ * blackholed, goes on the path whose packets it acknowledges, where it goes
+ * without that setting: an ACK takes no congestion window, and the peer
+ * needs it to get its own paths back.
+ */
+static xqc_path_ctx_t *
+xqc_conn_ack_mp_own_path(xqc_connection_t *conn, xqc_packet_out_t *packet_out)
+{
+    xqc_path_ctx_t *path;
+
+    if (!conn->conn_settings.mp_ack_on_any_path
+        || !(packet_out->po_frame_types & XQC_FRAME_BIT_ACK_MP)
+        || XQC_CAN_IN_FLIGHT(packet_out->po_frame_types))
+    {
+        return NULL;
+    }
+
+    path = xqc_conn_find_path_by_path_id(conn, packet_out->po_path_id);
+    if (path == NULL || path->path_state >= XQC_PATH_STATE_CLOSING
+        || path->app_path_status == XQC_APP_PATH_STATUS_FROZEN)
+    {
+        return NULL;
+    }
+
+    return path;
+}
 
 void
 xqc_conn_schedule_packets(xqc_connection_t *conn, xqc_list_head_t *head,
@@ -2823,6 +2851,9 @@ xqc_conn_schedule_packets(xqc_connection_t *conn, xqc_list_head_t *head,
             path = conn->scheduler_callback->xqc_scheduler_get_path(
                 conn->scheduler, conn, packet_out, packets_are_limited_by_cc, 0,
                 &cc_blocked);
+            if (path == NULL) {
+                path = xqc_conn_ack_mp_own_path(conn, packet_out);
+            }
             if (path == NULL) {
                 if (cc_blocked) {
                     conn->sched_cc_blocked++;
