@@ -1664,6 +1664,21 @@ full:
     buff[curr_size] = '\0';
 }
 
+/* free the handshake data from TLS that no crypto stream has written */
+static void
+xqc_conn_destroy_crypto_data_list(xqc_list_head_t *crypto_data_list)
+{
+    xqc_list_head_t *pos, *next;
+    xqc_hs_buffer_t *buf;
+
+    xqc_list_for_each_safe(pos, next, crypto_data_list)
+    {
+        buf = xqc_list_entry(pos, xqc_hs_buffer_t, list_head);
+        xqc_list_del(pos);
+        xqc_free(buf);
+    }
+}
+
 void
 xqc_conn_destroy(xqc_connection_t *xc)
 {
@@ -1871,6 +1886,10 @@ xqc_conn_destroy(xqc_connection_t *xc)
     if (xc->tls) {
         xqc_tls_destroy(xc->tls);
     }
+
+    xqc_conn_destroy_crypto_data_list(&xc->initial_crypto_data_list);
+    xqc_conn_destroy_crypto_data_list(&xc->hsk_crypto_data_list);
+    xqc_conn_destroy_crypto_data_list(&xc->application_crypto_data_list);
 
     if (xc->enc_pkt) {
         xqc_free(xc->enc_pkt);
@@ -4610,7 +4629,7 @@ xqc_int_t
 xqc_conn_add_path_cid_sets(xqc_connection_t *conn, uint32_t start, uint32_t end)
 {
     if (conn->enable_multipath) {
-        uint32_t path_id;
+        uint64_t path_id; /* wider than end, so end == UINT32_MAX terminates */
         xqc_int_t ret;
         /* add cid_set_inner for all paths */
         for (path_id = start; path_id <= end; path_id++) {

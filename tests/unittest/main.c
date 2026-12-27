@@ -180,6 +180,7 @@ main(int argc, char *argv[])
                         xqc_test_new_conn_id_active_limit_accept)
         || !CU_add_test(pSuite, "xqc_test_new_conn_id_active_limit_exceeded",
                         xqc_test_new_conn_id_active_limit_exceeded)
+        || !CU_add_test(pSuite, "xqc_test_new_conn_id_active_limit_exceeded_tables", xqc_test_new_conn_id_active_limit_exceeded_tables)
         || !CU_add_test(pSuite, "xqc_test_conn_close_application_error_type",
                         xqc_test_conn_close_application_error_type)
         || !CU_add_test(pSuite,
@@ -359,6 +360,7 @@ main(int argc, char *argv[])
         || !CU_add_test(pSuite, "xqc_test_mp21_fixture_smoke", xqc_test_mp21_fixture_smoke)
         || !CU_add_test(pSuite, "xqc_test_mp21_validate_recv_path_id", xqc_test_mp21_validate_recv_path_id)
         || !CU_add_test(pSuite, "xqc_test_mp21_max_path_id_validation", xqc_test_mp21_max_path_id_validation)
+        || !CU_add_test(pSuite, "xqc_test_mp21_max_path_id_mirror_bounded", xqc_test_mp21_max_path_id_mirror_bounded)
         || !CU_add_test(pSuite, "xqc_test_mp21_init_max_path_id_upper_bound", xqc_test_mp21_init_max_path_id_upper_bound)
         || !CU_add_test(pSuite, "xqc_test_mp21_aead_nonce_min_length", xqc_test_mp21_aead_nonce_min_length)
         || !CU_add_test(pSuite, "xqc_test_mp21_mp_frame_1rtt_only", xqc_test_mp21_mp_frame_1rtt_only)
