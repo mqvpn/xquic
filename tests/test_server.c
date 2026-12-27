@@ -160,7 +160,7 @@ typedef struct user_stream_s {
     struct event            *ev_timeout;
     xqc_test_h3_split_fin_t   split_fin;
 
-    /* cases 1096 and 1097: the interim responses were sent */
+    /* cases 1094, 1096 and 1097: the interim responses were sent */
     int interim_sent;
 } user_stream_t;
 
@@ -234,6 +234,7 @@ double g_copa_ai = 1.0;
 double g_copa_delta = 0.05;
 int g_enable_h3_ext = 1;
 int g_mp_backup_mode = 0;
+#define XQC_TEST_CASE_H3_END_AFTER_INTERIM 1094
 #define XQC_TEST_CASE_H3_DATA_AFTER_INTERIM 1096
 #define XQC_TEST_CASE_H3_INTERIM_RESPONSES 1097
 #define XQC_TEST_CASE_MASQUE_CONNECT_IP 1098
@@ -1991,9 +1992,10 @@ xqc_server_masque_send_response(xqc_h3_request_t *h3_request, user_stream_t *use
 }
 
 /*
- * Cases 1096 and 1097: interim responses before the final response (RFC 9114
- * Section 4.1). 1097 sends 100 and 103, then the final response; 1096 sends
- * 103 and then the content, without a final response.
+ * Cases 1094, 1096 and 1097: interim responses before the final response
+ * (RFC 9114 Section 4.1). 1097 sends 100 and 103, then the final response;
+ * 1096 sends 103 and then the content, without a final response; 1094
+ * sends 103 and ends the stream with it.
  */
 static ssize_t
 xqc_server_send_interim_responses(xqc_h3_request_t *h3_request)
@@ -2004,6 +2006,7 @@ xqc_server_send_interim_responses(xqc_h3_request_t *h3_request)
         .flags = 0,
     };
     xqc_http_headers_t headers = {.headers = &status, .count = 1};
+    uint8_t            fin = g_test_case == XQC_TEST_CASE_H3_END_AFTER_INTERIM;
     int                sent = 0;
     ssize_t            ret;
 
@@ -2017,7 +2020,7 @@ xqc_server_send_interim_responses(xqc_h3_request_t *h3_request)
         status.value.iov_base = "103";
     }
 
-    ret = xqc_h3_request_send_headers(h3_request, &headers, 0);
+    ret = xqc_h3_request_send_headers(h3_request, &headers, fin);
     if (ret < 0) {
         return ret;
     }
@@ -2205,7 +2208,8 @@ xqc_server_request_send(xqc_h3_request_t *h3_request, user_stream_t *user_stream
 
     if (!user_stream->interim_sent
         && (g_test_case == XQC_TEST_CASE_H3_INTERIM_RESPONSES
-            || g_test_case == XQC_TEST_CASE_H3_DATA_AFTER_INTERIM))
+            || g_test_case == XQC_TEST_CASE_H3_DATA_AFTER_INTERIM
+            || g_test_case == XQC_TEST_CASE_H3_END_AFTER_INTERIM))
     {
         ret = xqc_server_send_interim_responses(h3_request);
         if (ret < 0) {
@@ -2217,6 +2221,11 @@ xqc_server_request_send(xqc_h3_request_t *h3_request, user_stream_t *user_stream
             /* no final response: the content follows */
             user_stream->header_sent = 1;
         }
+    }
+
+    if (g_test_case == XQC_TEST_CASE_H3_END_AFTER_INTERIM) {
+        /* the interim response ended the stream */
+        return 0;
     }
 
     if (user_stream->header_sent == 0) {

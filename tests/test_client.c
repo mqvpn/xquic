@@ -412,7 +412,7 @@ uint64_t g_last_sock_op_time;
  * 901/999 for cert_verify_failed_notify on an accepted / rejected certificate
  * 902/903 for AEAD confidentiality-limit validation
  * 1000-1021 for HTTP/3 protocol validation
- * 1096/1097 for HTTP/3 interim responses (fork-local, test_server.c)
+ * 1094/1096/1097 for HTTP/3 interim responses (fork-local, test_server.c)
  * 1098/1099 for MASQUE CONNECT-IP e2e testcases (fork-local)
  */
 int g_test_case;

@@ -40,7 +40,7 @@ its case is retired so later changes cannot reuse it.
 | `[705, 799]` | QUIC Transport core | `705-728`, `735-759`, `764-766`, `799` |
 | `[800, 899]` | Recovery and congestion control | `800-811` |
 | `[900, 999]` | QUIC-TLS | `900-907`, `909-912`, `947-948`, `999` |
-| `[1000, 1099]` | HTTP/3 framing, streams, and settings | `1000-1021`, `1026-1027`, `1032-1035`, `1096-1099` |
+| `[1000, 1099]` | HTTP/3 framing, streams, and settings | `1000-1021`, `1026-1027`, `1032-1035`, `1094-1099` |
 | `[1100, 1149]` | QPACK | None |
 | `[1150, 1199]` | HTTP priority | None |
 | `[1200, 1299]` | QUIC DATAGRAM | `1200-1205` |
@@ -51,9 +51,9 @@ its case is retired so later changes cannot reuse it.
 | `[1700, 1799]` | Common runtime, public API, and test harness | `1702-1703`, `1706`, `1713-1716`, `1719-1721` |
 
 This fork allocates `1098-1099` to its MASQUE CONNECT-IP e2e cases
-(`tests/masque_interop.sh`) and `1096-1097` to its interim response cases,
-taken from the top of the range so that upstream's sequential allocation
-does not reach them. For the same reason
+(`tests/masque_interop.sh`) and `1094-1097` to its interim response cases
+(`1095` is unused), taken from the top of the range so that upstream's
+sequential allocation does not reach them. For the same reason
 it runs `stream_reassembly_cap_happy` as `799` and
 `cert_verify_failed_notify_reject` as `999`: upstream gave `727` and `900`,
 the IDs the cases first had, to other cases.

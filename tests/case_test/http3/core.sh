@@ -1001,6 +1001,26 @@ else
 fi
 }
 
+case_http3_core_h3_stream_end_after_interim_response_rejected()
+{
+echo -e "HTTP/3 stream end after an interim response gets H3_MESSAGE_ERROR ...\c"
+case_http3_core_h3_interim_start 1094
+sent=`grep "\[h3-interim-test\]|case:1094|interim_sent:1|" \
+    h3_interim_server.log`
+detected=`grep -a "|stream ends after an interim response|" clog`
+stream_err=`grep -E "recv_fin:[0-9]+, err:270," stdlog`
+statuses=`grep -E "^:status = " stdlog`
+conn_ok=`grep "conn errno:256" stdlog`
+if [ -n "$sent" ] && [ -n "$detected" ] && [ -n "$stream_err" ] \
+    && [ -z "$statuses" ] && [ -n "$conn_ok" ]; then
+    echo ">>>>>>>> pass:1"
+    case_print_result "h3_stream_end_after_interim_response_rejected" "pass"
+else
+    echo ">>>>>>>> pass:0"
+    case_print_result "h3_stream_end_after_interim_response_rejected" "fail"
+fi
+}
+
 case_http3_core_h3_client_push_promise_rejected()
 {
 
@@ -1591,6 +1611,9 @@ case_test_case "h3_interim_responses_accepted" --id 1097 \
 case_test_case "h3_data_after_interim_response_rejected" --id 1096 \
     --mode self-reporting \
     --run case_http3_core_h3_data_after_interim_response_rejected
+case_test_case "h3_stream_end_after_interim_response_rejected" --id 1094 \
+    --mode self-reporting \
+    --run case_http3_core_h3_stream_end_after_interim_response_rejected
 case_test_case "h3_client_push_promise_rejected" --id native --mode self-reporting --run case_http3_core_h3_client_push_promise_rejected
 case_test_case "h3_max_push_id_increase_accepted" --id native --mode self-reporting --run case_http3_core_h3_max_push_id_increase_accepted
 case_test_case "h3_max_push_id_decrease_rejected" --id native --mode self-reporting --run case_http3_core_h3_max_push_id_decrease_rejected

@@ -4437,6 +4437,8 @@ static const unsigned char xqc_h3_data_one[] = {XQC_H3_FRM_DATA, 0x01, 0x2a};
 typedef struct {
     /* read each section in its read notify */
     xqc_bool_t read;
+    /* the fin the last section was read with */
+    uint8_t    fin;
     size_t     sections;
     /* the flag each section was read with, and its :status, "" if none */
     xqc_request_notify_flag_t flag[XQC_H3_INTERIM_TEST_SECTIONS];
@@ -4482,6 +4484,7 @@ xqc_h3_interim_read_notify(xqc_h3_request_t         *h3r,
 
     headers = xqc_h3_request_recv_headers(h3r, &fin);
     CU_ASSERT_PTR_NOT_NULL_FATAL(headers);
+    ctx->fin = fin;
     xqc_h3_interim_test_record(ctx,
                                (flag & XQC_REQ_NOTIFY_READ_HEADER)
                                    ? XQC_REQ_NOTIFY_READ_HEADER
@@ -4515,6 +4518,20 @@ xqc_h3_interim_feed(xqc_h3_stream_t *h3s, const unsigned char *frame,
     CU_ASSERT_FATAL(len <= sizeof(buf));
     xqc_memcpy(buf, frame, len);
     return xqc_h3_stream_process_request(h3s, buf, len, XQC_FALSE);
+}
+
+/* the stream's last bytes, if any, then its end, through the stream layer */
+static xqc_int_t
+xqc_h3_interim_feed_fin(xqc_h3_stream_t *h3s, const unsigned char *frame,
+                        size_t len)
+{
+    unsigned char buf[64];
+
+    CU_ASSERT_FATAL(len <= sizeof(buf));
+    if (len > 0) {
+        xqc_memcpy(buf, frame, len);
+    }
+    return xqc_h3_stream_process_in(h3s, buf, len, XQC_TRUE);
 }
 
 /*
@@ -4556,12 +4573,15 @@ xqc_test_h3_interim_responses_accepted(void)
         xqc_h3_interim_feed(h3s, xqc_h3_data_one, sizeof(xqc_h3_data_one)),
         sizeof(xqc_h3_data_one));
     CU_ASSERT_EQUAL(h3s->h3r->body_buf_count, 1);
-    CU_ASSERT_EQUAL(xqc_h3_interim_feed(h3s, xqc_h3_trailer_age,
-                                        sizeof(xqc_h3_trailer_age)),
-                    sizeof(xqc_h3_trailer_age));
+    /* the trailers end the stream */
+    CU_ASSERT_EQUAL(xqc_h3_interim_feed_fin(h3s, xqc_h3_trailer_age,
+                                            sizeof(xqc_h3_trailer_age)),
+                    XQC_OK);
 
     CU_ASSERT_EQUAL(conn->conn_err, 0);
     CU_ASSERT((conn->conn_flag & XQC_CONN_FLAG_ERROR) == 0);
+    CU_ASSERT_EQUAL(h3s->stream->stream_err, 0);
+    CU_ASSERT(ctx.fin);
     CU_ASSERT_EQUAL(ctx.sections, 4);
     CU_ASSERT_EQUAL(ctx.flag[0], XQC_REQ_NOTIFY_READ_HEADER);
     CU_ASSERT_STRING_EQUAL(ctx.status[0], "100");
@@ -4619,7 +4639,9 @@ xqc_test_h3_many_interim_responses_accepted(void)
 
 /*
  * RFC 9114 Section 4.1: an interim response has no content, so DATA after
- * it is an invalid frame sequence.
+ * it is an invalid frame sequence, and a final response follows it, so a
+ * stream that ends after it carries a malformed response (RFC 9114 Section
+ * 4.1.2), whether the end comes with the interim response or after it.
  */
 void
 xqc_test_h3_interim_response_errors(void)
@@ -4641,6 +4663,39 @@ xqc_test_h3_interim_response_errors(void)
     CU_ASSERT_EQUAL(XQC_CONN_ERR_CODE(conn->conn_err), H3_FRAME_UNEXPECTED);
     CU_ASSERT(XQC_CONN_ERR_IS_APPLICATION(conn->conn_err));
     CU_ASSERT(xqc_list_empty(&h3s->h3r->body_buf));
+    xqc_h3_msgerr_teardown(h3s, h3c, conn);
+
+    /* the stream ends with the interim response: it is never delivered */
+    memset(&ctx, 0, sizeof(ctx));
+    ctx.read = XQC_TRUE;
+    conn = NULL;
+    h3c = NULL;
+    h3s = xqc_h3_interim_setup(&conn, &h3c, &ctx);
+    CU_ASSERT_FATAL(h3s != NULL);
+    CU_ASSERT_EQUAL(xqc_h3_interim_feed_fin(h3s, xqc_h3_interim_103,
+                                            sizeof(xqc_h3_interim_103)),
+                    XQC_OK);
+    CU_ASSERT_EQUAL(ctx.sections, 0);
+    CU_ASSERT_EQUAL(h3s->stream->stream_err, H3_MESSAGE_ERROR);
+    CU_ASSERT_EQUAL(conn->conn_err, 0);
+    CU_ASSERT((conn->conn_flag & XQC_CONN_FLAG_ERROR) == 0);
+    xqc_h3_msgerr_teardown(h3s, h3c, conn);
+
+    /* the stream ends after an interim response that was read */
+    memset(&ctx, 0, sizeof(ctx));
+    ctx.read = XQC_TRUE;
+    conn = NULL;
+    h3c = NULL;
+    h3s = xqc_h3_interim_setup(&conn, &h3c, &ctx);
+    CU_ASSERT_FATAL(h3s != NULL);
+    CU_ASSERT_EQUAL(xqc_h3_interim_feed(h3s, xqc_h3_interim_103,
+                                        sizeof(xqc_h3_interim_103)),
+                    sizeof(xqc_h3_interim_103));
+    CU_ASSERT_EQUAL(ctx.sections, 1);
+    CU_ASSERT_EQUAL(xqc_h3_interim_feed_fin(h3s, NULL, 0), XQC_OK);
+    CU_ASSERT_EQUAL(h3s->stream->stream_err, H3_MESSAGE_ERROR);
+    CU_ASSERT_EQUAL(conn->conn_err, 0);
+    CU_ASSERT((conn->conn_flag & XQC_CONN_FLAG_ERROR) == 0);
     xqc_h3_msgerr_teardown(h3s, h3c, conn);
 }
 
