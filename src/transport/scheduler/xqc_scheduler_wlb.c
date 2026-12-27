@@ -53,7 +53,10 @@
  *   probe (wlb_probe_evicted_paths).  When a path returns after a loss,
  *   pins are kept and rebalanced by weight (wlb_recovery_rebalance).  This
  *   is gated on ever_lost_path so that a secondary path coming up during
- *   initial setup does not trigger it.
+ *   initial setup does not trigger it.  Before the handshake is confirmed
+ *   and once the connection is closing, no probe brings a blackholed path
+ *   back soon: it then takes the packets that no other path could
+ *   (wlb_minrtt_fallback).
  *
  * Soft pinning (cwnd-blocked spillover):
  *   When a flow's pinned path is temporarily cwnd-blocked, the packet is
@@ -1130,6 +1133,29 @@ wlb_wrr_select(xqc_wlb_scheduler_t *s, xqc_connection_t *conn,
  *  here.
  * ================================================================ */
 
+/*
+ * Can a path below WLB_PTO_EVICT_THRESH take the packet, once its cwnd
+ * opens if need be? A replica's origin path cannot.
+ */
+static xqc_bool_t
+wlb_fallback_has_live_path(xqc_connection_t *conn, xqc_packet_out_t *packet_out,
+                           int reinject)
+{
+    xqc_list_head_t *pos, *next;
+    xqc_path_ctx_t  *path;
+
+    xqc_list_for_each_safe(pos, next, &conn->conn_paths_list)
+    {
+        path = xqc_list_entry(pos, xqc_path_ctx_t, path_list);
+        if (wlb_path_schedulable(path)
+            && !(reinject && packet_out->po_path_id == path->path_id))
+        {
+            return XQC_TRUE;
+        }
+    }
+    return XQC_FALSE;
+}
+
 static xqc_path_ctx_t *
 wlb_minrtt_fallback(xqc_connection_t *conn, xqc_packet_out_t *packet_out,
                      int check_cwnd, int reinject, xqc_bool_t *cc_blocked)
@@ -1143,6 +1169,25 @@ wlb_minrtt_fallback(xqc_connection_t *conn, xqc_packet_out_t *packet_out,
     if (cc_blocked) {
         *cc_blocked = XQC_FALSE;
     }
+
+    /*
+     * Without a live path, the PTO guard below holds a packet until a probe
+     * of a blackholed path is acknowledged: the path's PTO probes and
+     * wlb_probe_evicted_paths() bypass the scheduler. That is how an open
+     * connection whose handshake is confirmed recovers. Before that, the
+     * probes are backed off by the time of the third PTO, and a client
+     * keeps its PTO count until the server has acknowledged a Handshake
+     * packet (RFC 9002 Section 6.2.1): holding delays the handshake, and
+     * can hold the very packets that would complete it. Once the
+     * connection is closing, xqc_conn_shutdown() has stopped the loss
+     * detection timers and nothing probes: the CONNECTION_CLOSE would wait
+     * for the idle timeout. There, the guard applies only while a live path
+     * can take the packet.
+     */
+    xqc_bool_t keep_off_blackholed
+        = (xqc_conn_is_handshake_confirmed(conn)
+           && conn->conn_state < XQC_CONN_STATE_CLOSING)
+          || wlb_fallback_has_live_path(conn, packet_out, reinject);
 
     xqc_list_for_each_safe(pos, next, &conn->conn_paths_list) {
         path = xqc_list_entry(pos, xqc_path_ctx_t, path_list);
@@ -1158,10 +1203,7 @@ wlb_minrtt_fallback(xqc_connection_t *conn, xqc_packet_out_t *packet_out,
         /* Keep control/ACK traffic off blackholed paths as well.  WLB routes
          * po_flow_hash==0 packets via this MinRTT fallback, so omitting the
          * PTO guard can stall failover even if app datagrams are re-pinned. */
-        if (path->path_send_ctl
-            && xqc_send_ctl_get_effective_pto_count(path->path_send_ctl)
-               >= WLB_PTO_EVICT_THRESH)
-        {
+        if (keep_off_blackholed && wlb_path_blackholed(path)) {
             continue;
         }
 

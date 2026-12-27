@@ -849,6 +849,87 @@ xqc_client_mtu_dropped(const unsigned char *buf, size_t size)
     return 0;
 }
 
+/*
+ * Cases 1330 and 1331: a WLB client closes once its only path has had
+ * WLB_PTO_EVICT_THRESH (3) PTOs, the count at which WLB keeps packets off a
+ * path. It closes from its event loop, as mqvpn's handshake watchdog does,
+ * and prints the closing period, 3 PTOs (RFC 9000 Section 10.2), then the
+ * time from the close to the end of the connection.
+ *   1330: no datagram from the server arrives, so the handshake stalls and
+ *         the ClientHello goes out again at each PTO; every datagram to
+ *         the server arrives, the CONNECTION_CLOSE too.
+ *   1331: once the handshake is confirmed, every datagram is lost both
+ *         ways while the upload is under way, so its PTOs fire, and the
+ *         CONNECTION_CLOSE is lost too.
+ * The connection must end with its closing period, not with the idle
+ * timeout, XQC_TEST_WLB_CLOSE_IDLE_MS. The 10 ms initial RTT gets 1330 to
+ * its third PTO in about 0.2 s.
+ */
+#define XQC_TEST_WLB_CLOSE_PTOS 3
+#define XQC_TEST_WLB_CLOSE_IDLE_MS 3000
+#define XQC_TEST_WLB_CLOSE_INITIAL_RTT 10000
+
+static struct {
+    user_conn_t *user_conn; /* NULL once its connection is gone */
+    xqc_usec_t   close;     /* when the client closed, 0 before */
+    int          outage;    /* 1331: every datagram is lost */
+} g_wlb_close;
+
+static int
+xqc_client_wlb_close_case(void)
+{
+    return g_test_case == 1330 || g_test_case == 1331;
+}
+
+/* is a datagram received from, or sent to, the server lost? */
+static int
+xqc_client_wlb_close_dropped(int received)
+{
+    xqc_connection_t *conn;
+
+    if (!xqc_client_wlb_close_case()) {
+        return 0;
+    }
+
+    if (g_test_case == 1330) {
+        return received;
+    }
+
+    if (!g_wlb_close.outage && g_wlb_close.user_conn != NULL) {
+        conn = g_wlb_close.user_conn->quic_conn;
+        if (conn != NULL && xqc_conn_is_handshake_confirmed(conn)) {
+            g_wlb_close.outage = 1;
+            printf("[wlb_close]|outage|\n");
+        }
+    }
+
+    return g_wlb_close.outage;
+}
+
+/* close once the path has had its third PTO; called after each engine run */
+static void
+xqc_client_wlb_close_check(void)
+{
+    xqc_connection_t *conn;
+
+    if (!xqc_client_wlb_close_case() || g_wlb_close.close != 0
+        || g_wlb_close.user_conn == NULL
+        || (g_test_case == 1331 && !g_wlb_close.outage))
+    {
+        return;
+    }
+
+    conn = g_wlb_close.user_conn->quic_conn;
+    if (conn == NULL || conn->max_pto_cnt < XQC_TEST_WLB_CLOSE_PTOS) {
+        return;
+    }
+
+    g_wlb_close.close = xqc_now();
+    printf("[wlb_close]|close|pto_count:%u|closing_us:%" PRIu64 "|\n",
+           (unsigned)conn->max_pto_cnt, 3 * xqc_conn_get_max_pto(conn));
+    xqc_conn_close(ctx.engine, &g_wlb_close.user_conn->cid);
+}
+
 static void
 xqc_client_silent_update_gap(xqc_usec_t now)
 {
@@ -1944,6 +2025,11 @@ xqc_client_write_socket_ex(uint64_t path_id,
     }
     g_single_writes++;
 
+    /* cases 1330-1331 */
+    if (xqc_client_wlb_close_dropped(0)) {
+        return size;
+    }
+
     /* cases 1300-1301 and 1311-1312: the packet is lost without any error */
     xqc_client_wlb_on_send(path_id, size);
     if (xqc_client_silent_dropped(path_id)) {
@@ -2797,6 +2883,14 @@ xqc_client_conn_close_notify(xqc_connection_t *conn, const xqc_cid_t *cid, void 
            stats.send_count, stats.lost_count, stats.tlp_count, stats.recv_count, stats.srtt, stats.early_data_flag, stats.conn_err, stats.mp_state, stats.ack_info, stats.alpn);
 
     printf("conn_info: \"%s\"\n", stats.conn_info);
+
+    if (xqc_client_wlb_close_case()) {
+        if (g_wlb_close.close != 0) {
+            printf("[wlb_close]|closed|us:%" PRIu64 "|\n",
+                   xqc_now() - g_wlb_close.close);
+        }
+        g_wlb_close.user_conn = NULL;
+    }
 
     if (!g_test_qch_mode) {
         printf("[dgram]|recv_dgram_bytes:%zu|sent_dgram_bytes:%zu|lost_dgram_bytes:%zu|lost_cnt:%zu|\n", 
@@ -6017,6 +6111,11 @@ xqc_client_socket_read_handler(user_conn_t *user_conn, int fd)
             continue;
         }
 
+        /* cases 1330-1331 */
+        if (xqc_client_wlb_close_dropped(1)) {
+            continue;
+        }
+
         if (g_test_case == XQC_TEST_CASE_KEY_UPDATE_STALE_DEADLINE) {
             xqc_client_key_update_copy_packet(user_conn, packet_buf,
                                               recv_size);
@@ -6130,6 +6229,9 @@ xqc_client_engine_callback(int fd, short what, void *arg)
     client_ctx_t *ctx = (client_ctx_t *) arg;
 
     xqc_engine_main_logic(ctx->engine);
+
+    /* cases 1330-1331 */
+    xqc_client_wlb_close_check();
 }
 
 static void
@@ -8149,6 +8251,14 @@ int main(int argc, char *argv[]) {
     }
     if (g_test_case == 1320) {
         conn_settings.standby_path_probe_timeout = 500;
+    }
+
+    /* cases 1330-1331 */
+    if (xqc_client_wlb_close_case()) {
+        conn_settings.scheduler_callback = xqc_wlb_scheduler_cb;
+        conn_settings.idle_time_out = XQC_TEST_WLB_CLOSE_IDLE_MS;
+        conn_settings.initial_rtt = XQC_TEST_WLB_CLOSE_INITIAL_RTT;
+        g_wlb_close.user_conn = user_conn;
     }
 
     if (g_close_red_redundancy) {

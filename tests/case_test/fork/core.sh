@@ -902,6 +902,76 @@ fi
 grep_err_log
 }
 
+# ── WLB: a client closes once its only path has had three PTOs (case IDs
+# 1330/1331), the count at which WLB keeps packets off a path. A closing
+# connection has stopped its loss detection timers, so no probe would bring
+# that path back for the CONNECTION_CLOSE. The client closes from its event
+# loop, prints the closing period, 3 PTOs (closing_us), then the time from
+# the close to the end of the connection (us), which its 3 s idle timeout
+# would otherwise end.
+
+# 1330 happy path: no datagram from the server arrives, so the handshake
+# stalls; every datagram to the server arrives. The CONNECTION_CLOSE must go
+# out and reach the server, and the connection must end with its closing
+# period.
+case_fork_core_wlb_handshake_close_after_three_ptos()
+{
+case_test_start_server ${SERVER_BIN} -l d -e > /dev/null
+rm -rf tp_localhost test_session xqc_token
+clear_log
+echo -e "WLB client closes after 3 PTOs in the handshake ...\c"
+${CLIENT_BIN} -s 1024 -l d -t 5 -1 -T 1 -x 1330 > stdlog
+close=`grep -a "\[wlb_close\]|close|" stdlog`
+ptos=`echo "$close" | sed -n 's/.*|pto_count:\([0-9]*\)|.*/\1/p'`
+closing=`echo "$close" | sed -n 's/.*|closing_us:\([0-9]*\)|.*/\1/p'`
+closed=`grep -a "\[wlb_close\]|closed|" stdlog | sed -n 's/.*|us:\([0-9]*\)|.*/\1/p'`
+sent=`grep -a "|<==|.*|pkt_type:INIT|frame:.*CONNECTION_CLOSE" clog`
+rcvd=`grep -a "|====>|.*|pkt_type:INIT|.*|frame:.*CONNECTION_CLOSE" slog`
+errlog=`grep_err_log`
+if [ -z "$errlog" ] && [ "${ptos:-0}" -ge 3 ] && [ -n "$sent" ] && [ -n "$rcvd" ] \
+    && [ -n "$closing" ] && [ -n "$closed" ] && [ "$closed" -ge "$closing" ] \
+    && [ "$closed" -lt 1000000 ]; then
+    echo ">>>>>>>> pass:1"
+    case_print_result "wlb_handshake_close_after_three_ptos" "pass"
+else
+    echo ">>>>>>>> pass:0 (ptos:$ptos sent:${sent:+y} rcvd:${rcvd:+y}" \
+        "closing:$closing closed:$closed errlog:${errlog:+y})"
+    case_print_result "wlb_handshake_close_after_three_ptos" "fail"
+fi
+grep_err_log
+}
+
+# 1331 abnormal path: once the handshake is confirmed, every datagram is lost
+# both ways during an upload. The CONNECTION_CLOSE must still go out, and be
+# lost, and the connection must end with its closing period.
+case_fork_core_wlb_outage_close_after_three_ptos()
+{
+case_test_start_server ${SERVER_BIN} -l d -e > /dev/null
+rm -rf tp_localhost test_session xqc_token
+clear_log
+echo -e "WLB client closes after 3 PTOs in an outage ...\c"
+${CLIENT_BIN} -s 1024000 -l d -t 5 -1 -T 1 -x 1331 > stdlog
+outage=`grep -a "\[wlb_close\]|outage|" stdlog`
+close=`grep -a "\[wlb_close\]|close|" stdlog`
+ptos=`echo "$close" | sed -n 's/.*|pto_count:\([0-9]*\)|.*/\1/p'`
+closing=`echo "$close" | sed -n 's/.*|closing_us:\([0-9]*\)|.*/\1/p'`
+closed=`grep -a "\[wlb_close\]|closed|" stdlog | sed -n 's/.*|us:\([0-9]*\)|.*/\1/p'`
+sent=`grep -a "|<==|.*|pkt_type:SHORT_HEADER|frame:.*CONNECTION_CLOSE" clog`
+rcvd=`grep -a -c "|====>|.*|frame:.*CONNECTION_CLOSE" slog`
+errlog=`grep_err_log`
+if [ -z "$errlog" ] && [ -n "$outage" ] && [ "${ptos:-0}" -ge 3 ] && [ -n "$sent" ] \
+    && [ "$rcvd" = "0" ] && [ -n "$closing" ] && [ -n "$closed" ] \
+    && [ "$closed" -ge "$closing" ] && [ "$closed" -lt 1000000 ]; then
+    echo ">>>>>>>> pass:1"
+    case_print_result "wlb_outage_close_after_three_ptos" "pass"
+else
+    echo ">>>>>>>> pass:0 (outage:${outage:+y} ptos:$ptos sent:${sent:+y}" \
+        "rcvd:$rcvd closing:$closing closed:$closed errlog:${errlog:+y})"
+    case_print_result "wlb_outage_close_after_three_ptos" "fail"
+fi
+grep_err_log
+}
+
 case_test_case "cert_verify_failed_notify_reject" --id 999 --mode self-reporting --run case_fork_core_cert_verify_failed_notify_reject
 case_test_case "cert_verify_failed_notify_accept" --id 901 --mode self-reporting --run case_fork_core_cert_verify_failed_notify_accept
 case_test_case "NAT_rebinding_IP_change_cwnd_reset" --id native --mode self-reporting --run case_fork_core_NAT_rebinding_IP_change_cwnd_reset
@@ -933,6 +1003,8 @@ case_test_case "MP_backup_probes_standby_path_when_probing_on" --id 1320 --mode 
 
 case_test_case "MP_dead_path_stream_data_resent_on_working_path" --id 1313 --mode self-reporting --run case_fork_core_MP_dead_path_stream_data_resent_on_working_path
 case_test_case "MP_only_path_stream_data_kept_through_outage" --id 1314 --mode self-reporting --run case_fork_core_MP_only_path_stream_data_kept_through_outage
+case_test_case "wlb_handshake_close_after_three_ptos" --id 1330 --mode self-reporting --run case_fork_core_wlb_handshake_close_after_three_ptos
+case_test_case "wlb_outage_close_after_three_ptos" --id 1331 --mode self-reporting --run case_fork_core_wlb_outage_close_after_three_ptos
 case_test_case "MP_wlb_takes_path_back_after_silent_outage" --id 1311 --mode self-reporting --run case_fork_core_MP_wlb_takes_path_back_after_silent_outage
 case_test_case "MP_wlb_sends_no_datagram_on_dead_path" --id 1312 --mode self-reporting --run case_fork_core_MP_wlb_sends_no_datagram_on_dead_path
 case_test_case "pmtud_path_shrinks_by_8_bytes" --id 811 --mode self-reporting --run case_fork_core_pmtud_path_shrinks_by_8_bytes
