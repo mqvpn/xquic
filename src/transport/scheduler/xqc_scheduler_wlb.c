@@ -1440,12 +1440,12 @@ xqc_wlb_scheduler_get_path(void *scheduler,
         wlb_refresh_paths(s, conn);
         wlb_start_round(s);
         xqc_log(conn->log, XQC_LOG_INFO,
-                "|wlb|round_start|n_paths:%d|p0:%ui|d0:%lld|p1:%ui|d1:%lld|",
+                "|wlb|round_start|n_paths:%d|p0:%ud|d0:%L|p1:%ud|d1:%L|",
                 s->n_paths,
                 (unsigned)(s->n_paths > 0 ? s->paths[0].path_id : UINT32_MAX),
-                (long long)(s->n_paths > 0 ? s->paths[0].deficit : -1),
+                (int64_t)(s->n_paths > 0 ? s->paths[0].deficit : -1),
                 (unsigned)(s->n_paths > 1 ? s->paths[1].path_id : UINT32_MAX),
-                (long long)(s->n_paths > 1 ? s->paths[1].deficit : -1));
+                (int64_t)(s->n_paths > 1 ? s->paths[1].deficit : -1));
         s->force_refresh_paths = 0;
     }
 

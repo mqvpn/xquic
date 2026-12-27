@@ -1120,54 +1120,59 @@ xqc_destroy_stream(xqc_stream_t *stream)
                                       pi_buff_cap);
     }
 
-    xqc_log(
-        stream->stream_conn->log, XQC_LOG_STATS,
-        "|err:0x%xi|close_msg:%s|enable_multipath:%d|"
-        "send_state:%d|recv_state:%d|stream_id:%ui|stream_type:%d|"
-        "send_bytes:%ui|read_bytes:%ui|recv_bytes:%ui|stream_len:%ui|"
-        "create_time:%ui|wrt_delay:%ui|"
-        "snd_delay:%ui|finwrt_delay:%ui|finsnd_delay:%ui|"
-        "finrcv_delay:%ui|finread_delay:%ui|all_acked_delay:%ui|"
-        "firstfinack_dely:%ui|close_delay:%ui|"
-        "apprst_delay:%ui|rstsnd_delay:%ui|rstrcv_delay:%ui|%s|"
-        "path_info:%s|fec_recv_delay:%" PRIu64 "|fec_send_rpr_cnt:%d|retrans:%d|",
-        stream->stream_err, stream->stream_close_msg ? stream->stream_close_msg : "",
-        stream->stream_conn->enable_multipath ? 1 : 0, stream->stream_state_send,
-        stream->stream_state_recv, stream->stream_id, stream->stream_type,
-        stream->stream_send_offset, stream->stream_data_in.next_read_offset,
-        stream->stream_data_in.merged_offset_end, stream->stream_data_in.stream_length,
-        stream->stream_stats.create_time,
-        __calc_delay(stream->stream_stats.first_write_time,
-                     stream->stream_stats.create_time),
-        __calc_delay(stream->stream_stats.first_snd_time,
-                     stream->stream_stats.create_time),
-        __calc_delay(stream->stream_stats.local_fin_write_time,
-                     stream->stream_stats.create_time),
-        __calc_delay(stream->stream_stats.local_fin_snd_time,
-                     stream->stream_stats.create_time),
-        __calc_delay(stream->stream_stats.peer_fin_rcv_time,
-                     stream->stream_stats.create_time),
-        __calc_delay(stream->stream_stats.peer_fin_read_time,
-                     stream->stream_stats.create_time),
-        __calc_delay(stream->stream_stats.all_data_acked_time,
-                     stream->stream_stats.create_time),
-        __calc_delay(stream->stream_stats.first_fin_ack_time,
-                     stream->stream_stats.create_time),
-        __calc_delay(stream->stream_stats.close_time, stream->stream_stats.create_time),
-        __calc_delay(stream->stream_stats.app_reset_time,
-                     stream->stream_stats.create_time),
-        __calc_delay(stream->stream_stats.local_reset_time,
-                     stream->stream_stats.create_time),
-        __calc_delay(stream->stream_stats.peer_reset_time,
-                     stream->stream_stats.create_time),
-        xqc_conn_addr_str(stream->stream_conn), path_info_buff ? path_info_buff : "",
-        (stream->stream_stats.recv_time_with_fec == 0 ||
-         (stream->stream_stats.final_packet_time <
-          stream->stream_stats.recv_time_with_fec))
-            ? 0
-            : (stream->stream_stats.final_packet_time -
-               stream->stream_stats.recv_time_with_fec),
-        stream->stream_stats.fec_send_rpr_cnt, stream->stream_stats.retrans_pkt_cnt);
+    xqc_log(stream->stream_conn->log, XQC_LOG_STATS,
+            "|err:0x%xi|close_msg:%s|enable_multipath:%d|"
+            "send_state:%d|recv_state:%d|stream_id:%ui|stream_type:%d|"
+            "send_bytes:%ui|read_bytes:%ui|recv_bytes:%ui|stream_len:%ui|"
+            "create_time:%ui|wrt_delay:%ui|"
+            "snd_delay:%ui|finwrt_delay:%ui|finsnd_delay:%ui|"
+            "finrcv_delay:%ui|finread_delay:%ui|all_acked_delay:%ui|"
+            "firstfinack_dely:%ui|close_delay:%ui|"
+            "apprst_delay:%ui|rstsnd_delay:%ui|rstrcv_delay:%ui|%s|"
+            "path_info:%s|fec_recv_delay:%ui|fec_send_rpr_cnt:%ud|retrans:%ud|",
+            stream->stream_err,
+            stream->stream_close_msg ? stream->stream_close_msg : "",
+            stream->stream_conn->enable_multipath ? 1 : 0,
+            stream->stream_state_send, stream->stream_state_recv,
+            stream->stream_id, stream->stream_type, stream->stream_send_offset,
+            stream->stream_data_in.next_read_offset,
+            stream->stream_data_in.merged_offset_end,
+            stream->stream_data_in.stream_length,
+            stream->stream_stats.create_time,
+            __calc_delay(stream->stream_stats.first_write_time,
+                         stream->stream_stats.create_time),
+            __calc_delay(stream->stream_stats.first_snd_time,
+                         stream->stream_stats.create_time),
+            __calc_delay(stream->stream_stats.local_fin_write_time,
+                         stream->stream_stats.create_time),
+            __calc_delay(stream->stream_stats.local_fin_snd_time,
+                         stream->stream_stats.create_time),
+            __calc_delay(stream->stream_stats.peer_fin_rcv_time,
+                         stream->stream_stats.create_time),
+            __calc_delay(stream->stream_stats.peer_fin_read_time,
+                         stream->stream_stats.create_time),
+            __calc_delay(stream->stream_stats.all_data_acked_time,
+                         stream->stream_stats.create_time),
+            __calc_delay(stream->stream_stats.first_fin_ack_time,
+                         stream->stream_stats.create_time),
+            __calc_delay(stream->stream_stats.close_time,
+                         stream->stream_stats.create_time),
+            __calc_delay(stream->stream_stats.app_reset_time,
+                         stream->stream_stats.create_time),
+            __calc_delay(stream->stream_stats.local_reset_time,
+                         stream->stream_stats.create_time),
+            __calc_delay(stream->stream_stats.peer_reset_time,
+                         stream->stream_stats.create_time),
+            xqc_conn_addr_str(stream->stream_conn),
+            path_info_buff ? path_info_buff : "",
+            (stream->stream_stats.recv_time_with_fec == 0
+             || (stream->stream_stats.final_packet_time
+                 < stream->stream_stats.recv_time_with_fec))
+                ? 0
+                : (stream->stream_stats.final_packet_time
+                   - stream->stream_stats.recv_time_with_fec),
+            stream->stream_stats.fec_send_rpr_cnt,
+            stream->stream_stats.retrans_pkt_cnt);
 #undef __calc_delay
 
     if (path_info_buff != NULL) {
