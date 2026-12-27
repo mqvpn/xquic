@@ -1689,7 +1689,13 @@ xqc_conn_path_metrics_print(xqc_connection_t *conn, xqc_conn_stats_t *stats)
             m->path_bytes_in_flight = path->path_send_ctl->ctl_bytes_in_flight;
             m->path_est_bw          = xqc_send_ctl_get_est_bw(path->path_send_ctl);
             m->path_pacing_rate     = xqc_send_ctl_get_pacing_rate(path->path_send_ctl);
-            m->path_lost_count      = path->path_send_ctl->ctl_lost_count;
+            /*
+             * the packets loss detection declared lost on this path (RFC
+             * 9002 Section 6.1), DATAGRAMs, which are not sent again,
+             * included: ctl_lost_count counts the retransmissions sent on
+             * the path instead
+             */
+            m->path_lost_count = path->path_send_ctl->ctl_lost_pkts_number;
             m->path_state           = path->path_state;
             if (path->path_send_ctl->ctl_cong_callback
                 && path->path_send_ctl->ctl_cong_callback->xqc_cong_ctl_get_cwnd)
