@@ -1982,8 +1982,7 @@ xqc_send_ctl_detect_lost(xqc_send_ctl_t *send_ctl, xqc_send_queue_t *send_queue,
 pmtud:
     /* After the last use of largest_lost: splitting packets after a black
      * hole takes packets from the free list, which can hold it now. */
-    if (blackhole)
-{
+    if (blackhole) {
         xqc_conn_pmtud_on_blackhole(conn, send_ctl->ctl_path, "loss");
 
     } else if (bh_outage) {
@@ -2002,7 +2001,7 @@ pmtud:
     if (search_probe_lost && !blackhole) {
         xqc_timer_set(&conn->conn_timer_manager, XQC_TIMER_PMTUD_PROBING,
                       now, xqc_max(send_ctl->ctl_srtt, 1));
-}
+    }
 }
 
 /**

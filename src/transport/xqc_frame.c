@@ -3328,7 +3328,7 @@ xqc_process_path_cids_blocked_frame(xqc_connection_t *conn, xqc_packet_in_t *pac
     if (ret != XQC_OK) {
         xqc_log(conn->log, XQC_LOG_ERROR, "|xqc_parse_path_cids_blocked_frame error|");
         return ret;
-}
+    }
 
     /* path_id range check + abandoned-path silent-ignore. */
     xqc_mp_recv_gate_t g = xqc_mp_recv_path_id_gate(conn, path_id, "PATH_CIDS_BLOCKED");

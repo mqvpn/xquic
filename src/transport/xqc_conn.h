@@ -60,12 +60,11 @@ static const uint32_t MAX_RSP_CONN_CLOSE_CNT = 3;
 #define XQC_DEBUG_PRINT
 #endif
 
-#define XQC_CONN_CLOSE_MSG(conn, msg)         \
-    do {          \
+#define XQC_CONN_CLOSE_MSG(conn, msg) do {          \
     if ((conn)->conn_close_msg == NULL) {           \
         (conn)->conn_close_msg = (msg);             \
     }                                               \
-} while(0)
+} while(0)                                          \
 
 /*
  * RFC 9000 Section 16 limits QUIC variable-length integers to 62 bits.
@@ -82,17 +81,18 @@ static const uint32_t MAX_RSP_CONN_CLOSE_CNT = 3;
     ((uint64_t) (err) | XQC_CONN_ERR_APPLICATION_FLAG)
 
 /* send CONNECTION_CLOSE with err */
-#define XQC_CONN_ERR_INTERNAL(conn, err)                                          \
-    do {       \
+#define XQC_CONN_ERR_INTERNAL(conn, err) do {       \
     if ((conn)->conn_err == 0) {                    \
         (conn)->conn_err = (err);                   \
         XQC_CONN_CLOSE_MSG(conn, "local error");    \
         (conn)->conn_flag |= XQC_CONN_FLAG_ERROR;   \
         xqc_conn_closing(conn);                     \
-        xqc_log((conn)->log, XQC_LOG_ERROR, "|conn:%p|err:0x%xi|%s|", (conn),             \
-                XQC_CONN_ERR_CODE(err), xqc_conn_addr_str(conn));                      \
+        xqc_log((conn)->log, XQC_LOG_ERROR,                    \
+                "|conn:%p|err:0x%xi|%s|", (conn),             \
+                XQC_CONN_ERR_CODE(err),                        \
+                xqc_conn_addr_str(conn));                      \
     }                                               \
-} while(0)
+} while(0)                                          \
 
 #define XQC_CONN_ERR(conn, err)                     \
     XQC_CONN_ERR_INTERNAL(conn, err)
