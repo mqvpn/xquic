@@ -914,20 +914,20 @@ xqc_packet_decrypt(xqc_connection_t *conn, xqc_packet_in_t *packet_in)
 
     /* the peer has started a key update: apply it to the write keys */
     if (other_phase)
-        {
-            ret = xqc_tls_update_1rtt_keys(conn->tls, XQC_KEY_TYPE_TX_WRITE);
-            if (ret != XQC_OK) {
-                xqc_log(conn->log, XQC_LOG_WARN, "|xqc_tls_update_tx_keys error|");
-                return ret;
-            }
+    {
+        ret = xqc_tls_update_1rtt_keys(conn->tls, XQC_KEY_TYPE_TX_WRITE);
+        if (ret != XQC_OK) {
+            xqc_log(conn->log, XQC_LOG_WARN, "|xqc_tls_update_tx_keys error|");
+            return ret;
+        }
 
-            ret = xqc_conn_confirm_key_update(conn, XQC_FALSE);
-            if (ret != XQC_OK) {
-                xqc_log(conn->log, XQC_LOG_WARN, "|xqc_conn_confirm_key_update error|");
-                return ret;
-            }
+        ret = xqc_conn_confirm_key_update(conn, XQC_FALSE);
+        if (ret != XQC_OK) {
+            xqc_log(conn->log, XQC_LOG_WARN, "|xqc_conn_confirm_key_update error|");
+            return ret;
+        }
 
-        } else {
+    } else {
         xqc_conn_confirm_peer_key_update(conn);
     }
 
@@ -935,9 +935,9 @@ xqc_packet_decrypt(xqc_connection_t *conn, xqc_packet_in_t *packet_in)
     packet_in->pi_flag |= XQC_PIF_CURRENT_KEY_PHASE;
     if (path != NULL
         && packet_in->pi_pkt.pkt_num < path->path_ku_first_recv_pktno)
-        {
+    {
         path->path_ku_first_recv_pktno = packet_in->pi_pkt.pkt_num;
-        }
+    }
 
     return XQC_OK;
 }

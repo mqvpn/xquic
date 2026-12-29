@@ -1208,26 +1208,26 @@ xqc_h3_stream_process_request(xqc_h3_stream_t *h3s, unsigned char *data, size_t 
                     } else {
                         buf = xqc_var_buf_create(
                             share ? XQC_H3_BODY_BUF_MIN_BYTES_PER_NODE : len);
-                    if (buf == NULL) {
-                        return -XQC_EMALLOC;
-                    }
+                        if (buf == NULL) {
+                            return -XQC_EMALLOC;
+                        }
 
-                    ret = xqc_var_buf_save_data(buf, data + processed, len);
-                    if (ret != XQC_OK) {
-                        xqc_var_buf_free(buf);
-                        xqc_h3_frm_reset_pctx(pctx);
-                        return ret;
-                    }
-
-                    /* add data to buffer list */
-                    ret = xqc_list_buf_to_tail(&h3r->body_buf, buf);
-                    if (ret < 0) {
+                        ret = xqc_var_buf_save_data(buf, data + processed, len);
+                        if (ret != XQC_OK) {
                             xqc_var_buf_free(buf);
                             xqc_h3_frm_reset_pctx(pctx);
-                        return ret;
-                    }
+                            return ret;
+                        }
+
+                        /* add data to buffer list */
+                        ret = xqc_list_buf_to_tail(&h3r->body_buf, buf);
+                        if (ret < 0) {
+                            xqc_var_buf_free(buf);
+                            xqc_h3_frm_reset_pctx(pctx);
+                            return ret;
+                        }
                         h3r->body_buf_count++;
-                }
+                    }
                     h3r->body_buf_bytes += len;
                 }
 
@@ -2371,7 +2371,7 @@ xqc_h3_stream_process_blocked_stream(xqc_h3_stream_t *h3s)
            <= XQC_H3_BODY_BUF_LOW_WATER(h3s->h3c->max_body_buf_per_stream))
     {
         xqc_h3_stream_body_buf_resume(h3s);
-        }
+    }
 
 done:
     h3s->ref_cnt--;
@@ -2525,9 +2525,9 @@ xqc_h3_stream_read_notify(xqc_stream_t *stream, void *user_data)
                 ret = xqc_h3_request_on_recv_body(h3s->h3r);
                 h3s->flags &= ~XQC_HTTP3_STREAM_FLAG_IN_BODY_NOTIFY;
                 if (ret != XQC_OK) {
-                xqc_log(h3s->log, XQC_LOG_ERROR, "|recv body error|%d|", ret);
-                return ret;
-            }
+                    xqc_log(h3s->log, XQC_LOG_ERROR, "|recv body error|%d|", ret);
+                    return ret;
+                }
 
                 /*
                  * The callback resumed the request: read on in this turn

@@ -278,18 +278,18 @@ xqc_insert_stream_frame(xqc_connection_t *conn, xqc_stream_t *stream, xqc_stream
                    < count_after * XQC_MIN_STREAM_BUFFERED_BYTES_PER_FRAME;
 
         if (hard_limit || sparse_limit)
-    {
+        {
             xqc_log_level_t lvl = stream->stream_data_in.cap_reject_logged
                                       ? XQC_LOG_DEBUG : XQC_LOG_WARN;
             xqc_log(conn->log, lvl,
                     "|stream frame buffered count exceed|stream_id:%ui|count:%ui|"
                     "bytes:%ui|sparse_cap:%ui|hard_cap:%ui|"
                     "sparse_limit:%d|hard_limit:%d|",
-                stream->stream_id, buffered_count, buffered_bytes,
+                    stream->stream_id, buffered_count, buffered_bytes,
                     sparse_cap, hard_cap, (int)sparse_limit, (int)hard_limit);
             stream->stream_data_in.cap_reject_logged = 1;
-        return -XQC_ELIMIT;
-    }
+            return -XQC_ELIMIT;
+        }
     }
 
     /*
@@ -360,7 +360,7 @@ xqc_insert_stream_frame(xqc_connection_t *conn, xqc_stream_t *stream, xqc_stream
     /* update buffered resource counters (per-stream and per-connection) */
     if (!joined) {
         stream->stream_data_in.buffered_frame_count++;
-    conn->buffered_stream_frame_count++;
+        conn->buffered_stream_frame_count++;
     }
     stream->stream_data_in.cap_reject_logged = 0;
     stream->stream_data_in.buffered_data_bytes += new_len;
@@ -719,7 +719,7 @@ xqc_process_frames(xqc_connection_t *conn, xqc_packet_in_t *packet_in)
                     (void)_pid;
                     (void)_seq;
                     (void)_st;
-            }
+                }
             }
             break;
         /* draft-21 §4.4 renamed STANDBY → BACKUP (semantics identical) */
@@ -1196,9 +1196,9 @@ xqc_process_stream_frame(xqc_connection_t *conn, xqc_packet_in_t *packet_in)
         xqc_path_metrics_t *sm =
             xqc_stream_path_metrics_get_or_grow(stream, packet_in->pi_path_id);
         if (sm != NULL)
-    {
+        {
             sm->path_recv_effective_bytes += frame_len;
-    }
+        }
     }
 
     xqc_log(conn->log, XQC_LOG_DEBUG, "|stream_length:%ui|merged_offset_end:%ui|stream_id:%ui|",
@@ -2528,11 +2528,11 @@ xqc_process_datagram_frame(xqc_connection_t *conn, xqc_packet_in_t *packet_in)
 
     /* RFC 9221 §5: zero-length DATAGRAMs are valid and MUST be delivered */
     if (conn->app_proto_cbs.dgram_cbs.datagram_read_notify
-            && (conn->conn_flag & XQC_CONN_FLAG_UPPER_CONN_EXIST))
-        {
-            conn->app_proto_cbs.dgram_cbs.datagram_read_notify(conn, conn->dgram_data, data_buffer, data_len, xqc_monotonic_timestamp() - packet_in->pkt_recv_time);
-            xqc_log(conn->log, XQC_LOG_DEBUG, "|xqc_datagram_read|data_len:%z|", data_len);
-        }
+        && (conn->conn_flag & XQC_CONN_FLAG_UPPER_CONN_EXIST))
+    {
+        conn->app_proto_cbs.dgram_cbs.datagram_read_notify(conn, conn->dgram_data, data_buffer, data_len, xqc_monotonic_timestamp() - packet_in->pkt_recv_time);
+        xqc_log(conn->log, XQC_LOG_DEBUG, "|xqc_datagram_read|data_len:%z|", data_len);
+    }
 
     return ret;
 }
@@ -2880,7 +2880,7 @@ xqc_process_path_status_frame(xqc_connection_t *conn, xqc_packet_in_t *packet_in
     xqc_log(conn->log, XQC_LOG_DEBUG, "|path status:%ui|path_id:%ui|", path_status, path_id);
 
     xqc_mp_recv_gate_t g = xqc_mp_recv_path_id_gate(conn,
-                path_id, "PATH_STATUS");
+            path_id, "PATH_STATUS");
     if (g == XQC_MP_RECV_GATE_ERROR) return -XQC_EILLEGAL_FRAME;
     if (g == XQC_MP_RECV_GATE_IGNORE) return XQC_OK;
 
@@ -3244,13 +3244,13 @@ xqc_process_max_path_id_frame(xqc_connection_t *conn, xqc_packet_in_t *packet_in
     }
 
     new_max_path_id = xqc_min(conn->local_max_path_id, conn->remote_max_path_id);
-        if (new_max_path_id > conn->curr_max_path_id) {
-            if (xqc_conn_add_path_cid_sets(conn, conn->curr_max_path_id + 1, new_max_path_id) != XQC_OK) {
-                xqc_log(conn->log, XQC_LOG_ERROR, "|add_path_cid_sets_error|");
-                return -XQC_EMALLOC;
-            }
-            conn->curr_max_path_id = new_max_path_id;
+    if (new_max_path_id > conn->curr_max_path_id) {
+        if (xqc_conn_add_path_cid_sets(conn, conn->curr_max_path_id + 1, new_max_path_id) != XQC_OK) {
+            xqc_log(conn->log, XQC_LOG_ERROR, "|add_path_cid_sets_error|");
+            return -XQC_EMALLOC;
         }
+        conn->curr_max_path_id = new_max_path_id;
+    }
 
     return ret;
 }

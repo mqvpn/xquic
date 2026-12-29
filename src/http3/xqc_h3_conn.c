@@ -1124,9 +1124,9 @@ xqc_h3_conn_process_blocked_stream(xqc_h3_conn_t *h3c)
         xqc_list_add_tail(&blocked_stream->head, &replayed);
 
         ret = xqc_h3_stream_process_blocked_stream(h3s);
-            if (ret < 0) {
+        if (ret < 0) {
             break;
-            }
+        }
 
         if (h3c->max_body_buf_per_stream > 0
             && xqc_conn_is_tearing_down(h3c->conn))

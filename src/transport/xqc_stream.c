@@ -585,14 +585,14 @@ xqc_stream_do_recv_conn_flow_ctl(xqc_stream_t *stream)
 
                 new_win = fc->fc_recv_windows_size;
                 if (fc->fc_last_window_update_time
-                && (now - fc->fc_last_window_update_time < 2 * min_srtt))
-            {
+                    && (now - fc->fc_last_window_update_time < 2 * min_srtt))
+                {
                     new_win = xqc_min(new_win * 2, XQC_MAX_RECV_WINDOW);
-            }
+                }
 
-            if (new_win < 1.5 * stream->stream_flow_ctl.fc_stream_recv_window_size) {
+                if (new_win < 1.5 * stream->stream_flow_ctl.fc_stream_recv_window_size) {
                     new_win = (uint64_t)(1.5 * stream->stream_flow_ctl.fc_stream_recv_window_size);
-            }
+                }
 
                 fc->fc_recv_windows_size =
                     monotone ? xqc_max(fc->fc_recv_windows_size, new_win) : new_win;
@@ -601,7 +601,7 @@ xqc_stream_do_recv_conn_flow_ctl(xqc_stream_t *stream)
             }
 
         } else if (!monotone) {
-                max_srtt = xqc_conn_get_max_srtt(conn);
+            max_srtt = xqc_conn_get_max_srtt(conn);
             old_fc_win = fc->fc_recv_windows_size;
             fc->fc_recv_windows_size = XQC_CONN_RATE_WIN(conn, max_srtt);
             xqc_log(conn->log, XQC_LOG_DEBUG,
@@ -1056,9 +1056,9 @@ xqc_destroy_stream(xqc_stream_t *stream)
     size_t pi_buff_cap = 200 * (size_t)stream->paths_info_count + 32;
     char *path_info_buff = xqc_malloc(pi_buff_cap);
     if (path_info_buff != NULL)
-        {
+    {
         path_info_buff[0] = '\0';
-    xqc_stream_path_metrics_print(stream->stream_conn, stream, path_info_buff,
+        xqc_stream_path_metrics_print(stream->stream_conn, stream, path_info_buff,
                                       pi_buff_cap);
     }
 

@@ -1177,7 +1177,7 @@ xqc_send_ctl_on_ack_received(xqc_send_ctl_t *send_ctl, xqc_pn_ctl_t *pn_ctl, xqc
             {
                 rtt_sample = ack_recv_time - sent_time;
 
-        }
+            }
 
         } else {
             xqc_log(conn->log, XQC_LOG_DEBUG, "|ignore_rtt:%ui|", ack_recv_time - send_ctl->ctl_largest_acked_sent_time[pns]);
@@ -1846,7 +1846,7 @@ xqc_send_ctl_detect_lost(xqc_send_ctl_t *send_ctl, xqc_send_queue_t *send_queue,
                     } else {
                         xqc_send_queue_copy_to_lost(po, send_queue, XQC_TRUE);
 
-                }
+                    }
 
                 } else {
                     if (po->po_frame_types & XQC_FRAME_BIT_DATAGRAM) {
@@ -1911,13 +1911,13 @@ xqc_send_ctl_detect_lost(xqc_send_ctl_t *send_ctl, xqc_send_queue_t *send_queue,
      */
     if (largest_lost || pc_period > 0) {
         if (largest_lost) {
-        /*
-         * Start a new congestion epoch if the last lost packet
-         * has passed the end of the previous recovery epoch.
-         * enter loss recovery here
-         */
-        xqc_log(conn->log, XQC_LOG_DEBUG, "|OnLostDetection|largest_lost sent time: %lu|", largest_lost->po_sent_time);
-        xqc_send_ctl_congestion_event(send_ctl, largest_lost->po_sent_time);
+            /*
+             * Start a new congestion epoch if the last lost packet
+             * has passed the end of the previous recovery epoch.
+             * enter loss recovery here
+             */
+            xqc_log(conn->log, XQC_LOG_DEBUG, "|OnLostDetection|largest_lost sent time: %lu|", largest_lost->po_sent_time);
+            xqc_send_ctl_congestion_event(send_ctl, largest_lost->po_sent_time);
         }
 
         if (send_ctl->ctl_first_rtt_sample_time == 0) {
@@ -2002,8 +2002,8 @@ pmtud:
     if (search_probe_lost && !blackhole) {
         xqc_timer_set(&conn->conn_timer_manager, XQC_TIMER_PMTUD_PROBING,
                       now, xqc_max(send_ctl->ctl_srtt, 1));
-        }
-    }
+}
+}
 
 /**
  * InPersistentCongestion: period is the longest time between the send times

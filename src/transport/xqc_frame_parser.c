@@ -520,9 +520,9 @@ xqc_gen_padding_frame(xqc_connection_t *conn, xqc_packet_out_t *packet_out)
      * would never validate. */
     if (conn->enable_pmtud
         && (packet_out->po_flag & XQC_POF_PMTUD_PROBING))
-        {
-            total_len = xqc_min(packet_out->po_buf_size + XQC_ACK_SPACE, XQC_MSS);
-        }
+    {
+        total_len = xqc_min(packet_out->po_buf_size + XQC_ACK_SPACE, XQC_MSS);
+    }
 
     if (packet_out->po_used_size < total_len) {
         packet_out->po_padding = packet_out->po_buf + packet_out->po_used_size;
@@ -3141,7 +3141,7 @@ xqc_gen_path_abandon_frame(xqc_connection_t *conn, xqc_packet_out_t *packet_out,
     if (mp_version != XQC_MULTIPATH_3E) {
         /* draft-10: Reason Phrase Length + Reason Phrase */
         need += xqc_vint_len(reason_len_bits)
-           + reason_len;
+               + reason_len;
     }
 
     po_remained_size = xqc_get_po_remained_size(packet_out);
@@ -3166,12 +3166,12 @@ xqc_gen_path_abandon_frame(xqc_connection_t *conn, xqc_packet_out_t *packet_out,
     if (mp_version != XQC_MULTIPATH_3E) {
         /* draft-10: Reason Phrase Length (i) + Reason Phrase (..) */
         xqc_vint_write(dst_buf, reason_len, reason_len_bits, xqc_vint_len(reason_len_bits));
-    dst_buf += xqc_vint_len(reason_len_bits);
+        dst_buf += xqc_vint_len(reason_len_bits);
 
         if (reason_len > 0) {
-        xqc_memcpy(dst_buf, reason, reason_len);
-        dst_buf += reason_len;
-    }
+            xqc_memcpy(dst_buf, reason, reason_len);
+            dst_buf += reason_len;
+        }
     }
 
     packet_out->po_frame_types |= XQC_FRAME_BIT_PATH_ABANDON;
@@ -3216,14 +3216,14 @@ xqc_parse_path_abandon_frame(xqc_packet_in_t *packet_in,
     } else {
         /* draft-10 era: Reason Phrase Length (i) + Reason Phrase (..) */
         vlen = xqc_vint_read(p, end, &reason_len);
-    if (vlen < 0) {
-        return -XQC_EVINTREAD;
-    }
-    p += vlen;
+        if (vlen < 0) {
+            return -XQC_EVINTREAD;
+        }
+        p += vlen;
 
         if (reason_len > 0) {
-        p += reason_len;
-    }
+            p += reason_len;
+        }
     }
 
     packet_in->pos = p;
