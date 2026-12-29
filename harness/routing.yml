@@ -747,6 +747,15 @@ modules:
         validation:
           level: harness
           command: bash harness/scripts/xqc_harness_check.sh
+      upstream_layout:
+        paths:
+          - .github/workflows/upstream-layout.yml
+          - scripts/upstream_layout.py
+          - scripts/upstream_layout_test.py
+        read: [harness/development/coding.md]
+        validation:
+          level: harness
+          command: python3 scripts/upstream_layout.py --check
 
   harness:
     paths:
