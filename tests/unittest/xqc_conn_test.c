@@ -221,6 +221,7 @@ xqc_test_destroy_close(xqc_connection_t *conn, const xqc_cid_t *cid, void *data,
     ctx->conn_closes++;
     CU_ASSERT_EQUAL(ctx->stream_closes, ctx->conn_closes);
     CU_ASSERT_STRING_EQUAL(stats.alpn, "-1");
+    free(stats.paths_info);
     xqc_test_destroy_reenter(conn);
     if (conn->engine->eng_flag & XQC_ENG_FLAG_DESTROYING) {
         xqc_engine_finish_send(conn->engine);
