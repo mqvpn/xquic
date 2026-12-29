@@ -19,20 +19,30 @@ class UpstreamLayout(unittest.TestCase):
         self.check('a = 1;\nb  =  2;\n', 'a = 1;\n\nx  = 3;\nb = 2;\n',
                    'a = 1;\n\nx  = 3;\nb  =  2;\n')
 
+    def test_changed_line_keeps_its_layout(self):
+        # Upstream puts the brace of a wrapped condition on its own line.
+        ours = 'if (!a) {\n    c = 1;\n}\n'
+        self.check('if (a\n    && b)\n{\n    c  =  1;\n}\n', ours,
+                   'if (!a) {\n    c  =  1;\n}\n')
+        self.check('f(a,b);\n', 'f(a, b, c);\n', 'f(a, b, c);\n')
+
     def test_block_at_another_depth_keeps_its_indentation(self):
         base = ('void\nf(void)\n{\n    if (a) {\n        if (b)\n        {\n'
                 '            /* one\n             * two */\n            c = 1;\n'
                 '        }\n    }\n}\n')
-        # The fork dropped the outer block: upstream's line breaks, one level out.
+        # The fork dropped the outer block: upstream's lines, one level out.
         self.check(base,
+                   'void\nf(void)\n{\n    if (b) {\n        /* one * two */\n'
+                   '        c  =  1;\n    }\n}\n',
                    'void\nf(void)\n{\n    if (b) {\n        /* one\n         * two */\n'
-                   '        c = 1;\n    }\n}\n',
-                   'void\nf(void)\n{\n    if (b)\n    {\n        /* one\n         * two */\n'
                    '        c = 1;\n    }\n}\n')
         # The fork wrapped the block: one level in.
         self.check('void\nf(void)\n{\n    c = 1;\n    d =  2;\n}\n',
                    'void\nf(void)\n{\n    if (x) {\n        c = 1;\n        d = 2;\n    }\n}\n',
                    'void\nf(void)\n{\n    if (x) {\n        c = 1;\n        d =  2;\n    }\n}\n')
+        # Ours has upstream's outer brace elsewhere than in column 0.
+        base = 'extern "C" {\ntypedef enum {\n    A  = 0\n} e;\n\n/* one\n * two */\nint a;\n'
+        self.check(base, 'extern "C" {\ntypedef enum { A = 0 } e;\n\n/* one * two */\nint a;\n', base)
         # A function body that was a nested block upstream starts in column 0.
         self.check('int\ng(void)\n{\n    if (a)\n    {\n        return 1;\n    }\n}\n',
                    'int\ng(void)\n{\n    h();\n}\n\nint\nk(void)\n{\n    return 1;\n}\n',

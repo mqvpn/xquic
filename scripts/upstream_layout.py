@@ -2,11 +2,13 @@
 # Copyright (c) 2026, mp0rta
 """Keep upstream's layout in the files this fork shares with alibaba/xquic.
 
-Where the tokens of a fork file, comments included, are the same as
-upstream's, use upstream's spaces and line breaks. The tokens never change.
-Such tokens inside a block that the fork moved to another brace depth keep
-upstream's line breaks and are indented for the depth they have here.
-A line that differs only in layout conflicts at every upstream merge.
+Where a fork file has a whole line of upstream's, the same tokens with
+comments included, write the line as upstream does, and keep upstream's line
+breaks between two such lines that follow each other. A line the fork
+changed keeps the fork's layout, and the tokens never change. A line inside
+a block that the fork moved to another brace depth is indented for the depth
+it has here. A line that differs only in layout conflicts at every upstream
+merge.
 
   scripts/upstream_layout.py            rewrite src/ and include/
   scripts/upstream_layout.py --check    only report files that would change
@@ -104,23 +106,24 @@ def aligned(base, ours):
     return pairs
 
 
-def depths(tokens, spaces):
-    """Return the brace depth of each token; a closing brace has the depth
-    of the block it closes. A brace in column 0 starts or ends a function,
-    which keeps an unbalanced #if from shifting the rest of the file."""
-    out, depth = [], 0
-    for token, space in zip(tokens, spaces):
-        column_0 = space.endswith('\n') or not space and not out
-        if token == '{':
-            depth = 0 if column_0 else depth
-            out.append(depth)
-            depth += 1
-        elif token == '}':
-            depth = 0 if column_0 else max(depth - 1, 0)
-            out.append(depth)
-        else:
-            out.append(depth)
-    return out
+def depths(tokens, spaces, outer=None):
+    """Return the brace depth of each token, and the depth each outer brace
+    would have had; a closing brace has the depth of the block it closes.
+    A brace is an outer one, at depth 0, when it is in column 0 or outer
+    gives the depth it would have: it starts or ends a function, which keeps
+    an unbalanced #if from shifting the rest of the file."""
+    out, found, depth = [], {}, 0
+    for k, (token, space) in enumerate(zip(tokens, spaces)):
+        if token in ('{', '}'):
+            would = depth if token == '{' else max(depth - 1, 0)
+            if space.endswith('\n') or not space and not k:
+                found[k] = would
+            if k in found or outer and outer.get(k) == would:
+                would = 0
+            depth = would
+        out.append(depth)
+        depth += token == '{'
+    return out, found
 
 
 def indent(text, levels):
@@ -130,37 +133,58 @@ def indent(text, levels):
     return re.sub(r'\n( *)(?=[^ \r\n])', move, text)
 
 
+def whole_lines(spaces, pairs):
+    """Tell, for each token of base, whether ours has its whole line: every
+    token of the line, next to each other."""
+    ours_of = {i: j for j, i in pairs.items()}
+    out, start = [], 0
+    for end in range(1, len(spaces) + 1):
+        if end == len(spaces) or '\n' in spaces[end]:
+            j = ours_of.get(start)
+            whole = j is not None and all(
+                ours_of.get(i) == j + i - start for i in range(start, end))
+            out += [whole] * (end - start)
+            start = end
+    return out
+
+
 def relayout(base, ours):
-    """Return ours with base's layout wherever the tokens are unchanged.
-    Where ours has such tokens at another brace depth, their lines keep
-    base's breaks and move to the depth they have in ours."""
+    """Return ours with base's layout on every line of base that ours has
+    whole. Where ours has such a line at another brace depth, it moves to
+    the depth it has in ours."""
     a, space_a, end_a = split(base)
     b, space_b, end_b = split(ours)
     if not a or not b:
         return ours
     pairs = aligned(a, b)
-    depth_a, depth_b = depths(a, space_a), depths(b, space_b)
+    whole = whole_lines(space_a, pairs)
+    depth_a, outer = depths(a, space_a)
+    # Upstream's outer brace is one in ours too, however ours is laid out.
+    depth_b, _ = depths(b, space_b, {j: outer[i] for j, i in pairs.items()
+                                     if i in outer})
     out = []
     for j, token in enumerate(b):
         i = pairs.get(j)
-        # The space belongs to upstream if both of its neighbours do.
-        both = i is not None and (pairs.get(j - 1) == i - 1 if i and j
-                                  else i == j)
-        levels = 0 if i is None else depth_b[j] - depth_a[i]
-        if not both:
-            out.append(space_b[j])
-        elif levels and '\n' in space_a[i]:
+        # A space inside a line belongs to upstream if ours has the line; a
+        # line break, if ours has the lines on both sides of it, in order.
+        if i is None or not whole[i]:
+            theirs = False
+        elif i == 0 or j == 0:
+            theirs = i == j
+        else:
+            theirs = pairs.get(j - 1) == i - 1 and whole[i - 1]
+        if not theirs:
+            out += [space_b[j], token]
+            continue
+        levels = depth_b[j] - depth_a[i]
+        if levels and '\n' in space_a[i]:
             head, _, last = space_a[i].rpartition('\n')
             out.append(head + indent('\n' + last + '.', levels)[:-1])
-        else:
-            out.append(space_a[i])
-        if i is None:
-            out.append(token)
-        elif levels and both and '\n' in space_a[i]:
             out.append(indent(a[i], levels))
         else:
-            out.append(a[i])
-    out.append(end_a if pairs.get(len(b) - 1) == len(a) - 1 else end_b)
+            out += [space_a[i], a[i]]
+    last = len(b) - 1
+    out.append(end_a if pairs.get(last) == len(a) - 1 and whole[-1] else end_b)
     return ''.join(out)
 
 
