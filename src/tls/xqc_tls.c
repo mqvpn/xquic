@@ -392,7 +392,7 @@ xqc_tls_init_client_ssl(xqc_tls_t *tls, xqc_tls_config_t *cfg)
      * on SSL_VERIFY_PEER: without it the ssl library would run under
      * verify_mode NONE and silently ignore whatever cert_verify_cb decided
      * (fail-open). */
-    if (cfg->cert_verify_flag & (XQC_TLS_CERT_FLAG_NEED_VERIFY | XQC_TLS_CERT_FLAG_APP_VERIFY)) { 
+    if (cfg->cert_verify_flag & (XQC_TLS_CERT_FLAG_NEED_VERIFY | XQC_TLS_CERT_FLAG_APP_VERIFY)) {
         if (X509_VERIFY_PARAM_set1_host(SSL_get0_param(ssl), hostname,
                                         strlen(hostname)) != XQC_SSL_SUCCESS)
         {

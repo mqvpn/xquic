@@ -836,7 +836,7 @@ error:
 
 
 static int
-xqc_write_pmtud_ping(xqc_path_ctx_t *path, 
+xqc_write_pmtud_ping(xqc_path_ctx_t *path,
     size_t probing_size, xqc_pkt_type_t pkt_type,
     xqc_bool_t probe_list)
 {

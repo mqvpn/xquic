@@ -335,7 +335,8 @@ xqc_insert_stream_frame(xqc_connection_t *conn, xqc_stream_t *stream, xqc_stream
      *                |--------|
      */
     /* merge */
-    if (stream->stream_data_in.merged_offset_end >= new_offset && stream->stream_data_in.merged_offset_end < new_end) {
+    if (stream->stream_data_in.merged_offset_end >= new_offset &&
+        stream->stream_data_in.merged_offset_end < new_end) {
         stream->stream_data_in.merged_offset_end = new_end;
         xqc_log(conn->log, XQC_LOG_DEBUG, "|merge left|merged_offset_end:%ui|new_offset:%ui|new_len:%ud|",
                 stream->stream_data_in.merged_offset_end, new_offset, new_len);
@@ -700,7 +701,8 @@ xqc_process_frames(xqc_connection_t *conn, xqc_packet_in_t *packet_in)
              * spec-correct on our side (a conformant draft-21 peer would
              * never emit it, but a misbehaving impl must not desync us). */
             if (!conn->enable_multipath) {
-                xqc_log(conn->log, XQC_LOG_ERROR, "|mp_version error|enable_multipath:0|f:%xL|", frame_type);
+                xqc_log(conn->log, XQC_LOG_ERROR, "|mp_version error|enable_multipath:0|f:%xL|",
+                        frame_type);
                 ret = -XQC_EMP_INVALID_MP_VERTION;
             } else if (conn->conn_settings.multipath_version == XQC_MULTIPATH_10) {
                 ret = xqc_process_path_status_frame(conn, packet_in);
@@ -708,7 +710,8 @@ xqc_process_frames(xqc_connection_t *conn, xqc_packet_in_t *packet_in)
             } else {
                 uint64_t _pid = 0, _seq = 0, _st = 0;
                 xqc_log(conn->log, XQC_LOG_WARN,
-                        "|MP_FROZEN ignored on draft-21 conn|v:%ud|f:%xL|", conn->conn_settings.multipath_version, frame_type);
+                        "|MP_FROZEN ignored on draft-21 conn|v:%ud|f:%xL|",
+                        conn->conn_settings.multipath_version, frame_type);
                 ret = xqc_parse_path_status_frame(packet_in, &_pid, &_seq, &_st);
                 if (ret == XQC_OK) {
                     /* discard parsed status */

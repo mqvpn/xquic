@@ -185,7 +185,9 @@ xqc_wt_request_fail(xqc_wt_session_t *session, uint64_t error)
                              ->max_body_buf_per_stream > 0;
     /* A QPACK-blocked request can outlive its transport stream. */
     if (stream) {
-        if (xqc_write_stop_sending_to_packet(stream->stream_conn, stream, error) == XQC_OK && bounded) {
+        if (xqc_write_stop_sending_to_packet(stream->stream_conn, stream,
+                                             error) == XQC_OK && bounded)
+        {
             /* the close below must not send a second one */
             stream->stream_flag |= XQC_STREAM_FLAG_STOP_SENDING_SENT;
         }

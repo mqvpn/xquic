@@ -1710,12 +1710,12 @@ xqc_conn_destroy(xqc_connection_t *xc)
 
     xqc_log(xc->log, XQC_LOG_REPORT, "|%p|"
             "has_0rtt:%d|0rtt_accept:%d|token_ok:%d|handshake_time:%ui|"
-        "first_send_delay:%ui|conn_persist:%ui|keyupdate_cnt:%d|err:0x%xi|close_msg:%s|%"
-        "s|"
-        "hsk_recv:%ui|close_recv:%ui|close_send:%ui|last_recv:%ui|last_send:%ui|"
-        "mp_enable:%ud|create:%ud|validated:%ud|active:%ud|path_info:%s|alpn:%*s|rebind_"
-        "count:%d|"
-        "rebind_valid:%d|rtx_pkt:%ud|tlp_pkt:%ud|"
+            "first_send_delay:%ui|conn_persist:%ui|keyupdate_cnt:%d|err:0x%xi|close_msg:%s|%"
+            "s|"
+            "hsk_recv:%ui|close_recv:%ui|close_send:%ui|last_recv:%ui|last_send:%ui|"
+            "mp_enable:%ud|create:%ud|validated:%ud|active:%ud|path_info:%s|alpn:%*s|rebind_"
+            "count:%d|"
+            "rebind_valid:%d|rtx_pkt:%ud|tlp_pkt:%ud|"
             "snd_pkt:%ud|spurious_loss:%ud|detected_loss:%ud|"
             "max_pto:%ud|finished_streams:%ud|cli_bidi_s:%ud|svr_bidi_s:%ud|"
             "fec_exist:%ud|"
@@ -2928,7 +2928,8 @@ xqc_path_send_burst_packets(xqc_connection_t *conn, xqc_path_ctx_t *path,
             /* check the anti-amplification limit, will allow a bit larger than 3x
              * received */
             if (!xqc_send_ctl_amplification_allows(send_ctl, packet_out,
-                                                   total_bytes_to_send)) {
+                                                   total_bytes_to_send))
+            {
                 xqc_log(conn->log, XQC_LOG_INFO,
                         "|blocked by anti amplification "
                         "limit|total_sent:%ui|3*total_recv:%ui|",
@@ -4648,7 +4649,8 @@ xqc_conn_get_qos_stats(xqc_engine_t *engine, const xqc_cid_t *cid)
     xqc_path_ctx_t *path = NULL;
     xqc_send_ctl_t *send_ctl;
     for (path = xqc_conn_all_paths_first(conn); path != NULL;
-         path = xqc_conn_all_paths_next(conn, path)) {
+         path = xqc_conn_all_paths_next(conn, path))
+    {
         send_ctl = path->path_send_ctl;
         if (send_ctl == NULL) {
             continue;
@@ -6456,7 +6458,7 @@ xqc_conn_try_add_new_conn_id(xqc_connection_t *conn, uint64_t retire_prior_to)
                         if (ret != XQC_OK) {
                             xqc_log(conn->log, XQC_LOG_ERROR,
                                     "|xqc_write_mp_new_conn_id_frame_to_packet "
-                                    "error|path_id:%ui|", 
+                                    "error|path_id:%ui|",
                                     inner_set->path_id);
                             return ret;
                         }
@@ -6487,7 +6489,8 @@ xqc_conn_try_add_new_conn_id(xqc_connection_t *conn, uint64_t retire_prior_to)
                 }
                 while (xqc_cid_set_countable_cnt(inner_set)
                            < conn->remote_settings.active_connection_id_limit
-                       && inner_set->unused_cnt < unused_limit) {
+                       && inner_set->unused_cnt < unused_limit)
+                {
                     ret = xqc_write_mp_new_conn_id_frame_to_packet(conn, retire_prior_to,
                                                                    inner_set->path_id);
                     if (ret != XQC_OK) {
@@ -7232,7 +7235,8 @@ xqc_conn_check_transport_params(xqc_connection_t *conn, const xqc_transport_para
          * Initial SCID */
         if (!params->initial_source_connection_id_present ||
             xqc_cid_is_equal(&params->initial_source_connection_id,
-                             &conn->dcid_set.current_dcid) != XQC_OK) {
+                             &conn->dcid_set.current_dcid) != XQC_OK)
+        {
             xqc_log(conn->log, XQC_LOG_ERROR,
                     "|iscid mismatch|present:%d|expect:%s|got:%s|",
                     (int)params->initial_source_connection_id_present,

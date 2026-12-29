@@ -1376,7 +1376,8 @@ xqc_send_ctl_latest_rtt_tracking(xqc_send_ctl_t *send_ctl, xqc_usec_t *latest_rt
  * UpdateRtt
  */
 xqc_bool_t
-xqc_send_ctl_update_rtt(xqc_send_ctl_t *send_ctl, xqc_usec_t *latest_rtt, xqc_usec_t ack_delay, xqc_usec_t ack_recv_time)
+xqc_send_ctl_update_rtt(xqc_send_ctl_t *send_ctl, xqc_usec_t *latest_rtt,
+    xqc_usec_t ack_delay, xqc_usec_t ack_recv_time)
 {
     xqc_connection_t *conn = send_ctl->ctl_conn;
     xqc_bool_t hsk_confirmed;
@@ -1960,7 +1961,9 @@ xqc_send_ctl_detect_lost(xqc_send_ctl_t *send_ctl, xqc_send_queue_t *send_queue,
         }
 
         if (largest_lost
-            && send_ctl->ctl_info.last_lost_time + send_ctl->ctl_info.record_interval <= now) {
+            && send_ctl->ctl_info.last_lost_time
+               + send_ctl->ctl_info.record_interval <= now)
+        {
             xqc_usec_t lost_interval = now - send_ctl->ctl_info.last_lost_time;
             send_ctl->ctl_info.last_lost_time = now;
             uint64_t lost_count = send_ctl->ctl_lost_count + lost_n - send_ctl->ctl_info.last_lost_count;
@@ -2617,7 +2620,8 @@ xqc_send_ctl_check_anti_amplification(xqc_send_ctl_t *send_ctl, size_t send_byte
         if (xqc_path_is_initial_path(path)) {
             /* initial path => Before Address Validation */
             if (send_ctl->ctl_bytes_send > 0
-                && !(conn->conn_flag & XQC_CONN_FLAG_ADDR_VALIDATED)) {
+                && !(conn->conn_flag & XQC_CONN_FLAG_ADDR_VALIDATED))
+            {
                 check = XQC_TRUE;
             }
 

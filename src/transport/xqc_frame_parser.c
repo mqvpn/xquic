@@ -797,7 +797,10 @@ xqc_try_process_fec_decode(xqc_connection_t *conn, xqc_int_t block_id)
                     if (conn->conn_settings.fec_params.fec_log_on && block_id % block_mod == 0) {
                         xqc_log(conn->log, XQC_LOG_REPORT,
                             "|fec_stats|PM|current block: %d|recovered %ui ms after rpr "
-                            "received", block_id, xqc_calc_delay(xqc_monotonic_timestamp(), symbol->recv_time)/1000);
+                            "received",
+                            block_id,
+                            xqc_calc_delay(xqc_monotonic_timestamp(), symbol->recv_time) /
+                                1000);
                     }
                 }
                 xqc_remove_rpr_symbol_from_list(conn->fec_ctl, symbol);
@@ -944,7 +947,8 @@ xqc_gen_repair_frame_check_param(xqc_connection_t *conn, xqc_packet_out_t *packe
     {
         xqc_log(conn->log, XQC_LOG_WARN,
                 "|quic_fec|fec parameter "
-                "error|repair_idx:%d|repair_key_size:%d|repair_symbol_size:%d|", repair_idx, repair_key_size, repair_symbol_size);
+                "error|repair_idx:%d|repair_key_size:%d|repair_symbol_size:%d|",
+                repair_idx, repair_key_size, repair_symbol_size);
         return -XQC_EPARAM;
     }
 
@@ -3352,18 +3356,18 @@ xqc_parse_path_status_frame(xqc_packet_in_t *packet_in,
 
     switch (frame_type) {
         case XQC_TRANS_FRAME_TYPE_MP_STANDBY:
-    case XQC_TRANS_FRAME_TYPE_PATH_STATUS_BACKUP: /* draft-21 §4.4 */
-        *path_status = XQC_APP_PATH_STATUS_STANDBY;
+        case XQC_TRANS_FRAME_TYPE_PATH_STATUS_BACKUP: /* draft-21 §4.4 */
+            *path_status = XQC_APP_PATH_STATUS_STANDBY;
             packet_in->pi_frame_types |= XQC_FRAME_BIT_PATH_STANDBY;
             break;
         case XQC_TRANS_FRAME_TYPE_MP_AVAILABLE:
-    case XQC_TRANS_FRAME_TYPE_PATH_STATUS_AVAILABLE_V21: /* draft-21 §4.4 */
-        *path_status = XQC_APP_PATH_STATUS_AVAILABLE;
+        case XQC_TRANS_FRAME_TYPE_PATH_STATUS_AVAILABLE_V21: /* draft-21 §4.4 */
+            *path_status = XQC_APP_PATH_STATUS_AVAILABLE;
             packet_in->pi_frame_types |= XQC_FRAME_BIT_PATH_AVAILABLE;
             break;
         case XQC_TRANS_FRAME_TYPE_MP_FROZEN:
-        /* xquic vendor extension — V10 only, see xqc_frame_parser.h comment. */
-        *path_status = XQC_APP_PATH_STATUS_FROZEN;
+            /* xquic vendor extension — V10 only, see xqc_frame_parser.h comment. */
+            *path_status = XQC_APP_PATH_STATUS_FROZEN;
             packet_in->pi_frame_types |= XQC_FRAME_BIT_PATH_FROZEN;
             break;
         default:
@@ -3531,7 +3535,8 @@ xqc_parse_mp_new_conn_id_frame(xqc_packet_in_t *packet_in,
  * }
  * */
 ssize_t
-xqc_gen_mp_retire_conn_id_frame(xqc_connection_t *conn, xqc_packet_out_t *packet_out, uint64_t seq_num, uint64_t path_id)
+xqc_gen_mp_retire_conn_id_frame(xqc_connection_t *conn, xqc_packet_out_t *packet_out,
+                                uint64_t seq_num, uint64_t path_id)
 {
     unsigned char *dst_buf = packet_out->po_buf + packet_out->po_used_size;
     const unsigned char *begin = dst_buf;
@@ -3609,7 +3614,8 @@ xqc_parse_mp_retire_conn_id_frame(xqc_packet_in_t *packet_in, uint64_t *seq_num,
  *               Figure: MAX_PATH_ID Frame Format
  * */
 ssize_t
-xqc_gen_max_path_id_frame(xqc_connection_t *conn, xqc_packet_out_t *packet_out, uint64_t max_path_id)
+xqc_gen_max_path_id_frame(xqc_connection_t *conn, xqc_packet_out_t *packet_out,
+                          uint64_t max_path_id)
 {
     unsigned char *dst_buf = packet_out->po_buf + packet_out->po_used_size;
     const unsigned char *begin = dst_buf;

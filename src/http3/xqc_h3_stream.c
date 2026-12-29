@@ -2014,7 +2014,8 @@ xqc_h3_stream_body_buf_pause(xqc_h3_stream_t *h3s, xqc_bool_t read_called)
 }
 
 xqc_int_t
-xqc_h3_stream_process_blocked_data(xqc_stream_t *stream, xqc_h3_stream_t *h3s, xqc_bool_t *fin, xqc_bool_t read_called)
+xqc_h3_stream_process_blocked_data(xqc_stream_t *stream, xqc_h3_stream_t *h3s,
+                                   xqc_bool_t *fin, xqc_bool_t read_called)
 {
     xqc_h3_conn_t *h3c = h3s->h3c;
     ssize_t         rcvd = 0;
@@ -2816,7 +2817,7 @@ xqc_h3_stream_get_path_info(xqc_h3_stream_t *h3s)
             dm->path_id = pid;
             dm->path_pkt_recv_count = sm->path_pkt_recv_count;
             dm->path_pkt_send_count = sm->path_pkt_send_count;
-            dm->path_send_bytes     = sm->path_send_bytes;
+            dm->path_send_bytes = sm->path_send_bytes;
             dm->path_send_reinject_bytes = sm->path_send_reinject_bytes;
             dm->path_recv_bytes = sm->path_recv_bytes;
             dm->path_recv_reinject_bytes = sm->path_recv_reinject_bytes;

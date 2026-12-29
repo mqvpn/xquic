@@ -845,7 +845,8 @@ xqc_packet_decrypt(xqc_connection_t *conn, xqc_packet_in_t *packet_in)
      * keys after that. Packet numbers of different paths are not comparable.
      */
     xqc_key_update_ctx_t *ku = &conn->key_update_ctx;
-    xqc_bool_t is_1rtt = packet_in->pi_pkt.pkt_type == XQC_PTYPE_SHORT_HEADER && level == XQC_ENC_LEV_1RTT;
+    xqc_bool_t is_1rtt = packet_in->pi_pkt.pkt_type == XQC_PTYPE_SHORT_HEADER
+                         && level == XQC_ENC_LEV_1RTT;
     xqc_uint_t key_phase = XQC_PACKET_SHORT_HEADER_KEY_PHASE(header);
     xqc_bool_t other_phase = is_1rtt && key_phase != ku->next_in_key_phase;
 

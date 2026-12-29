@@ -591,7 +591,8 @@ xqc_stream_do_recv_conn_flow_ctl(xqc_stream_t *stream)
                 }
 
                 if (new_win < 1.5 * stream->stream_flow_ctl.fc_stream_recv_window_size) {
-                    new_win = (uint64_t)(1.5 * stream->stream_flow_ctl.fc_stream_recv_window_size);
+                    new_win =
+                        (uint64_t)(1.5 * stream->stream_flow_ctl.fc_stream_recv_window_size);
                 }
 
                 fc->fc_recv_windows_size =
@@ -681,26 +682,31 @@ xqc_stream_do_create_flow_ctl(xqc_connection_t *conn, xqc_stream_id_t stream_id,
             if (stream_id >=
                 4 * conn->conn_flow_ctl.fc_max_streams_bidi_can_recv + stream_type) {
                 xqc_log(conn->log, XQC_LOG_ERROR,
-                        "|exceed max_streams_bidi_can_recv:%ui|", conn->conn_flow_ctl.fc_max_streams_bidi_can_recv);
+                        "|exceed max_streams_bidi_can_recv:%ui|",
+                        conn->conn_flow_ctl.fc_max_streams_bidi_can_recv);
                 XQC_CONN_ERR(conn, TRA_STREAM_LIMIT_ERROR);
                 return -XQC_EPROTO;
             }
             /* increase max streams */
-            if ((stream_id >> 2) >= conn->conn_flow_ctl.fc_max_streams_bidi_can_recv / 2) {
-                conn->conn_flow_ctl.fc_max_streams_bidi_can_recv += conn->local_settings.max_streams_bidi; 
+            if ((stream_id >> 2) >=
+                conn->conn_flow_ctl.fc_max_streams_bidi_can_recv / 2) {
+                conn->conn_flow_ctl.fc_max_streams_bidi_can_recv +=
+                    conn->local_settings.max_streams_bidi;
                 xqc_write_max_streams_to_packet(conn, conn->conn_flow_ctl.fc_max_streams_bidi_can_recv, 1);
             }
 
         } else {
             if (stream_id >=
                 4 * conn->conn_flow_ctl.fc_max_streams_uni_can_recv + stream_type) {
-                xqc_log(conn->log, XQC_LOG_ERROR, "|exceed max_streams_uni_can_recv:%ui|", conn->conn_flow_ctl.fc_max_streams_uni_can_recv);
+                xqc_log(conn->log, XQC_LOG_ERROR, "|exceed max_streams_uni_can_recv:%ui|",
+                        conn->conn_flow_ctl.fc_max_streams_uni_can_recv);
                 XQC_CONN_ERR(conn, TRA_STREAM_LIMIT_ERROR);
                 return -XQC_EPROTO;
             }
             /* increase max streams */
             if ((stream_id >> 2) >= conn->conn_flow_ctl.fc_max_streams_uni_can_recv / 2) {
-                conn->conn_flow_ctl.fc_max_streams_uni_can_recv += conn->local_settings.max_streams_uni;
+                conn->conn_flow_ctl.fc_max_streams_uni_can_recv +=
+                    conn->local_settings.max_streams_uni;
                 xqc_write_max_streams_to_packet(conn, conn->conn_flow_ctl.fc_max_streams_uni_can_recv, 0);
             }
         }
