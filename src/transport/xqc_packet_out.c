@@ -193,6 +193,7 @@ xqc_packet_out_copy(xqc_packet_out_t *dst, xqc_packet_out_t *src)
 
     dst->po_flag &= ~XQC_POF_IN_UNACK_LIST;
     dst->po_flag &= ~XQC_POF_IN_PATH_BUF_LIST;
+
     dst->po_flag &= ~XQC_POF_DGRAM_UNSENT;
 
     dst->po_pr = src->po_pr;
@@ -835,7 +836,8 @@ error:
 
 
 static int
-xqc_write_pmtud_ping(xqc_path_ctx_t *path, size_t probing_size, xqc_pkt_type_t pkt_type,
+xqc_write_pmtud_ping(xqc_path_ctx_t *path, 
+    size_t probing_size, xqc_pkt_type_t pkt_type,
     xqc_bool_t probe_list)
 {
     int ret;
@@ -1447,8 +1449,8 @@ xqc_write_stream_frame_to_packet(xqc_connection_t *conn,
     return XQC_OK;
 }
 
-int
-xqc_write_datagram_frame_to_packet(xqc_connection_t *conn, xqc_pkt_type_t pkt_type,
+int 
+xqc_write_datagram_frame_to_packet(xqc_connection_t *conn, xqc_pkt_type_t pkt_type, 
     const unsigned char *data, size_t data_len, uint64_t *dgram_id, xqc_bool_t use_supplied_dgram_id,
     xqc_data_qos_level_t qos_level, uint64_t path_id, xqc_bool_t pin_to_path)
 {
@@ -1713,9 +1715,9 @@ xqc_write_path_challenge_frame_to_packet(xqc_connection_t *conn,
             xqc_log(conn->log, XQC_LOG_ERROR, "|attach status error|%d|", ret);
 
         } else {
-            xqc_log(conn->log, XQC_LOG_DEBUG,
+            xqc_log(conn->log, XQC_LOG_DEBUG, 
                     "|initial_path_status|status:%d|frames:%s|",
-                    path->app_path_status,
+                    path->app_path_status, 
                     xqc_frame_type_2_str(conn->engine, packet_out->po_frame_types));
             packet_out->po_used_size += ret;
             xqc_log_event(conn->log, CON_PATH_STATUS_UPDATED, path,

@@ -4,7 +4,7 @@
 
 #include <string.h>
 #ifdef XQC_SYS_WINDOWS
-#  include <openssl/x509.h>
+#include <openssl/x509.h>
 #endif
 #include <openssl/hmac.h>
 #include "src/transport/xqc_packet_parser.h"
@@ -28,32 +28,32 @@
 #define XQC_RESET_TOKEN_LEN 16
 
 
+
 unsigned
 xqc_short_packet_header_size(unsigned char dcid_len, unsigned char pktno_bits)
 {
-    return 1 /* first byte */
-           + dcid_len + xqc_packet_number_bits2len(pktno_bits);
+    return 1    /* first byte */
+           + dcid_len
+           + xqc_packet_number_bits2len(pktno_bits);
 }
 
 unsigned
-xqc_long_packet_header_size(unsigned char dcid_len, unsigned char scid_len,
-                            unsigned token_len, unsigned char pktno_bits,
-                            xqc_pkt_type_t type)
+xqc_long_packet_header_size (unsigned char dcid_len, unsigned char scid_len, unsigned token_len,
+    unsigned char pktno_bits, xqc_pkt_type_t type)
 {
-    return 1   /* first byte */
-           + 4 /* version */
-           + 2 /* DCID Len (8) SCID Len (8) */
-           + dcid_len + scid_len +
-           (type == XQC_PTYPE_INIT ? xqc_vint_len_by_val((unsigned)token_len) + token_len
-                                   : 0) +
-           XQC_LONG_HEADER_LENGTH_BYTE /* Length (i) */
+    return 1    /* first byte */
+           + 4  /* version */
+           + 2  /* DCID Len (8) SCID Len (8) */
+           + dcid_len
+           + scid_len
+           + (type == XQC_PTYPE_INIT ? xqc_vint_len_by_val((unsigned)token_len) + token_len : 0)
+           + XQC_LONG_HEADER_LENGTH_BYTE    /* Length (i) */
            + xqc_packet_number_bits2len(pktno_bits);
 }
 
 
 xqc_int_t
-xqc_packet_parse_cid(xqc_cid_t *dcid, xqc_cid_t *scid, uint8_t cid_len,
-                     const unsigned char *buf, size_t size)
+xqc_packet_parse_cid(xqc_cid_t *dcid, xqc_cid_t *scid, uint8_t cid_len, const unsigned char *buf, size_t size)
 {
     const unsigned char *pos = NULL;
     const unsigned char *end = buf + size;
@@ -111,8 +111,7 @@ xqc_packet_parse_cid(xqc_cid_t *dcid, xqc_cid_t *scid, uint8_t cid_len,
 
 
 void
-xqc_packet_parse_packet_number(uint8_t *pos, xqc_uint_t packet_number_len,
-                               uint64_t *packet_num)
+xqc_packet_parse_packet_number(uint8_t *pos, xqc_uint_t packet_number_len, uint64_t *packet_num)
 {
     *packet_num = 0;
     for (int i = 0; i < packet_number_len; i++) {
@@ -129,20 +128,21 @@ xqc_packet_parse_packet_number(uint8_t *pos, xqc_uint_t packet_number_len,
  * @return
  */
 xqc_packet_number_t
-xqc_packet_decode_packet_number(xqc_packet_number_t largest_pn,
-                                xqc_packet_number_t truncated_pn, unsigned pn_nbits)
+xqc_packet_decode_packet_number(xqc_packet_number_t largest_pn, xqc_packet_number_t truncated_pn,
+    unsigned pn_nbits)
 {
     xqc_packet_number_t expected_pn, pn_win, pn_hwin, pn_mask, candidate_pn;
     expected_pn = largest_pn + 1;
-    pn_win = (xqc_packet_number_t)1 << pn_nbits;
-    pn_hwin = pn_win >> (xqc_packet_number_t)1;
+    pn_win = (xqc_packet_number_t) 1 << pn_nbits;
+    pn_hwin = pn_win >> (xqc_packet_number_t) 1;
     pn_mask = pn_win - 1;
 
     candidate_pn = (expected_pn & ~pn_mask) | truncated_pn;
 
     // To fully align with RFC9000
-    if ((candidate_pn + pn_hwin <= expected_pn) &&
-        (candidate_pn < ((1ULL << 62) - pn_win))) {
+    if ((candidate_pn + pn_hwin <= expected_pn)
+        && (candidate_pn < ((1ULL << 62) - pn_win))) 
+    {
         return candidate_pn + pn_win;
     }
 
@@ -154,8 +154,7 @@ xqc_packet_decode_packet_number(xqc_packet_number_t largest_pn,
 }
 
 int
-xqc_write_packet_number(unsigned char *buf, xqc_packet_number_t packet_number,
-                        unsigned char packet_number_bits)
+xqc_write_packet_number(unsigned char *buf, xqc_packet_number_t packet_number, unsigned char packet_number_bits)
 {
     unsigned char *p = buf;
     unsigned int packet_number_len = xqc_packet_number_bits2len(packet_number_bits);
@@ -177,9 +176,8 @@ xqc_write_packet_number(unsigned char *buf, xqc_packet_number_t packet_number,
 
 
 int
-xqc_gen_short_packet_header(xqc_packet_out_t *packet_out, unsigned char *dcid,
-                            unsigned int dcid_len, unsigned char packet_number_bits,
-                            xqc_packet_number_t packet_number, xqc_uint_t key_phase)
+xqc_gen_short_packet_header(xqc_packet_out_t *packet_out, unsigned char *dcid, unsigned int dcid_len,
+    unsigned char packet_number_bits, xqc_packet_number_t packet_number, xqc_uint_t key_phase)
 {
     /*
     0                   1                   2                   3
@@ -212,8 +210,7 @@ xqc_gen_short_packet_header(xqc_packet_out_t *packet_out, unsigned char *dcid,
         return -XQC_ENOBUF;
     }
 
-    dst_buf[0] = 0x40 | spin_bit << 5 | reserved_bits << 3 | key_phase_bit << 2 |
-                 packet_number_bits;
+    dst_buf[0] = 0x40 | spin_bit << 5 | reserved_bits << 3 | key_phase_bit << 2 | packet_number_bits;
     dst_buf++;
 
     if (dcid_len) {
@@ -258,15 +255,14 @@ xqc_packet_parse_short_header(xqc_connection_t *c, xqc_packet_in_t *packet_in)
     packet_in->pi_pkt.pkt_pns = XQC_PNS_APP_DATA;
 
     if (XQC_BUFF_LEFT_SIZE(pos, packet_in->last) < 1 + cid_len) {
-        xqc_log(c->log, XQC_LOG_ERROR, "|cid len error|cid_len:%d|size:%d", 1 + cid_len,
-                XQC_BUFF_LEFT_SIZE(pos, packet_in->last));
+        xqc_log(c->log, XQC_LOG_ERROR, "|cid len error|cid_len:%d|size:%d",
+                1 + cid_len, XQC_BUFF_LEFT_SIZE(pos, packet_in->last));
         return -XQC_EILLPKT;
     }
 
     /* check fixed bit(0x40) = 1 */
     if ((pos[0] & 0x40) == 0) {
-        xqc_log(c->log, XQC_LOG_ERROR, "|parse short header: fixed bit err|pos[0]:%d",
-                (uint32_t)pos[0]);
+        xqc_log(c->log, XQC_LOG_ERROR, "|parse short header: fixed bit err|pos[0]:%d", (uint32_t)pos[0]);
         return -XQC_EILLPKT;
     }
 
@@ -278,19 +274,15 @@ xqc_packet_parse_short_header(xqc_connection_t *c, xqc_packet_in_t *packet_in)
     pos += cid_len;
     if (xqc_conn_check_dcid(c, &(packet->pkt_dcid)) != XQC_OK) {
         /* log & ignore, the pkt might be corrupted or stateless reset */
-        xqc_log(
-            c->log, XQC_LOG_WARN,
-            "|parse short header|invalid destination cid, pkt dcid: %s, conn scid: %s|",
-            xqc_dcid_str(c->engine, &packet->pkt_dcid),
-            xqc_scid_str(c->engine, &c->scid_set.user_scid));
+        xqc_log(c->log, XQC_LOG_WARN, "|parse short header|invalid destination cid, pkt dcid: %s, conn scid: %s|",
+                xqc_dcid_str(c->engine, &packet->pkt_dcid), xqc_scid_str(c->engine, &c->scid_set.user_scid));
         return -XQC_EILLPKT;
     }
 
     packet_in->pi_path_id = packet_in->pi_pkt.pkt_dcid.path_id;
-
-    xqc_log(
-        c->log, XQC_LOG_DEBUG, "|parse short header|path:%ui|pkt_dcid:%s|spin_bit:%ud|",
-        packet_in->pi_path_id, xqc_scid_str(c->engine, &(packet->pkt_dcid)), spin_bit);
+    
+    xqc_log(c->log, XQC_LOG_DEBUG, "|parse short header|path:%ui|pkt_dcid:%s|spin_bit:%ud|",
+            packet_in->pi_path_id, xqc_scid_str(c->engine, &(packet->pkt_dcid)), spin_bit);
 
     /* packet number */
     packet_in->pi_pkt.length = packet_in->last - pos;
@@ -307,12 +299,12 @@ xqc_packet_parse_short_header(xqc_connection_t *c, xqc_packet_in_t *packet_in)
 void
 xqc_long_packet_update_length(xqc_packet_out_t *packet_out)
 {
-    if (packet_out->po_pkt.pkt_type == XQC_PTYPE_INIT ||
-        packet_out->po_pkt.pkt_type == XQC_PTYPE_HSK ||
-        packet_out->po_pkt.pkt_type == XQC_PTYPE_0RTT) {
+    if (packet_out->po_pkt.pkt_type == XQC_PTYPE_INIT
+        || packet_out->po_pkt.pkt_type == XQC_PTYPE_HSK
+        || packet_out->po_pkt.pkt_type == XQC_PTYPE_0RTT)
+    {
         unsigned char *plength = packet_out->po_ppktno - XQC_LONG_HEADER_LENGTH_BYTE;
-        unsigned length =
-            packet_out->po_buf + packet_out->po_used_size - packet_out->po_ppktno;
+        unsigned length = packet_out->po_buf + packet_out->po_used_size - packet_out->po_ppktno;
         xqc_vint_write(plength, length, 0x01, 2);
     }
 }
@@ -323,8 +315,8 @@ xqc_short_packet_update_key_phase(xqc_packet_out_t *packet_out, xqc_uint_t key_p
     if (packet_out->po_pkt.pkt_type == XQC_PTYPE_SHORT_HEADER) {
         unsigned char key_phase_bit = key_phase ? 0x01 : 0x00;
         unsigned char *dst_buf = packet_out->po_buf;
-        dst_buf[0] &= (~(1 << 2));          /* clear up original key phase bit */
-        dst_buf[0] |= (key_phase_bit << 2); /* set current updated key phase bit */
+        dst_buf[0] &= (~(1<<2));             /* clear up original key phase bit */
+        dst_buf[0] |= (key_phase_bit << 2);  /* set current updated key phase bit */
     }
 }
 
@@ -339,30 +331,32 @@ xqc_short_packet_update_dcid(xqc_packet_out_t *packet_out, xqc_cid_t dcid)
 }
 
 /* TODO: remove custom logic and disable spin bit */
-void
-xqc_packet_update_reserved_bits(xqc_packet_out_t *packet_out)
+void xqc_packet_update_reserved_bits(xqc_packet_out_t *packet_out)
 {
-    if (packet_out->po_pkt.pkt_type == XQC_PTYPE_SHORT_HEADER &&
-        packet_out->po_flag & XQC_POF_REINJECTED_REPLICA) {
+    if (packet_out->po_pkt.pkt_type == XQC_PTYPE_SHORT_HEADER
+        && packet_out->po_flag & XQC_POF_REINJECTED_REPLICA)
+    {
         unsigned char *dst_buf = packet_out->po_buf;
         /* reserved bits 10 */
         dst_buf[0] |= (1 << 4);
     }
 
-    if (packet_out->po_pkt.pkt_type == XQC_PTYPE_0RTT &&
-        packet_out->po_flag & XQC_POF_REINJECTED_REPLICA) {
+    if (packet_out->po_pkt.pkt_type == XQC_PTYPE_0RTT
+        && packet_out->po_flag & XQC_POF_REINJECTED_REPLICA)
+    {
         /* reserved bits 10 */
         unsigned char *dst_buf = packet_out->po_buf;
         dst_buf[0] |= (1 << 3);
-    }
+    } 
 }
 
 ssize_t
-xqc_gen_long_packet_header(xqc_packet_out_t *packet_out, const unsigned char *dcid,
-                           unsigned char dcid_len, const unsigned char *scid,
-                           unsigned char scid_len, const unsigned char *token,
-                           uint32_t token_len, xqc_proto_version_t ver,
-                           unsigned char pktno_bits)
+xqc_gen_long_packet_header (xqc_packet_out_t *packet_out,
+    const unsigned char *dcid, unsigned char dcid_len,
+    const unsigned char *scid, unsigned char scid_len,
+    const unsigned char *token, uint32_t token_len,
+    xqc_proto_version_t ver,
+    unsigned char pktno_bits)
 {
     unsigned char *dst_buf = packet_out->po_buf;
     size_t dst_buf_size = xqc_get_po_remained_size(packet_out);
@@ -370,8 +364,7 @@ xqc_gen_long_packet_header(xqc_packet_out_t *packet_out, const unsigned char *dc
     xqc_pkt_type_t type = packet_out->po_pkt.pkt_type;
     xqc_packet_number_t packet_number = packet_out->po_pkt.pkt_num;
 
-    unsigned int need =
-        xqc_long_packet_header_size(dcid_len, scid_len, token_len, pktno_bits, type);
+    unsigned int need = xqc_long_packet_header_size(dcid_len, scid_len, token_len, pktno_bits, type);
 
     unsigned char *begin = dst_buf;
     unsigned char bits;
@@ -487,8 +480,7 @@ xqc_packet_parse_initial(xqc_connection_t *c, xqc_packet_in_t *packet_in)
     pos += size;
 
     if (token_len > XQC_MAX_TOKEN_LEN) {
-        xqc_log(c->log, XQC_LOG_ERROR, "|token length exceed XQC_MAX_TOKEN_LEN|%ui|",
-                token_len);
+        xqc_log(c->log, XQC_LOG_ERROR, "|token length exceed XQC_MAX_TOKEN_LEN|%ui|", token_len);
         return -XQC_EILLPKT;
     }
 
@@ -501,7 +493,9 @@ xqc_packet_parse_initial(xqc_connection_t *c, xqc_packet_in_t *packet_in)
 
     /* Length(i) */
     size = xqc_vint_read(pos, end, &length);
-    if (size < 0 || XQC_BUFF_LEFT_SIZE(pos, end) < size + length) {
+    if (size < 0
+        || XQC_BUFF_LEFT_SIZE(pos, end) < size + length)
+    {
         xqc_log(c->log, XQC_LOG_ERROR, "|length err|%ui|", length);
         return -XQC_EILLPKT;
     }
@@ -558,7 +552,9 @@ xqc_packet_parse_zero_rtt(xqc_connection_t *c, xqc_packet_in_t *packet_in)
 
     /* Length(i) */
     size = xqc_vint_read(pos, packet_in->last, &length);
-    if (size < 0 || XQC_BUFF_LEFT_SIZE(pos, end) < size + length) {
+    if (size < 0
+        || XQC_BUFF_LEFT_SIZE(pos, end) < size + length)
+    {
         xqc_log(c->log, XQC_LOG_ERROR, "|length err|%ui|", length);
         return -XQC_EILLPKT;
     }
@@ -576,6 +572,7 @@ xqc_packet_parse_zero_rtt(xqc_connection_t *c, xqc_packet_in_t *packet_in)
 
     return XQC_OK;
 }
+
 
 
 xqc_int_t
@@ -635,16 +632,17 @@ xqc_packet_initiate_key_update(xqc_connection_t *conn)
 
 xqc_int_t
 xqc_packet_encrypt_buf(xqc_connection_t *conn, xqc_packet_out_t *packet_out,
-                       unsigned char *enc_pkt, size_t enc_pkt_cap, size_t *enc_pkt_len)
+    unsigned char *enc_pkt, size_t enc_pkt_cap, size_t *enc_pkt_len)
 {
     xqc_int_t ret;
     size_t enc_payload_len = 0;
 
-    xqc_encrypt_level_t level = xqc_packet_type_to_enc_level(packet_out->po_pkt.pkt_type);
-    xqc_bool_t is_1rtt = packet_out->po_pkt.pkt_type == XQC_PTYPE_SHORT_HEADER
-                         && level == XQC_ENC_LEV_1RTT;
-
-
+    xqc_encrypt_level_t level =
+        xqc_packet_type_to_enc_level(packet_out->po_pkt.pkt_type);
+    xqc_bool_t is_1rtt = packet_out->po_pkt.pkt_type
+                            == XQC_PTYPE_SHORT_HEADER
+                        && level == XQC_ENC_LEV_1RTT;
+   
     /* check encrypt key ready */
     if (xqc_tls_is_key_ready(conn->tls, level, XQC_KEY_TYPE_TX_WRITE) == XQC_FALSE) {
         xqc_log(conn->log, XQC_LOG_ERROR, "|crypto not initialized|level:%d|", level);
@@ -674,9 +672,9 @@ xqc_packet_encrypt_buf(xqc_connection_t *conn, xqc_packet_out_t *packet_out,
 
     /* source buffer */
     uint8_t *header = (uint8_t *)packet_out->po_buf;
-    size_t header_len = packet_out->po_payload - packet_out->po_buf;
+    size_t   header_len = packet_out->po_payload - packet_out->po_buf;
     uint8_t *payload = (uint8_t *)packet_out->po_payload;
-    size_t payload_len = packet_out->po_used_size - header_len;
+    size_t   payload_len = packet_out->po_used_size - header_len;
     uint8_t *pktno = (uint8_t *)packet_out->po_ppktno;
 
     /* destination buffer */
@@ -696,8 +694,9 @@ xqc_packet_encrypt_buf(xqc_connection_t *conn, xqc_packet_out_t *packet_out,
     xqc_memcpy(dst_header, header, header_len);
 
     /* refresh header length */
-    if (level == XQC_ENC_LEV_INIT || level == XQC_ENC_LEV_0RTT ||
-        level == XQC_ENC_LEV_HSK) {
+    if (level == XQC_ENC_LEV_INIT || level == XQC_ENC_LEV_0RTT
+        || level == XQC_ENC_LEV_HSK)
+    {
         unsigned char *plength = dst_pktno - XQC_LONG_HEADER_LENGTH_BYTE;
         uint32_t length = header + packet_out->po_used_size - pktno;
         length += xqc_tls_aead_tag_len(conn->tls, level);
@@ -705,14 +704,14 @@ xqc_packet_encrypt_buf(xqc_connection_t *conn, xqc_packet_out_t *packet_out,
     }
 
     /* do packet protection */
-    uint32_t nonce_path_id = (conn->enable_multipath) ? (uint32_t)path->path_id : 0;
+    uint32_t nonce_path_id = (conn->enable_multipath) ? 
+                             (uint32_t)path->path_id : 0;
 
-    xqc_log(conn->log, XQC_LOG_DEBUG, "|encryption nonce|path_id:%ui|pn:%ui|",
-            nonce_path_id, packet_out->po_pkt.pkt_num);
-    ret = xqc_tls_encrypt_payload(conn->tls, level, packet_out->po_pkt.pkt_num,
-                                  nonce_path_id, dst_header, header_len, payload,
-                                  payload_len, dst_payload, enc_pkt_cap - header_len,
-                                  &enc_payload_len);
+    xqc_log(conn->log, XQC_LOG_DEBUG, "|encryption nonce|path_id:%ui|pn:%ui|", nonce_path_id, packet_out->po_pkt.pkt_num);
+    ret = xqc_tls_encrypt_payload(conn->tls, level,
+                                  packet_out->po_pkt.pkt_num, nonce_path_id,
+                                  dst_header, header_len, payload, payload_len,
+                                  dst_payload, enc_pkt_cap - header_len, &enc_payload_len);
     if (ret != XQC_OK) {
         XQC_CONN_ERR(conn, TRA_INTERNAL_ERROR);
         xqc_log(conn->log, XQC_LOG_ERROR, "|packet protection error|pkt_type:%d|pkt_num:%ui",
@@ -726,8 +725,7 @@ xqc_packet_encrypt_buf(xqc_connection_t *conn, xqc_packet_out_t *packet_out,
     ret = xqc_tls_encrypt_header(conn->tls, level, packet_out->po_pkt.pkt_type,
                                  dst_header, dst_pktno, dst_header + *enc_pkt_len);
     if (ret != XQC_OK) {
-        xqc_log(conn->log, XQC_LOG_ERROR,
-                "|header protection error|pkt_type:%d|pkt_num:%ui",
+        xqc_log(conn->log, XQC_LOG_ERROR, "|header protection error|pkt_type:%d|pkt_num:%ui",
                 packet_out->po_pkt.pkt_type, packet_out->po_pkt.pkt_num);
         return ret;
     }
@@ -741,7 +739,8 @@ xqc_packet_encrypt_buf(xqc_connection_t *conn, xqc_packet_out_t *packet_out,
            connection. */
         uint64_t limit = conn->key_update_ctx.aead_confidentiality_limit;
         xqc_bool_t confidentiality_trigger =
-            conn->key_update_ctx.enc_pkt_cnt >= limit - (limit >> 3);
+            conn->key_update_ctx.enc_pkt_cnt
+                >= limit - (limit >> 3);
         xqc_bool_t configured_trigger =
             conn->conn_settings.keyupdate_pkt_threshold > 0
             && conn->key_update_ctx.enc_pkt_cnt
@@ -772,14 +771,15 @@ xqc_packet_encrypt(xqc_connection_t *conn, xqc_packet_out_t *packet_out)
 }
 
 
-xqc_int_t
+xqc_int_t 
 xqc_packet_decrypt(xqc_connection_t *conn, xqc_packet_in_t *packet_in)
 {
     xqc_int_t ret;
     xqc_encrypt_level_t level = xqc_packet_type_to_enc_level(packet_in->pi_pkt.pkt_type);
 
-    if (level == XQC_ENC_LEV_0RTT &&
-        xqc_tls_is_early_data_accepted(conn->tls) != XQC_TLS_EARLY_DATA_ACCEPT) {
+    if (level == XQC_ENC_LEV_0RTT
+        && xqc_tls_is_early_data_accepted(conn->tls) != XQC_TLS_EARLY_DATA_ACCEPT)
+    {
         xqc_log(conn->log, XQC_LOG_DEBUG, "|early data not decrypt|");
         return -XQC_TLS_DATA_REJECT;
     }
@@ -796,8 +796,8 @@ xqc_packet_decrypt(xqc_connection_t *conn, xqc_packet_in_t *packet_in)
      * remove header protection, which will modify the first byte and packet number bytes
      * in original header buffer.
      */
-    ret = xqc_tls_decrypt_header(conn->tls, level, packet_in->pi_pkt.pkt_type, header,
-                                 pktno, end);
+    ret = xqc_tls_decrypt_header(conn->tls, level, packet_in->pi_pkt.pkt_type,
+                                 header, pktno, end);
     if (ret != XQC_OK) {
         xqc_log(conn->log, XQC_LOG_INFO, "|remove header protection error|ret:%d|", ret);
         return ret;
@@ -832,7 +832,7 @@ xqc_packet_decrypt(xqc_connection_t *conn, xqc_packet_in_t *packet_in)
         xqc_pkt_num_space_t pns = packet_in->pi_pkt.pkt_pns;
         largest_pn = xqc_recv_record_largest(&pn_ctl->ctl_recv_record[pns]);
     }
-
+    
     packet_in->pi_pkt.pkt_num =
         xqc_packet_decode_packet_number(largest_pn, truncated_pn, pktno_len * 8);
 
@@ -845,8 +845,7 @@ xqc_packet_decrypt(xqc_connection_t *conn, xqc_packet_in_t *packet_in)
      * keys after that. Packet numbers of different paths are not comparable.
      */
     xqc_key_update_ctx_t *ku = &conn->key_update_ctx;
-    xqc_bool_t is_1rtt = packet_in->pi_pkt.pkt_type == XQC_PTYPE_SHORT_HEADER
-                         && level == XQC_ENC_LEV_1RTT;
+    xqc_bool_t is_1rtt = packet_in->pi_pkt.pkt_type == XQC_PTYPE_SHORT_HEADER && level == XQC_ENC_LEV_1RTT;
     xqc_uint_t key_phase = XQC_PACKET_SHORT_HEADER_KEY_PHASE(header);
     xqc_bool_t other_phase = is_1rtt && key_phase != ku->next_in_key_phase;
 
@@ -859,7 +858,8 @@ xqc_packet_decrypt(xqc_connection_t *conn, xqc_packet_in_t *packet_in)
         xqc_conn_discard_old_rx_keys(conn);
     }
 
-    if (other_phase && ku->other_rx_keys == XQC_KU_RX_KEYS_NONE) {
+    if (other_phase && ku->other_rx_keys == XQC_KU_RX_KEYS_NONE)
+    {
         /* RFC 9001 Section 6.3: retained even if the packet is discarded */
         ret = xqc_tls_update_1rtt_keys(conn->tls, XQC_KEY_TYPE_RX_READ);
         if (ret != XQC_OK) {
@@ -870,13 +870,13 @@ xqc_packet_decrypt(xqc_connection_t *conn, xqc_packet_in_t *packet_in)
     }
 
     /* decrypt packet payload */
-    uint32_t nonce_path_id =
-        (conn->enable_multipath) ? (uint32_t)packet_in->pi_path_id : 0;
+    uint32_t nonce_path_id = (conn->enable_multipath) ? 
+                             (uint32_t)packet_in->pi_path_id : 0;
 
-    xqc_log(conn->log, XQC_LOG_DEBUG, "|decryption nonce|path_id:%ui|pn:%ui|",
-            nonce_path_id, packet_in->pi_pkt.pkt_num);
-    ret = xqc_tls_decrypt_payload(conn->tls, level, packet_in->pi_pkt.pkt_num,
-                                  nonce_path_id, header, header_len, payload, payload_len,
+    xqc_log(conn->log, XQC_LOG_DEBUG, "|decryption nonce|path_id:%ui|pn:%ui|", nonce_path_id, packet_in->pi_pkt.pkt_num);
+    ret = xqc_tls_decrypt_payload(conn->tls, level,
+                                  packet_in->pi_pkt.pkt_num, nonce_path_id,
+                                  header, header_len, payload, payload_len,
                                   dst, dst_cap, &packet_in->decode_payload_len);
     if (ret != XQC_OK) {
         if (other_phase && ku->other_rx_keys == XQC_KU_RX_KEYS_NEXT) {
@@ -913,20 +913,21 @@ xqc_packet_decrypt(xqc_connection_t *conn, xqc_packet_in_t *packet_in)
     }
 
     /* the peer has started a key update: apply it to the write keys */
-    if (other_phase) {
-        ret = xqc_tls_update_1rtt_keys(conn->tls, XQC_KEY_TYPE_TX_WRITE);
-        if (ret != XQC_OK) {
-            xqc_log(conn->log, XQC_LOG_WARN, "|xqc_tls_update_tx_keys error|");
-            return ret;
-        }
+    if (other_phase)
+        {
+            ret = xqc_tls_update_1rtt_keys(conn->tls, XQC_KEY_TYPE_TX_WRITE);
+            if (ret != XQC_OK) {
+                xqc_log(conn->log, XQC_LOG_WARN, "|xqc_tls_update_tx_keys error|");
+                return ret;
+            }
 
-        ret = xqc_conn_confirm_key_update(conn, XQC_FALSE);
-        if (ret != XQC_OK) {
-            xqc_log(conn->log, XQC_LOG_WARN, "|xqc_conn_confirm_key_update error|");
-            return ret;
-        }
+            ret = xqc_conn_confirm_key_update(conn, XQC_FALSE);
+            if (ret != XQC_OK) {
+                xqc_log(conn->log, XQC_LOG_WARN, "|xqc_conn_confirm_key_update error|");
+                return ret;
+            }
 
-    } else {
+        } else {
         xqc_conn_confirm_peer_key_update(conn);
     }
 
@@ -934,9 +935,9 @@ xqc_packet_decrypt(xqc_connection_t *conn, xqc_packet_in_t *packet_in)
     packet_in->pi_flag |= XQC_PIF_CURRENT_KEY_PHASE;
     if (path != NULL
         && packet_in->pi_pkt.pkt_num < path->path_ku_first_recv_pktno)
-    {
+        {
         path->path_ku_first_recv_pktno = packet_in->pi_pkt.pkt_num;
-    }
+        }
 
     return XQC_OK;
 }
@@ -978,7 +979,9 @@ xqc_packet_parse_handshake(xqc_connection_t *c, xqc_packet_in_t *packet_in)
 
     /* Length(i) */
     size = xqc_vint_read(pos, end, &length);
-    if (size < 0 || XQC_BUFF_LEFT_SIZE(pos, end) < size + length) {
+    if (size < 0
+        || XQC_BUFF_LEFT_SIZE(pos, end) < size + length)
+    {
         xqc_log(c->log, XQC_LOG_ERROR, "|length err|");
         return -XQC_EILLPKT;
     }
@@ -1002,9 +1005,8 @@ xqc_packet_parse_handshake(xqc_connection_t *c, xqc_packet_in_t *packet_in)
 #define RETRY_PSEUDO_PACKET_SIZE (3 * (1 + XQC_MAX_CID_LEN) + 1 + 4 + XQC_MAX_TOKEN_LEN)
 
 xqc_int_t
-xqc_conn_gen_retry_integrity_tag(xqc_connection_t *conn, const uint8_t *odcid_buf,
-                                 unsigned odcid_len, uint8_t *retry_buf,
-                                 unsigned retry_len, uint8_t *tag_buf, size_t *tag_len)
+xqc_conn_gen_retry_integrity_tag(xqc_connection_t *conn, const uint8_t *odcid_buf, unsigned odcid_len,
+    uint8_t *retry_buf, unsigned retry_len, uint8_t *tag_buf, size_t *tag_len)
 {
     uint8_t pseudo_buf[RETRY_PSEUDO_PACKET_SIZE] = {0};
     size_t pseudo_len = sizeof(uint8_t) + odcid_len + retry_len;
@@ -1016,21 +1018,21 @@ xqc_conn_gen_retry_integrity_tag(xqc_connection_t *conn, const uint8_t *odcid_bu
                 retry_len, odcid_len);
  
         return XQC_ERROR;
-    }
-
+    } 
+    
     *dst_buf++ = odcid_len;
     memcpy(dst_buf, odcid_buf, odcid_len);
     dst_buf += odcid_len;
     xqc_memcpy(dst_buf, retry_buf, retry_len);
     dst_buf += retry_len;
-    xqc_int_t ret = xqc_tls_cal_retry_integrity_tag(conn->log, pseudo_buf, pseudo_len,
+    xqc_int_t ret = xqc_tls_cal_retry_integrity_tag(conn->log,
+                                                    pseudo_buf, pseudo_len,
                                                     tag_buf, XQC_RETRY_INTEGRITY_TAG_LEN,
                                                     tag_len, conn->version);
-
+   
     if (ret != XQC_OK || *tag_len != XQC_RETRY_INTEGRITY_TAG_LEN) {
         xqc_log(conn->log, XQC_LOG_ERROR,
-                "|xqc_tls_cal_retry_integrity_tag error|ret:%d|tag_len:%d|", ret,
-                *tag_len);
+                "|xqc_tls_cal_retry_integrity_tag error|ret:%d|tag_len:%d|", ret, *tag_len);
         return XQC_ERROR;
     }
 
@@ -1071,11 +1073,13 @@ xqc_conn_gen_retry_integrity_tag(xqc_connection_t *conn, const uint8_t *odcid_bu
 /* protocol update RFC9000 */
 int
 xqc_gen_retry_packet(xqc_connection_t *conn, unsigned char *dst_buf,
-                     const unsigned char *dcid, unsigned char dcid_len,
-                     const unsigned char *scid, unsigned char scid_len,
-                     const unsigned char *odcid, unsigned char odcid_len,
-                     const unsigned char *token, unsigned token_len, unsigned ver)
+    const unsigned char *dcid, unsigned char dcid_len,
+    const unsigned char *scid, unsigned char scid_len,
+    const unsigned char *odcid, unsigned char odcid_len,
+    const unsigned char *token, unsigned token_len,
+    unsigned ver)
 {
+
     unsigned char *begin = dst_buf;
     unsigned char first_byte = 0xC0;
     first_byte |= XQC_PTYPE_RETRY << 4;
@@ -1095,19 +1099,18 @@ xqc_gen_retry_packet(xqc_connection_t *conn, unsigned char *dst_buf,
 
     memcpy(dst_buf, token, token_len);
     dst_buf += token_len;
-
-    uint8_t retry_integrity_tag[XQC_RETRY_INTEGRITY_TAG_LEN] = {0};
+    
+    uint8_t retry_integrity_tag[XQC_RETRY_INTEGRITY_TAG_LEN] = {0};  
     size_t retry_integrity_tag_len = XQC_RETRY_INTEGRITY_TAG_LEN;
 
-    xqc_int_t ret =
-        xqc_conn_gen_retry_integrity_tag(conn, odcid, odcid_len, begin, dst_buf - begin,
-                                         retry_integrity_tag, &retry_integrity_tag_len);
+    xqc_int_t ret = xqc_conn_gen_retry_integrity_tag(conn, odcid, odcid_len, begin, dst_buf - begin,
+                                                     retry_integrity_tag, &retry_integrity_tag_len); 
 
     if (ret != XQC_OK) {
         return XQC_ERROR;
     }
-
-    memcpy(dst_buf, retry_integrity_tag, retry_integrity_tag_len);
+    
+    memcpy(dst_buf, retry_integrity_tag, retry_integrity_tag_len); 
     dst_buf += retry_integrity_tag_len;
     return dst_buf - begin;
 }
@@ -1135,15 +1138,15 @@ xqc_gen_retry_packet(xqc_connection_t *conn, unsigned char *dst_buf,
 
 
 static xqc_int_t
-xqc_conn_cal_retry_integrity_tag(xqc_connection_t *conn, uint8_t *tag_buf,
-                                 size_t *tag_len, xqc_packet_in_t *packet_in)
+xqc_conn_cal_retry_integrity_tag(xqc_connection_t *conn,
+    uint8_t *tag_buf, size_t *tag_len, xqc_packet_in_t *packet_in)
 {
     xqc_cid_t *odcid = &conn->original_dcid;
     uint8_t *retry_buf = (uint8_t *)packet_in->buf;
     size_t retry_len = packet_in->buf_size - XQC_RETRY_INTEGRITY_TAG_LEN;
 
-    return xqc_conn_gen_retry_integrity_tag(conn, odcid->cid_buf, odcid->cid_len,
-                                            retry_buf, retry_len, tag_buf, tag_len);
+    return xqc_conn_gen_retry_integrity_tag(conn, odcid->cid_buf, odcid->cid_len, retry_buf,
+                                            retry_len, tag_buf, tag_len);
 }
 
 
@@ -1165,8 +1168,8 @@ xqc_packet_parse_retry(xqc_connection_t *c, xqc_packet_in_t *packet_in)
      */
     if (xqc_cid_is_equal(&c->original_dcid, &packet_in->pi_pkt.pkt_scid) == XQC_OK) {
         xqc_log(c->log, XQC_LOG_DEBUG, "|discard|packet SCID error|odcid:%s|scid:%s|",
-                xqc_dcid_str(c->engine, &c->original_dcid),
-                xqc_scid_str(c->engine, &packet_in->pi_pkt.pkt_scid));
+                                       xqc_dcid_str(c->engine, &c->original_dcid),
+                                       xqc_scid_str(c->engine, &packet_in->pi_pkt.pkt_scid));
         return -XQC_EILLPKT;
     }
 
@@ -1176,11 +1179,12 @@ xqc_packet_parse_retry(xqc_connection_t *c, xqc_packet_in_t *packet_in)
      * Initial or Retry packet from the server, it MUST discard any
      * subsequent Retry packets that it receives.
      */
-    if ((c->conn_flag & XQC_CONN_FLAG_RETRY_RECVD) ||
-        (c->conn_flag & XQC_CONN_FLAG_INIT_RECVD)) {
+    if ((c->conn_flag & XQC_CONN_FLAG_RETRY_RECVD)
+        || (c->conn_flag & XQC_CONN_FLAG_INIT_RECVD))
+    {
         packet_in->pos = packet_in->last;
         xqc_log(c->log, XQC_LOG_DEBUG, "|discard|init or retry pkt recvd|flag:%s|",
-                xqc_conn_state_2_str(c->conn_state));
+                                       xqc_conn_state_2_str(c->conn_state));
         return XQC_OK;
     }
 
@@ -1189,16 +1193,14 @@ xqc_packet_parse_retry(xqc_connection_t *c, xqc_packet_in_t *packet_in)
 
     /* client MUST discard a Retry packet with a zero-length Retry Token field. */
     if (XQC_BUFF_LEFT_SIZE(pos, end) < XQC_RETRY_INTEGRITY_TAG_LEN + 1) {
-        xqc_log(c->log, XQC_LOG_ERROR, "|retry token length error|size:%d|",
-                XQC_BUFF_LEFT_SIZE(pos, end));
+        xqc_log(c->log, XQC_LOG_ERROR, "|retry token length error|size:%d|", XQC_BUFF_LEFT_SIZE(pos, end));
         return -XQC_EILLPKT;
     }
 
     /* Token (..) */
     uint32_t retry_token_len = XQC_BUFF_LEFT_SIZE(pos, end) - XQC_RETRY_INTEGRITY_TAG_LEN;
     if (retry_token_len > XQC_MAX_TOKEN_LEN) {
-        xqc_log(c->log, XQC_LOG_ERROR, "|retry token length exceed XQC_MAX_TOKEN_LEN|%d|",
-                retry_token_len);
+        xqc_log(c->log, XQC_LOG_ERROR, "|retry token length exceed XQC_MAX_TOKEN_LEN|%d|", retry_token_len);
         return -XQC_EILLPKT;
     }
 
@@ -1206,7 +1208,7 @@ xqc_packet_parse_retry(xqc_connection_t *c, xqc_packet_in_t *packet_in)
     pos += retry_token_len;
     xqc_log(c->log, XQC_LOG_DEBUG, "|retry token|length:%d|", retry_token_len);
 
-    /*
+    /* 
      * clients MUST discard Retry packets that have a Retry Integrity Tag
      * that cannot be validated
      */
@@ -1216,16 +1218,15 @@ xqc_packet_parse_retry(xqc_connection_t *c, xqc_packet_in_t *packet_in)
     ret = xqc_conn_cal_retry_integrity_tag(c, retry_integrity_tag,
                                            &retry_integrity_tag_len, packet_in);
     if (ret != XQC_OK) {
-        xqc_log(c->log, XQC_LOG_ERROR, "|calculate retry integrity tag error|ret:%d|",
-                ret);
+        xqc_log(c->log, XQC_LOG_ERROR, "|calculate retry integrity tag error|ret:%d|", ret);
         return -XQC_EILLPKT;
     }
 
-    if (retry_integrity_tag_len != XQC_RETRY_INTEGRITY_TAG_LEN ||
-        xqc_memcmp(retry_integrity_tag, pos, XQC_RETRY_INTEGRITY_TAG_LEN) != 0) {
+    if (retry_integrity_tag_len != XQC_RETRY_INTEGRITY_TAG_LEN
+        || xqc_memcmp(retry_integrity_tag, pos, XQC_RETRY_INTEGRITY_TAG_LEN) != 0)
+    {
         packet_in->pos = packet_in->last;
-        xqc_log(c->log, XQC_LOG_DEBUG,
-                "|discard|retry integrity tag cannot be validated|");
+        xqc_log(c->log, XQC_LOG_DEBUG, "|discard|retry integrity tag cannot be validated|");
         return XQC_OK;
     }
     pos += XQC_RETRY_INTEGRITY_TAG_LEN;
@@ -1313,8 +1314,7 @@ xqc_packet_parse_version_negotiation(xqc_connection_t *c, xqc_packet_in_t *packe
 
     /* only a client is permitted to receive a VN packet */
     if (c->conn_type != XQC_CONN_TYPE_CLIENT) {
-        xqc_log(c->log, XQC_LOG_WARN,
-                "|packet_parse_version_negotiation|invalid conn_type|%d|", c->conn_type);
+        xqc_log(c->log, XQC_LOG_WARN, "|packet_parse_version_negotiation|invalid conn_type|%d|", c->conn_type);
         return -XQC_EPROTO;
     }
 
@@ -1327,16 +1327,13 @@ xqc_packet_parse_version_negotiation(xqc_connection_t *c, xqc_packet_in_t *packe
     while (XQC_BUFF_LEFT_SIZE(pos, end) >= XQC_PACKET_VERSION_LENGTH) {
         uint32_t version = xqc_parse_uint32(pos);
         if (version) {
-            if (xqc_uint32_list_find(supported_version_list, supported_version_count,
-                                     version) == -1) {
-                if (supported_version_count <
-                    sizeof(supported_version_list) / sizeof(*supported_version_list)) {
+            if (xqc_uint32_list_find(supported_version_list, supported_version_count, version) == -1) {
+                if (supported_version_count < sizeof(supported_version_list) / sizeof(*supported_version_list)) {
                     supported_version_list[supported_version_count++] = version;
                 }
 
             } else {
-                xqc_log(c->log, XQC_LOG_WARN,
-                        "|packet_parse_version_negotiation|dup version|%ud|", version);
+                xqc_log(c->log, XQC_LOG_WARN, "|packet_parse_version_negotiation|dup version|%ud|", version);
             }
         }
         pos += XQC_PACKET_VERSION_LENGTH;
@@ -1370,8 +1367,7 @@ xqc_packet_parse_version_negotiation(xqc_connection_t *c, xqc_packet_in_t *packe
     config_version_count = c->engine->config->support_version_count;
     version_chosen = 0;
     for (uint32_t i = 0; i < supported_version_count; ++i) {
-        if (xqc_uint32_list_find(config_version_list, config_version_count,
-                                 supported_version_list[i]) != -1) {
+        if (xqc_uint32_list_find(config_version_list, config_version_count, supported_version_list[i]) != -1) {
             version_chosen = supported_version_list[i];
             break;
         }
@@ -1428,11 +1424,12 @@ xqc_packet_parse_version_negotiation(xqc_connection_t *c, xqc_packet_in_t *packe
 */
 
 xqc_int_t
-xqc_packet_parse_long_header(xqc_connection_t *c, xqc_packet_in_t *packet_in)
+xqc_packet_parse_long_header(xqc_connection_t *c,
+                             xqc_packet_in_t *packet_in)
 {
     unsigned char *pos = packet_in->pos;
     unsigned char *end = packet_in->last;
-    xqc_packet_t *packet = &packet_in->pi_pkt;
+    xqc_packet_t  *packet = &packet_in->pi_pkt;
     xqc_int_t ret = XQC_ERROR;
 
     packet_in->pi_path_id = XQC_INITIAL_PATH_ID;
@@ -1468,9 +1465,10 @@ xqc_packet_parse_long_header(xqc_connection_t *c, xqc_packet_in_t *packet_in)
     xqc_cid_t *dcid = &packet->pkt_dcid;
     dcid->cid_len = (uint8_t)(*pos);
     pos += 1;
-    if ((XQC_BUFF_LEFT_SIZE(pos, end) < dcid->cid_len + 1) ||
-        (dcid->cid_len > XQC_MAX_CID_LEN)) {
-        xqc_log(c->log, XQC_LOG_ERROR, "|long header dcid len err|size:%d|cid_len:%d|",
+    if ((XQC_BUFF_LEFT_SIZE(pos, end) < dcid->cid_len + 1)
+        || (dcid->cid_len > XQC_MAX_CID_LEN))
+    {
+        xqc_log(c->log, XQC_LOG_ERROR, "|long header dcid len err|size:%d|cid_len:%d|", 
                 XQC_BUFF_LEFT_SIZE(pos, end), dcid->cid_len + 1);
         return -XQC_EILLPKT;
     }
@@ -1482,9 +1480,10 @@ xqc_packet_parse_long_header(xqc_connection_t *c, xqc_packet_in_t *packet_in)
     xqc_cid_t *scid = &packet->pkt_scid;
     scid->cid_len = (uint8_t)(*pos);
     pos += 1;
-    if ((XQC_BUFF_LEFT_SIZE(pos, end) < scid->cid_len) ||
-        (scid->cid_len > XQC_MAX_CID_LEN)) {
-        xqc_log(c->log, XQC_LOG_ERROR, "|long header scid len err|size:%d|cid_len:%d|",
+    if ((XQC_BUFF_LEFT_SIZE(pos, end) < scid->cid_len)
+        || (scid->cid_len > XQC_MAX_CID_LEN))
+    {
+        xqc_log(c->log, XQC_LOG_ERROR, "|long header scid len err|size:%d|cid_len:%d|", 
                 XQC_BUFF_LEFT_SIZE(pos, end), scid->cid_len);
         return -XQC_EILLPKT;
     }
@@ -1495,11 +1494,13 @@ xqc_packet_parse_long_header(xqc_connection_t *c, xqc_packet_in_t *packet_in)
     /* update pos */
     packet_in->pos = pos;
 
-    if (type != XQC_PTYPE_INIT && type != XQC_PTYPE_0RTT &&
-        XQC_CONN_FLAG_DCID_OK & c->conn_flag) {
+    if (type != XQC_PTYPE_INIT && type != XQC_PTYPE_0RTT
+        && XQC_CONN_FLAG_DCID_OK & c->conn_flag)
+    {
         /* check cid */
-        if (xqc_cid_set_search_cid(&c->scid_set, &(packet->pkt_dcid)) == NULL ||
-            xqc_cid_set_search_cid(&c->dcid_set, &(packet->pkt_scid)) == NULL) {
+        if (xqc_cid_set_search_cid(&c->scid_set, &(packet->pkt_dcid)) == NULL
+            || xqc_cid_set_search_cid(&c->dcid_set, &(packet->pkt_scid)) == NULL)
+        {
             /* log & ignore packet */
             xqc_log(c->log, XQC_LOG_ERROR, "|invalid dcid or scid|");
             return -XQC_EILLPKT;
@@ -1509,8 +1510,7 @@ xqc_packet_parse_long_header(xqc_connection_t *c, xqc_packet_in_t *packet_in)
     /* check protocol version */
     if (xqc_conn_version_check(c, version) != XQC_OK) {
         xqc_log(c->log, XQC_LOG_INFO, "|version not supported|v:%ui|", version);
-        if (c->conn_type ==
-            XQC_CONN_TYPE_SERVER) { /* version negotiation only send by server */
+        if (c->conn_type == XQC_CONN_TYPE_SERVER) { /* version negotiation only send by server */
             c->conn_flag |= XQC_CONN_FLAG_VERSION_NEGOTIATION;
         }
         return -XQC_EVERSION;
@@ -1518,10 +1518,18 @@ xqc_packet_parse_long_header(xqc_connection_t *c, xqc_packet_in_t *packet_in)
 
     /* don't update packet_in->pos = pos here, need prefix inside */
     switch (type) {
-    case XQC_PTYPE_INIT: ret = xqc_packet_parse_initial(c, packet_in); break;
-    case XQC_PTYPE_0RTT: ret = xqc_packet_parse_zero_rtt(c, packet_in); break;
-    case XQC_PTYPE_HSK: ret = xqc_packet_parse_handshake(c, packet_in); break;
-    case XQC_PTYPE_RETRY: ret = xqc_packet_parse_retry(c, packet_in); break;
+    case XQC_PTYPE_INIT:
+        ret = xqc_packet_parse_initial(c, packet_in);
+        break;
+    case XQC_PTYPE_0RTT:
+        ret = xqc_packet_parse_zero_rtt(c, packet_in);
+        break;
+    case XQC_PTYPE_HSK:
+        ret = xqc_packet_parse_handshake(c, packet_in);
+        break;
+    case XQC_PTYPE_RETRY:
+        ret = xqc_packet_parse_retry(c, packet_in);
+        break;
     case XQC_PTYPE_VERSION_NEGOTIATION:
         ret = xqc_packet_parse_version_negotiation(c, packet_in);
         break;
@@ -1536,8 +1544,7 @@ xqc_packet_parse_long_header(xqc_connection_t *c, xqc_packet_in_t *packet_in)
 
 
 void
-xqc_gen_reset_token(xqc_cid_t *cid, unsigned char *token, int token_len, char *key,
-                    size_t keylen)
+xqc_gen_reset_token(xqc_cid_t *cid, unsigned char *token, int token_len, char *key, size_t keylen)
 {
     unsigned char output[EVP_MAX_MD_SIZE];
     unsigned int output_len = 0;
@@ -1549,6 +1556,7 @@ xqc_gen_reset_token(xqc_cid_t *cid, unsigned char *token, int token_len, char *k
 
     size_t n = xqc_min((size_t)output_len, (size_t)token_len);
     memset(token, 0, token_len);
+
     memcpy(token, output, n);
 }
 
@@ -1570,15 +1578,15 @@ xqc_gen_reset_token(xqc_cid_t *cid, unsigned char *token, int token_len, char *k
                      Figure 6: Stateless Reset Packet
  */
 xqc_int_t
-xqc_gen_reset_packet(xqc_cid_t *cid, unsigned char *dst_buf, char *key, size_t keylen,
-                     size_t max_len, xqc_random_generator_t *rand_generator)
+xqc_gen_reset_packet(xqc_cid_t *cid, unsigned char *dst_buf, char *key,
+    size_t keylen, size_t max_len, xqc_random_generator_t *rand_generator)
 {
-    static const char sr_first_byte_mask = 0x3f;
-    static const char sr_fixed_bits = 0x40;
+    static const char    sr_first_byte_mask = 0x3f;
+    static const char    sr_fixed_bits      = 0x40;
 
     const unsigned char *begin = dst_buf;
-    size_t unpredictable_len;
-    unsigned char token[XQC_RESET_TOKEN_LEN] = {0};
+    size_t               unpredictable_len;
+    unsigned char        token[XQC_RESET_TOKEN_LEN] = {0};
 
 #ifdef XQC_COMPAT_GENERATE_SR_PKT
     int padding_len;
@@ -1624,7 +1632,7 @@ xqc_gen_reset_packet(xqc_cid_t *cid, unsigned char *dst_buf, char *key, size_t k
 
 xqc_int_t
 xqc_packet_parse_stateless_reset(const unsigned char *buf, size_t buf_size,
-                                 const uint8_t **sr_token)
+    const uint8_t **sr_token)
 {
     if (buf_size < XQC_STATELESS_RESET_PKT_MIN_LEN) {
         return -XQC_EILLPKT;
@@ -1637,7 +1645,7 @@ xqc_packet_parse_stateless_reset(const unsigned char *buf, size_t buf_size,
 #ifdef XQC_COMPAT_GENERATE_SR_PKT
 int
 xqc_is_deprecated_reset_packet(xqc_cid_t *cid, const unsigned char *buf,
-                               unsigned buf_size, char *key, size_t keylen)
+    unsigned buf_size, char *key, size_t keylen)
 {
     if (XQC_PACKET_IS_LONG_HEADER(buf)) {
         return 0;
