@@ -108,6 +108,8 @@ class UpstreamLayout(unittest.TestCase):
     def test_bytes_and_line_ends_survive(self):
         base = 'int a;  // \udcff\r\nint b;\r\n'
         self.check(base, 'int a; // \udcff\r\nint b;\r\n', base)
+        base = '#define A  \\\r\n    1\r\n'
+        self.check(base, '#define A \\\n 1\n', base)
 
     def test_meaning_sees_what_tokens_do_not(self):
         for one, other in (('#define A (x)\n', '#define A(x)\n'),

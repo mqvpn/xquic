@@ -136,7 +136,7 @@ def depths(tokens, spaces):
         if is_comment(token):
             out.append(depth)
             continue
-        counts = not directive and True not in later
+        counts = True not in later
         if token == '#' and line_start:
             directive = 1
         elif directive:
