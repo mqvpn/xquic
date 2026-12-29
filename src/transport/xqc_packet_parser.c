@@ -858,8 +858,7 @@ xqc_packet_decrypt(xqc_connection_t *conn, xqc_packet_in_t *packet_in)
         xqc_conn_discard_old_rx_keys(conn);
     }
 
-    if (other_phase && ku->other_rx_keys == XQC_KU_RX_KEYS_NONE)
-    {
+    if (other_phase && ku->other_rx_keys == XQC_KU_RX_KEYS_NONE) {
         /* RFC 9001 Section 6.3: retained even if the packet is discarded */
         ret = xqc_tls_update_1rtt_keys(conn->tls, XQC_KEY_TYPE_RX_READ);
         if (ret != XQC_OK) {
@@ -913,8 +912,7 @@ xqc_packet_decrypt(xqc_connection_t *conn, xqc_packet_in_t *packet_in)
     }
 
     /* the peer has started a key update: apply it to the write keys */
-    if (other_phase)
-    {
+    if (other_phase) {
         ret = xqc_tls_update_1rtt_keys(conn->tls, XQC_KEY_TYPE_TX_WRITE);
         if (ret != XQC_OK) {
             xqc_log(conn->log, XQC_LOG_WARN, "|xqc_tls_update_tx_keys error|");

@@ -686,8 +686,7 @@ xqc_stream_do_create_flow_ctl(xqc_connection_t *conn, xqc_stream_id_t stream_id,
                 return -XQC_EPROTO;
             }
             /* increase max streams */
-            if ((stream_id >> 2) >= conn->conn_flow_ctl.fc_max_streams_bidi_can_recv / 2)
-            {
+            if ((stream_id >> 2) >= conn->conn_flow_ctl.fc_max_streams_bidi_can_recv / 2) {
                 conn->conn_flow_ctl.fc_max_streams_bidi_can_recv += conn->local_settings.max_streams_bidi; 
                 xqc_write_max_streams_to_packet(conn, conn->conn_flow_ctl.fc_max_streams_bidi_can_recv, 1);
             }
@@ -700,8 +699,7 @@ xqc_stream_do_create_flow_ctl(xqc_connection_t *conn, xqc_stream_id_t stream_id,
                 return -XQC_EPROTO;
             }
             /* increase max streams */
-            if ((stream_id >> 2) >= conn->conn_flow_ctl.fc_max_streams_uni_can_recv / 2)
-            {
+            if ((stream_id >> 2) >= conn->conn_flow_ctl.fc_max_streams_uni_can_recv / 2) {
                 conn->conn_flow_ctl.fc_max_streams_uni_can_recv += conn->local_settings.max_streams_uni;
                 xqc_write_max_streams_to_packet(conn, conn->conn_flow_ctl.fc_max_streams_uni_can_recv, 0);
             }
@@ -1055,8 +1053,7 @@ xqc_destroy_stream(xqc_stream_t *stream)
      * would blow Android's 8KB default thread stack). */
     size_t pi_buff_cap = 200 * (size_t)stream->paths_info_count + 32;
     char *path_info_buff = xqc_malloc(pi_buff_cap);
-    if (path_info_buff != NULL)
-    {
+    if (path_info_buff != NULL) {
         path_info_buff[0] = '\0';
         xqc_stream_path_metrics_print(stream->stream_conn, stream, path_info_buff,
                                       pi_buff_cap);

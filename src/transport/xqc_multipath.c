@@ -1736,8 +1736,7 @@ xqc_request_path_metrics_print(xqc_connection_t *conn, xqc_h3_stream_t *h3_strea
          * instead of indexing into a fixed array. */
         xqc_path_metrics_t *hm =
             xqc_h3_stream_path_metrics_find(h3_stream, path->path_id);
-        if (hm != NULL)
-        {
+        if (hm != NULL) {
             uint64_t send_bytes = hm->path_send_bytes;
             uint64_t recv_bytes = hm->path_recv_bytes;
 

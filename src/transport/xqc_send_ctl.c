@@ -2109,8 +2109,7 @@ xqc_send_ctl_pmtud_bh_probe(xqc_send_ctl_t *send_ctl, xqc_usec_t now)
     if (send_ctl->ctl_bh_probes_sent >= XQC_PMTUD_BLACKHOLE_PROBES) {
         return;
     }
-    if (xqc_write_pmtud_bh_probe(path, path->curr_pkt_out_size) == XQC_OK)
-    {
+    if (xqc_write_pmtud_bh_probe(path, path->curr_pkt_out_size) == XQC_OK) {
         send_ctl->ctl_bh_probes_sent++;
         xqc_path_send_ping_to_probe(path, XQC_PNS_APP_DATA, XQC_PATH_SPECIFIED_BY_PTMUD);
     }

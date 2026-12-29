@@ -277,8 +277,7 @@ xqc_insert_stream_frame(xqc_connection_t *conn, xqc_stream_t *stream, xqc_stream
             && buffered_bytes + new_frame->data_length
                    < count_after * XQC_MIN_STREAM_BUFFERED_BYTES_PER_FRAME;
 
-        if (hard_limit || sparse_limit)
-        {
+        if (hard_limit || sparse_limit) {
             xqc_log_level_t lvl = stream->stream_data_in.cap_reject_logged
                                       ? XQC_LOG_DEBUG : XQC_LOG_WARN;
             xqc_log(conn->log, lvl,
@@ -336,8 +335,7 @@ xqc_insert_stream_frame(xqc_connection_t *conn, xqc_stream_t *stream, xqc_stream
      *                |--------|
      */
     /* merge */
-    if (stream->stream_data_in.merged_offset_end >= new_offset && stream->stream_data_in.merged_offset_end < new_end)
-    {
+    if (stream->stream_data_in.merged_offset_end >= new_offset && stream->stream_data_in.merged_offset_end < new_end) {
         stream->stream_data_in.merged_offset_end = new_end;
         xqc_log(conn->log, XQC_LOG_DEBUG, "|merge left|merged_offset_end:%ui|new_offset:%ui|new_len:%ud|",
                 stream->stream_data_in.merged_offset_end, new_offset, new_len);
@@ -701,12 +699,10 @@ xqc_process_frames(xqc_connection_t *conn, xqc_packet_in_t *packet_in)
              * the codepoint does not exist; parse-and-discard to remain
              * spec-correct on our side (a conformant draft-21 peer would
              * never emit it, but a misbehaving impl must not desync us). */
-            if (!conn->enable_multipath)
-            {
+            if (!conn->enable_multipath) {
                 xqc_log(conn->log, XQC_LOG_ERROR, "|mp_version error|enable_multipath:0|f:%xL|", frame_type);
                 ret = -XQC_EMP_INVALID_MP_VERTION;
-            } else if (conn->conn_settings.multipath_version == XQC_MULTIPATH_10)
-            {
+            } else if (conn->conn_settings.multipath_version == XQC_MULTIPATH_10) {
                 ret = xqc_process_path_status_frame(conn, packet_in);
 
             } else {
@@ -1195,8 +1191,7 @@ xqc_process_stream_frame(xqc_connection_t *conn, xqc_packet_in_t *packet_in)
     if (!(packet_in->pi_flag & XQC_PIF_FEC_RECOVERED)) {
         xqc_path_metrics_t *sm =
             xqc_stream_path_metrics_get_or_grow(stream, packet_in->pi_path_id);
-        if (sm != NULL)
-        {
+        if (sm != NULL) {
             sm->path_recv_effective_bytes += frame_len;
         }
     }
@@ -1853,8 +1848,7 @@ xqc_stream_account_reset_final_size(xqc_connection_t *conn,
         return -XQC_EPROTO;
     }
 
-    if (xqc_reset_final_size_exceeds_limits(conn, stream, final_size))
-    {
+    if (xqc_reset_final_size_exceeds_limits(conn, stream, final_size)) {
         XQC_CONN_ERR(conn, TRA_FLOW_CONTROL_ERROR);
         return -XQC_EPROTO;
     }
@@ -2303,8 +2297,7 @@ xqc_process_streams_blocked_frame(xqc_connection_t *conn, xqc_packet_in_t *packe
     uint64_t new_max_streams;
     if (bidirectional) {
         /* there is no need to increase MAX_STREAMS */
-        if (stream_limit < conn->conn_flow_ctl.fc_max_streams_bidi_can_recv)
-        {
+        if (stream_limit < conn->conn_flow_ctl.fc_max_streams_bidi_can_recv) {
             return XQC_OK;
         }
 
@@ -2315,8 +2308,7 @@ xqc_process_streams_blocked_frame(xqc_connection_t *conn, xqc_packet_in_t *packe
 
     } else {
         /* there is no need to increase MAX_STREAMS */
-        if (stream_limit < conn->conn_flow_ctl.fc_max_streams_uni_can_recv)
-        {
+        if (stream_limit < conn->conn_flow_ctl.fc_max_streams_uni_can_recv) {
             return XQC_OK;
         }
 
@@ -2705,8 +2697,7 @@ xqc_process_path_response_frame(xqc_connection_t *conn, xqc_packet_in_t *packet_
      * a PATH_CHALLENGE frame previously sent by the endpoint, the endpoint
      * MAY generate a connection error of type PROTOCOL_VIOLATION.
      */
-    if (!xqc_path_challenge_data_match(path, path_response_data))
-    {
+    if (!xqc_path_challenge_data_match(path, path_response_data)) {
         xqc_log(conn->log, XQC_LOG_ERROR,
                 "|path:%ui|ignore|no match path challenge data|", path->path_id);
         return XQC_OK;
