@@ -1755,6 +1755,10 @@ main(int argc, char *argv[])
         || !CU_add_test(pSuite,
                         "xqc_test_multipath_ping_at_round_end_conn_closing",
                         xqc_test_multipath_ping_at_round_end_conn_closing)
+        || !CU_add_test(pSuite, "xqc_test_multipath_probe_path_sent",
+                        xqc_test_multipath_probe_path_sent)
+        || !CU_add_test(pSuite, "xqc_test_multipath_probe_path_refused",
+                        xqc_test_multipath_probe_path_refused)
         || !CU_add_test(pSuite,
                         "xqc_test_path_challenge_resent_after_unanswered_ack",
                         xqc_test_path_challenge_resent_after_unanswered_ack)

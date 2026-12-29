@@ -779,3 +779,98 @@ xqc_test_multipath_ping_at_round_end_conn_closing(void)
     xqc_test_mp_round_end_conn = NULL;
     xqc_test_pair_destroy(pair);
 }
+
+/*
+ * A probe leaves at once on the path it names, outside the path's
+ * congestion window: it goes while packets in flight fill the window, and
+ * the server acknowledges it on that path. A PING the scheduler places
+ * would wait for the window instead.
+ */
+void
+xqc_test_multipath_probe_path_sent(void)
+{
+    xqc_test_pair_t    *pair = xqc_test_multipath_pair();
+    xqc_connection_t   *conn = pair->client.conn;
+    const xqc_cid_t    *cid = &conn->scid_set.user_scid;
+    uint64_t            path_id = xqc_test_multipath_pair_add_path(pair);
+    xqc_path_ctx_t     *path = xqc_conn_find_path_by_path_id(conn, path_id);
+    xqc_send_ctl_t     *ctl = path->path_send_ctl;
+    xqc_path_ctx_t     *peer;
+    xqc_packet_number_t pn;
+    unsigned            cwnd, sent, received;
+
+    peer = xqc_conn_find_path_by_path_id(pair->server.conn, path_id);
+    CU_ASSERT_PTR_NOT_NULL_FATAL(peer);
+    sent = ctl->ctl_send_count;
+    received = peer->path_send_ctl->ctl_recv_count;
+
+    /* the window is full */
+    cwnd = ctl->ctl_cong_callback->xqc_cong_ctl_get_cwnd(ctl->ctl_cong);
+    ctl->ctl_bytes_in_flight += cwnd;
+    CU_ASSERT(xqc_conn_probe_path(pair->client.engine, cid, path_id) == XQC_OK);
+    ctl->ctl_bytes_in_flight -= cwnd;
+    CU_ASSERT(ctl->ctl_send_count == sent + 1);
+    CU_ASSERT(xqc_list_empty(&conn->conn_send_queue->sndq_pto_probe_packets));
+    pn = xqc_get_pn_ctl(conn, path)->ctl_largest_sent[XQC_PNS_APP_DATA];
+
+    xqc_test_pair_exchange(pair);
+    CU_ASSERT(peer->path_send_ctl->ctl_recv_count > received);
+    CU_ASSERT(ctl->ctl_largest_acked[XQC_PNS_APP_DATA] >= pn);
+
+    xqc_test_mp_round_end_conn = NULL;
+    xqc_test_pair_destroy(pair);
+}
+
+/* a refused probe queues no PING */
+static void
+xqc_test_multipath_probe_refused(xqc_test_pair_t *pair, const xqc_cid_t *cid,
+                                 uint64_t path_id, xqc_int_t expected)
+{
+    xqc_connection_t *conn = pair->client.conn;
+
+    CU_ASSERT(xqc_conn_probe_path(pair->client.engine, cid, path_id)
+              == expected);
+    CU_ASSERT(xqc_list_empty(&conn->conn_send_queue->sndq_pto_probe_packets));
+    CU_ASSERT((xqc_test_multipath_queued_frames(conn) & XQC_FRAME_BIT_PING)
+              == 0);
+}
+
+/*
+ * A probe is refused for an unknown connection, a connection that cannot
+ * send 1-RTT packets yet, an unknown path, a frozen path and a closing
+ * connection.
+ */
+void
+xqc_test_multipath_probe_path_refused(void)
+{
+    xqc_test_pair_t  *pair = xqc_test_multipath_pair();
+    xqc_connection_t *conn = pair->client.conn;
+    const xqc_cid_t  *cid = &conn->scid_set.user_scid;
+    uint64_t          path_id = xqc_test_multipath_pair_add_path(pair);
+    xqc_cid_t         unknown;
+
+    xqc_memzero(&unknown, sizeof(unknown));
+    unknown.cid_len = XQC_DEFAULT_CID_LEN;
+    memset(unknown.cid_buf, 0x7e, XQC_DEFAULT_CID_LEN);
+    xqc_test_multipath_probe_refused(pair, &unknown, path_id,
+                                     -XQC_ECONN_NFOUND);
+
+    conn->conn_flag &= ~XQC_CONN_FLAG_CAN_SEND_1RTT;
+    xqc_test_multipath_probe_refused(pair, cid, path_id, -XQC_EAGAIN);
+    conn->conn_flag |= XQC_CONN_FLAG_CAN_SEND_1RTT;
+
+    xqc_test_multipath_probe_refused(pair, cid, path_id + 1,
+                                     -XQC_EMP_PATH_NOT_FOUND);
+
+    CU_ASSERT(xqc_conn_mark_path_frozen(pair->client.engine, cid, path_id)
+              == XQC_OK);
+    xqc_test_multipath_probe_refused(pair, cid, path_id,
+                                     -XQC_EMP_PATH_STATE_ERROR);
+
+    CU_ASSERT(xqc_conn_close(pair->client.engine, cid) == XQC_OK);
+    xqc_test_multipath_probe_refused(pair, cid, XQC_INITIAL_PATH_ID,
+                                     -XQC_CLOSING);
+
+    xqc_test_mp_round_end_conn = NULL;
+    xqc_test_pair_destroy(pair);
+}

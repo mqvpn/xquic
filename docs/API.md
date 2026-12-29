@@ -572,6 +572,12 @@ xqc_int_t xqc_conn_send_ping(xqc_engine_t *engine, const xqc_cid_t *cid, void *p
 ```
 Send PING to keep alive.
 
+#### xqc_conn_probe_path
+```
+xqc_int_t xqc_conn_probe_path(xqc_engine_t *engine, const xqc_cid_t *cid, uint64_t path_id);
+```
+Send one PING on a path of a multipath connection, outside the path's congestion window, as a PTO probe is. Its acknowledgment lets loss detection declare the packets lost on the path, for example while its link was down, without waiting for the PTO, and shows that the path carries traffic again. The path must be active and not frozen. The connection is processed at once. Returns XQC_OK when the PING is queued, -XQC_EAGAIN when the connection cannot send 1-RTT packets yet or its send queue is full, and -XQC_EMP_PATH_STATE_ERROR for a path that is not active or is frozen.
+
 #### xqc_conn_is_ready_to_send_early_data
 ```
 xqc_bool_t xqc_conn_is_ready_to_send_early_data(xqc_connection_t *conn);
