@@ -158,7 +158,7 @@ def depths(tokens, spaces):
 def starts_line(tokens, spaces, k):
     """Tell whether a token is the first one of its line; a line of a macro
     ends at its backslash."""
-    return '\n' in spaces[k] or k > 0 and tokens[k - 1][:1] == '\\' \
+    return not k or '\n' in spaces[k] or tokens[k - 1][:1] == '\\' \
         and tokens[k - 1][-1] == '\n'
 
 
@@ -212,8 +212,13 @@ def relayout(base, ours):
         else:
             space = space_b[j]
         out += [space, a[i] if same_depth else token]
-    last = len(b) - 1
-    out.append(end_a if pairs.get(last) == len(a) - 1 and whole[-1] else end_b)
+    # the end of the file is upstream's on the same terms as a line break
+    i, j = len(a) - 1, len(b) - 1
+    while not starts_line(a, space_a, i):
+        i, j = i - 1, j - 1
+    both = pairs.get(j) == i and whole[i] and (
+        not i or pairs.get(j - 1) == i - 1 and whole[i - 1])
+    out.append(end_a if both else end_b)
     return ''.join(out)
 
 

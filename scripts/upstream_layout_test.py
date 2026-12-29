@@ -81,6 +81,17 @@ class UpstreamLayout(unittest.TestCase):
         self.check('int a;\n', 'int a;', 'int a;\n')
         self.check('int a;\n', 'int a; int b;', 'int a; int b;')
         self.check('int a;\n', 'int b;\n\n', 'int b;\n\n')
+        # the last line alone does not say which function of ours it ends
+        self.check('a b c', 'a x c\n', 'a x c\n')
+        ours = ('int\nf(void)\n{\n    return 2;\n}\n\n'
+                'int\ng(void)\n{\n    return 3;\n}\n')
+        self.check('int\nf(void)\n{\n    return 1;\n}', ours, ours)
+
+    def test_line_above_the_first_line_of_upstream(self):
+        for ours in ('/* fork */\n#ifndef A\n#endif\n',
+                     'typedef int t;\n#include <a.h>\n'):
+            self.check(ours.partition('\n')[2], ours, ours)
+        self.check('int a;\n', '\n  int a;\n', 'int a;\n')
 
     def test_string_is_compared_as_it_is(self):
         ours = 'char *p = "a  b";\n'
