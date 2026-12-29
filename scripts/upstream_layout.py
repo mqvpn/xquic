@@ -6,9 +6,9 @@ Where a fork file has a whole line of upstream's, the same tokens with
 comments included, write the line as upstream does, and keep upstream's line
 breaks between two such lines that follow each other. A line the fork
 changed keeps the fork's layout, and the tokens never change. A line inside
-a block that the fork moved to another brace depth is indented for the depth
-it has here. A line that differs only in layout conflicts at every upstream
-merge.
+a block that the fork moved to another brace depth keeps the indentation the
+fork gave it: the script does not indent code. A line that differs only in
+layout conflicts at every upstream merge.
 
   scripts/upstream_layout.py            rewrite src/ and include/
   scripts/upstream_layout.py --check    only report files that would change
@@ -29,7 +29,7 @@ STRING = r'"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\''
 TOKEN = re.compile(COMMENT + '|' + STRING + r'|\w+|\\\r?\n|[^\s\w]', re.S)
 # Longest match first, as a C preprocessor reads it.
 C_TOKEN = re.compile(
-    COMMENT + '|' + STRING + r'|\.?\d(?:[eEpP][+-]|[\w.])*|\w+|\\\r?\n'
+    COMMENT + '|(?:u8|[uUL])?(?:' + STRING + r')|\.?\d(?:[eEpP][+-]|[\w.])*|\w+|\\\r?\n'
     r'|\.\.\.|<<=|>>=|->|\+\+|--|<<|>>|[<>=!+\-*/%&|^]=|&&|\|\||##|[^\s\w]',
     re.S)
 HUNK = re.compile(r'^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@', re.M)
@@ -46,27 +46,43 @@ def split(text, pattern=TOKEN):
 
 
 def key(token):
-    """A token without its layout: a comment may be wrapped differently."""
-    return '\\' if token[0] == '\\' else re.sub(r'\s+', ' ', token)
+    """A token without its layout: a comment may be wrapped differently.
+    A string is compared as it is."""
+    if token[0] == '\\':
+        return '\\'
+    return re.sub(r'\s+', ' ', token) if is_comment(token) else token
+
+
+def is_comment(token):
+    return token[:2] in ('/*', '//')
 
 
 def meaning(text):
     """What a compiler reads. Unlike a list of tokens, it tells `+ +` from
-    `++`, `#define A (x)` from `#define A(x)`, and where a directive ends."""
-    out, directive = [], 0
+    `++`, `#define A (x)` from `#define A(x)`, and where a directive ends.
+    shortcut: the spaces inside an argument that a macro turns into a string
+    are not seen; compare the objects after a large rewrite."""
+    out, directive, line_start = [], 0, True
     tokens, spaces, _ = split(text, C_TOKEN)
-    for i, (token, space) in enumerate(zip(tokens, spaces)):
-        newline = i == 0 or '\n' in space
+    for token, space in zip(tokens, spaces):
+        newline = '\n' in space
+        line_start = line_start or newline
         if directive and newline:
             out.append('end of directive')
             directive = 0
-        if token == '#' and newline:
+        if is_comment(token):
+            # a comment reads as a space, also in front of a directive
+            out.append(key(token))
+            continue
+        if token == '#' and line_start:
             directive = 1
         elif directive:
             directive += 1
-            if (directive == 4 and token == '(' and not space
-                    and tokens[i - 2] == 'define'):
+            if directive == 2:
+                define = token == 'define'
+            elif directive == 4 and define and token == '(' and not space:
                 out.append('macro parameters')
+        line_start = False
         out.append(key(token))
     return out
 
@@ -78,12 +94,15 @@ def aligned(base, ours):
         with tempfile.NamedTemporaryFile('w', delete=False, newline='\n',
                                          encoding='utf-8',
                                          errors='surrogateescape') as f:
-            f.write(''.join(key(t) + '\n' for t in tokens))
+            # one token a line: a string can hold a backslash-newline
+            f.write(''.join(key(t).encode('unicode_escape').decode('ascii')
+                            + '\n' for t in tokens))
         names.append(f.name)
     try:
         run = subprocess.run(
             ['git', 'diff', '--no-index', '--no-ext-diff', '--no-color',
              '--text', '--diff-algorithm=minimal', '--no-indent-heuristic',
+             '--inter-hunk-context=0',
              '-U0', *names], capture_output=True)
     finally:
         for name in names:
@@ -106,40 +125,50 @@ def aligned(base, ours):
     return pairs
 
 
-def depths(tokens, spaces, outer=None):
-    """Return the brace depth of each token, and the depth each outer brace
-    would have had; a closing brace has the depth of the block it closes.
-    A brace is an outer one, at depth 0, when it is in column 0 or outer
-    gives the depth it would have: it starts or ends a function, which keeps
-    an unbalanced #if from shifting the rest of the file."""
-    out, found, depth = [], {}, 0
-    for k, (token, space) in enumerate(zip(tokens, spaces)):
-        if token in ('{', '}'):
-            would = depth if token == '{' else max(depth - 1, 0)
-            if space.endswith('\n') or not space and not k:
-                found[k] = would
-            if k in found or outer and outer.get(k) == would:
-                would = 0
-            depth = would
+def depths(tokens, spaces):
+    """Return the brace depth of each token, from the tokens alone. A brace
+    in a preprocessor directive does not count, and of a conditional only
+    the first branch does, since every branch may open the same block."""
+    out, depth, directive, later, line_start = [], 0, 0, [], True
+    for token, space in zip(tokens, spaces):
+        if '\n' in space:
+            line_start, directive = True, 0
+        if is_comment(token):
+            out.append(depth)
+            continue
+        counts = not directive and True not in later
+        if token == '#' and line_start:
+            directive = 1
+        elif directive:
+            directive += 1
+            if directive == 2 and token in ('if', 'ifdef', 'ifndef'):
+                later.append(False)
+            elif directive == 2 and later and token.startswith('el'):
+                later[-1] = True
+            elif directive == 2 and later and token == 'endif':
+                later.pop()
+        elif token == '}' and counts:
+            depth -= 1
+        line_start = False
         out.append(depth)
-        depth += token == '{'
-    return out, found
+        depth += token == '{' and counts and not directive
+    return out
 
 
-def indent(text, levels):
-    """Move the lines after the first one of text in or out."""
-    def move(match):
-        return '\n' + ' ' * max(len(match[1]) + 4 * levels, 0)
-    return re.sub(r'\n( *)(?=[^ \r\n])', move, text)
+def starts_line(tokens, spaces, k):
+    """Tell whether a token is the first one of its line; a line of a macro
+    ends at its backslash."""
+    return '\n' in spaces[k] or k > 0 and tokens[k - 1][:1] == '\\' \
+        and tokens[k - 1][-1] == '\n'
 
 
-def whole_lines(spaces, pairs):
+def whole_lines(tokens, spaces, pairs):
     """Tell, for each token of base, whether ours has its whole line: every
     token of the line, next to each other."""
     ours_of = {i: j for j, i in pairs.items()}
     out, start = [], 0
-    for end in range(1, len(spaces) + 1):
-        if end == len(spaces) or '\n' in spaces[end]:
+    for end in range(1, len(tokens) + 1):
+        if end == len(tokens) or starts_line(tokens, spaces, end):
             j = ours_of.get(start)
             whole = j is not None and all(
                 ours_of.get(i) == j + i - start for i in range(start, end))
@@ -150,39 +179,39 @@ def whole_lines(spaces, pairs):
 
 def relayout(base, ours):
     """Return ours with base's layout on every line of base that ours has
-    whole. Where ours has such a line at another brace depth, it moves to
-    the depth it has in ours."""
+    whole: its spaces, its indentation if ours starts a line there, and the
+    line break before it if ours has the line before it too. Such a line at
+    another brace depth in ours keeps the indentation it has in ours."""
     a, space_a, end_a = split(base)
     b, space_b, end_b = split(ours)
     if not a or not b:
         return ours
     pairs = aligned(a, b)
-    whole = whole_lines(space_a, pairs)
-    depth_a, outer = depths(a, space_a)
-    # Upstream's outer brace is one in ours too, however ours is laid out.
-    depth_b, _ = depths(b, space_b, {j: outer[i] for j, i in pairs.items()
-                                     if i in outer})
+    whole = whole_lines(a, space_a, pairs)
+    depth_a, depth_b = depths(a, space_a), depths(b, space_b)
     out = []
     for j, token in enumerate(b):
         i = pairs.get(j)
-        # A space inside a line belongs to upstream if ours has the line; a
-        # line break, if ours has the lines on both sides of it, in order.
         if i is None or not whole[i]:
-            theirs = False
-        elif i == 0 or j == 0:
-            theirs = i == j
-        else:
-            theirs = pairs.get(j - 1) == i - 1 and whole[i - 1]
-        if not theirs:
             out += [space_b[j], token]
             continue
-        levels = depth_b[j] - depth_a[i]
-        if levels and '\n' in space_a[i]:
-            head, _, last = space_a[i].rpartition('\n')
-            out.append(head + indent('\n' + last + '.', levels)[:-1])
-            out.append(indent(a[i], levels))
+        same_depth = depth_a[i] == depth_b[j]
+        before = pairs.get(j - 1) == i - 1 if i and j else i == j
+        if not starts_line(a, space_a, i):
+            space = space_a[i]
+        elif not same_depth:
+            space = space_b[j]
+        elif before and (not i or whole[i - 1]):
+            # both lines, in order: upstream's line break too
+            space = space_a[i]
+        elif starts_line(b, space_b, j):
+            # ours breaks the line here in its own way
+            indentation = space_b[j].rpartition('\n')[2]
+            space = (space_b[j][:len(space_b[j]) - len(indentation)]
+                     + space_a[i].rpartition('\n')[2])
         else:
-            out += [space_a[i], a[i]]
+            space = space_b[j]
+        out += [space, a[i] if same_depth else token]
     last = len(b) - 1
     out.append(end_a if pairs.get(last) == len(a) - 1 and whole[-1] else end_b)
     return ''.join(out)

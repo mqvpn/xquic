@@ -43,7 +43,8 @@ has, leave a line you do not change as upstream has it. Do not run a
 formatter on the whole file. The rules above apply to the lines you add or
 change; where they disagree with upstream's layout of an unchanged line,
 upstream's layout wins. One exception: unchanged code that you move into or
-out of a block is indented for its new depth.
+out of a block is indented for its new depth. Indent it yourself: the script
+keeps the indentation such a line has.
 
 CI checks this. To fix a failure, run the script and commit the result:
 
