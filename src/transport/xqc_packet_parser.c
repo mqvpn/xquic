@@ -739,8 +739,7 @@ xqc_packet_encrypt_buf(xqc_connection_t *conn, xqc_packet_out_t *packet_out,
            connection. */
         uint64_t limit = conn->key_update_ctx.aead_confidentiality_limit;
         xqc_bool_t confidentiality_trigger =
-            conn->key_update_ctx.enc_pkt_cnt
-                >= limit - (limit >> 3);
+            conn->key_update_ctx.enc_pkt_cnt >= limit - (limit >> 3);
         xqc_bool_t configured_trigger =
             conn->conn_settings.keyupdate_pkt_threshold > 0
             && conn->key_update_ctx.enc_pkt_cnt
@@ -1555,7 +1554,6 @@ xqc_gen_reset_token(xqc_cid_t *cid, unsigned char *token, int token_len, char *k
 
     size_t n = xqc_min((size_t)output_len, (size_t)token_len);
     memset(token, 0, token_len);
-
     memcpy(token, output, n);
 }
 

@@ -308,6 +308,7 @@ typedef struct {
     uint64_t                fc_max_streams_bidi_can_recv;
     uint64_t                fc_max_streams_uni_can_send;
     uint64_t                fc_max_streams_uni_can_recv;
+
     uint64_t                fc_recv_windows_size;
     xqc_usec_t              fc_last_window_update_time;
     uint64_t                fc_last_window_update_read;

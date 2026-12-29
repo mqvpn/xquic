@@ -3144,8 +3144,7 @@ xqc_gen_path_abandon_frame(xqc_connection_t *conn, xqc_packet_out_t *packet_out,
 
     if (mp_version != XQC_MULTIPATH_3E) {
         /* draft-10: Reason Phrase Length + Reason Phrase */
-        need += xqc_vint_len(reason_len_bits)
-               + reason_len;
+        need += xqc_vint_len(reason_len_bits) + reason_len;
     }
 
     po_remained_size = xqc_get_po_remained_size(packet_out);

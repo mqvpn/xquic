@@ -2725,6 +2725,7 @@ xqc_process_ack_common(xqc_connection_t *conn, xqc_packet_in_t *packet_in,
 
     xqc_ack_info_t ack_info;
     uint64_t path_id = 0;
+
     ret = parser_fn(packet_in, conn, &path_id, &ack_info);
     if (ret != XQC_OK) {
         xqc_log(conn->log, XQC_LOG_ERROR, "|%s parse error|", frame_label);
@@ -2873,8 +2874,7 @@ xqc_process_path_status_frame(xqc_connection_t *conn, xqc_packet_in_t *packet_in
 
     xqc_log(conn->log, XQC_LOG_DEBUG, "|path status:%ui|path_id:%ui|", path_status, path_id);
 
-    xqc_mp_recv_gate_t g = xqc_mp_recv_path_id_gate(conn,
-            path_id, "PATH_STATUS");
+    xqc_mp_recv_gate_t g = xqc_mp_recv_path_id_gate(conn, path_id, "PATH_STATUS");
     if (g == XQC_MP_RECV_GATE_ERROR) return -XQC_EILLEGAL_FRAME;
     if (g == XQC_MP_RECV_GATE_IGNORE) return XQC_OK;
 
@@ -3105,8 +3105,7 @@ xqc_process_mp_retire_conn_id_frame(xqc_connection_t *conn, xqc_packet_in_t *pac
     }
 
     {
-        xqc_mp_recv_gate_t g = xqc_mp_recv_path_id_gate(conn,
-                path_id, "PATH_RETIRE_CID");
+        xqc_mp_recv_gate_t g = xqc_mp_recv_path_id_gate(conn, path_id, "PATH_RETIRE_CID");
         if (g == XQC_MP_RECV_GATE_ERROR) return -XQC_EILLEGAL_FRAME;
         if (g == XQC_MP_RECV_GATE_IGNORE) return XQC_OK;
     }

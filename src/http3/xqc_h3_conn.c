@@ -456,7 +456,6 @@ xqc_h3_conn_create(xqc_connection_t *conn, void *user_data)
     h3c->conn = conn;
     h3c->log = conn->log;
     h3c->user_data = user_data;
-
     h3c->body_buf_revisit_timer = -1;
 
     h3c->control_stream_out = NULL;
@@ -935,6 +934,7 @@ xqc_h3_conn_create_uni_stream(xqc_h3_conn_t *h3c, xqc_h3_stream_type_t h3s_type)
 error:
     if (NULL != h3s) {
         xqc_h3_conn_destroy_uni_stream(h3s);
+
     } else if (stream) {
         xqc_destroy_stream(stream);
     }
@@ -1073,8 +1073,7 @@ xqc_h3_conn_destroy_blocked_stream_list(xqc_h3_conn_t *h3c)
      * new first.
      */
     while (!xqc_list_empty(&h3c->block_stream_head)) {
-        xqc_h3_blocked_stream_t *blocked_stream =
-                xqc_list_entry(
+        xqc_h3_blocked_stream_t *blocked_stream = xqc_list_entry(
             h3c->block_stream_head.next, xqc_h3_blocked_stream_t, head);
 
         /**
@@ -1103,8 +1102,7 @@ xqc_h3_conn_process_blocked_stream(xqc_h3_conn_t *h3c)
     xqc_init_list_head(&replayed);
 
     while (!xqc_list_empty(&h3c->block_stream_head)) {
-        xqc_h3_blocked_stream_t *blocked_stream = 
-            xqc_list_entry(
+        xqc_h3_blocked_stream_t *blocked_stream = xqc_list_entry(
             h3c->block_stream_head.next, xqc_h3_blocked_stream_t, head);
         xqc_h3_stream_t *h3s;
 

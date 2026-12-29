@@ -138,7 +138,6 @@ xqc_h3_request_close(xqc_h3_request_t *h3_request)
     xqc_h3_stream_t *h3s = h3_request->h3_stream;
     xqc_connection_t *conn = h3s->h3c->conn;
     xqc_stream_id_t stream_id = h3s->stream_id;
-
     xqc_int_t ret;
 
     /*
@@ -247,9 +246,7 @@ xqc_h3_request_encode_rtts(xqc_h3_request_t *h3r, char *buff, size_t buff_size)
     /* PR3 §4.3 Rev 4: dynamic h3 stream paths_info. */
     for (uint32_t i = 0; i < h3_stream->paths_info_count; ++i) {
         const xqc_path_metrics_t *m = &h3_stream->paths_info[i].metrics;
-        if ((m->path_send_bytes > 0)
-            || (m->path_recv_bytes > 0))
-        {
+        if ((m->path_send_bytes > 0) || (m->path_recv_bytes > 0)) {
             ret = snprintf(buff + cursor, buff_size - cursor, 
                            "%"PRIu64"-",
                            m->path_srtt / 1000);
@@ -311,9 +308,7 @@ xqc_stream_info_print(xqc_h3_stream_t *h3_stream, xqc_request_stats_t *stats)
 
     for (uint32_t i = 0; i < h3_stream->paths_info_count; ++i) {
         const xqc_path_metrics_t *m = &h3_stream->paths_info[i].metrics;
-        if ((m->path_send_bytes > 0)
-            || (m->path_recv_bytes > 0))
-        {
+        if ((m->path_send_bytes > 0) || (m->path_recv_bytes > 0)) {
             ret = snprintf(buff + cursor, buff_size - cursor, 
                             "%"PRIu64"-%"PRIu64"-%"PRIu64"-%"PRIu64"-%"PRIu64"-%"PRIu64"-%d#",
                             h3_stream->paths_info[i].path_id, m->path_pkt_send_count,

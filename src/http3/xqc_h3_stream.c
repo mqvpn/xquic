@@ -2308,7 +2308,6 @@ xqc_h3_stream_process_blocked_stream(xqc_h3_stream_t *h3s)
         consumed_all = (buf->consumed_len == buf->data_len);
         if (consumed_all) {
             xqc_list_buf_free(list_buf);
-
         }
 
         if (h3s->h3c->max_body_buf_per_stream > 0) {

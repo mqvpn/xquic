@@ -559,7 +559,6 @@ xqc_stream_do_recv_conn_flow_ctl(xqc_stream_t *stream)
      * allowed (RFC 9000 Section 4.2). fc_data_read <= fc_data_recved always.
      */
     unread = fc->fc_data_recved - fc->fc_data_read;
-
     if (unread >= fc->fc_recv_windows_size) {
         return XQC_OK;
     }
@@ -576,9 +575,7 @@ xqc_stream_do_recv_conn_flow_ctl(xqc_stream_t *stream)
                     > fc->fc_recv_windows_size / 2;
 
     if (available_window < xqc_max(1, effective / 2) || resize_due) {
-
         if (!conn->conn_settings.recv_rate_bytes_per_sec) {
-
             if (resize_due) {
                 xqc_usec_t now = xqc_monotonic_timestamp();
                 xqc_usec_t min_srtt = xqc_conn_get_min_srtt(conn, 0);
@@ -613,7 +610,6 @@ xqc_stream_do_recv_conn_flow_ctl(xqc_stream_t *stream)
                                            xqc_conn_recv_window_limit(conn));
 
         available_window = fc->fc_max_data_can_recv - fc->fc_data_read;
-
         if (fc->fc_recv_windows_size > available_window) {
             fc->fc_max_data_can_recv += (fc->fc_recv_windows_size - available_window);
             fc->fc_max_data_can_recv = xqc_clamp_to_max_flow_ctl(fc->fc_max_data_can_recv);

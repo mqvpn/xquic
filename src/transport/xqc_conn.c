@@ -404,6 +404,7 @@ xqc_server_set_conn_settings(xqc_engine_t *engine, const xqc_conn_settings_t *se
         engine->default_conn_settings.max_blocked_buf_per_stream =
             XQC_H3_STREAM_MAX_BLOCKED_BUF_SIZE_DEFAULT;
     }
+
     if (settings->max_blocked_buf_per_conn > 0) {
         engine->default_conn_settings.max_blocked_buf_per_conn = settings->max_blocked_buf_per_conn;
     } else {
@@ -6664,7 +6665,6 @@ xqc_conn_on_key_phase_acked(xqc_path_ctx_t *path,
     }
 
     ctx->current_keys_acked = XQC_TRUE;
-
     ctx->initiate_time_guard = ack_recv_time + 3 * xqc_conn_get_max_pto(conn);
 }
 

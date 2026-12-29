@@ -210,7 +210,6 @@ xqc_send_ctl_destroy(xqc_send_ctl_t *send_ctl)
     for (xqc_pkt_num_space_t pns = 0; pns < XQC_PNS_N; ++pns) {
         send_ctl->ctl_bytes_ack_eliciting_inflight[pns] = 0;
     }
-
     send_ctl->ctl_bytes_pmtud_probe_inflight = 0;
 
     send_ctl->ctl_bytes_in_flight = 0;
@@ -1176,7 +1175,6 @@ xqc_send_ctl_on_ack_received(xqc_send_ctl_t *send_ctl, xqc_pn_ctl_t *pn_ctl, xqc
                                         ack_recv_time))
             {
                 rtt_sample = ack_recv_time - sent_time;
-
             }
 
         } else {
@@ -1427,7 +1425,6 @@ xqc_send_ctl_update_rtt(xqc_send_ctl_t *send_ctl, xqc_usec_t *latest_rtt,
         if (hsk_confirmed) {
             ack_delay = xqc_min(ack_delay,
                                 conn->remote_settings.max_ack_delay * 1000);
-
         }
 
         /*
@@ -1846,7 +1843,6 @@ xqc_send_ctl_detect_lost(xqc_send_ctl_t *send_ctl, xqc_send_queue_t *send_queue,
 
                     } else {
                         xqc_send_queue_copy_to_lost(po, send_queue, XQC_TRUE);
-
                     }
 
                 } else {

@@ -124,8 +124,7 @@ xqc_update_sample(xqc_sample_t *sampler, xqc_packet_out_t *packet,
         }
     }
 #endif
-    if (newest)
-    {
+    if (newest) {
         sampler->prior_lost = packet->po_lost;
         sampler->tx_in_flight = packet->po_tx_in_flight;
         sampler->prior_delivered = packet->po_delivered;
