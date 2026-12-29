@@ -210,7 +210,6 @@ xqc_send_ctl_destroy(xqc_send_ctl_t *send_ctl)
     for (xqc_pkt_num_space_t pns = 0; pns < XQC_PNS_N; ++pns) {
         send_ctl->ctl_bytes_ack_eliciting_inflight[pns] = 0;
     }
-
     send_ctl->ctl_bytes_pmtud_probe_inflight = 0;
 
     send_ctl->ctl_bytes_in_flight = 0;
@@ -1176,8 +1175,7 @@ xqc_send_ctl_on_ack_received(xqc_send_ctl_t *send_ctl, xqc_pn_ctl_t *pn_ctl, xqc
                                         ack_recv_time))
             {
                 rtt_sample = ack_recv_time - sent_time;
-
-        }
+            }
 
         } else {
             xqc_log(conn->log, XQC_LOG_DEBUG, "|ignore_rtt:%ui|", ack_recv_time - send_ctl->ctl_largest_acked_sent_time[pns]);
@@ -1376,7 +1374,8 @@ xqc_send_ctl_latest_rtt_tracking(xqc_send_ctl_t *send_ctl, xqc_usec_t *latest_rt
  * UpdateRtt
  */
 xqc_bool_t
-xqc_send_ctl_update_rtt(xqc_send_ctl_t *send_ctl, xqc_usec_t *latest_rtt, xqc_usec_t ack_delay, xqc_usec_t ack_recv_time)
+xqc_send_ctl_update_rtt(xqc_send_ctl_t *send_ctl, xqc_usec_t *latest_rtt,
+    xqc_usec_t ack_delay, xqc_usec_t ack_recv_time)
 {
     xqc_connection_t *conn = send_ctl->ctl_conn;
     xqc_bool_t hsk_confirmed;
@@ -1426,7 +1425,6 @@ xqc_send_ctl_update_rtt(xqc_send_ctl_t *send_ctl, xqc_usec_t *latest_rtt, xqc_us
         if (hsk_confirmed) {
             ack_delay = xqc_min(ack_delay,
                                 conn->remote_settings.max_ack_delay * 1000);
-
         }
 
         /*
@@ -1845,8 +1843,7 @@ xqc_send_ctl_detect_lost(xqc_send_ctl_t *send_ctl, xqc_send_queue_t *send_queue,
 
                     } else {
                         xqc_send_queue_copy_to_lost(po, send_queue, XQC_TRUE);
-
-                }
+                    }
 
                 } else {
                     if (po->po_frame_types & XQC_FRAME_BIT_DATAGRAM) {
@@ -1911,13 +1908,13 @@ xqc_send_ctl_detect_lost(xqc_send_ctl_t *send_ctl, xqc_send_queue_t *send_queue,
      */
     if (largest_lost || pc_period > 0) {
         if (largest_lost) {
-        /*
-         * Start a new congestion epoch if the last lost packet
-         * has passed the end of the previous recovery epoch.
-         * enter loss recovery here
-         */
-        xqc_log(conn->log, XQC_LOG_DEBUG, "|OnLostDetection|largest_lost sent time: %lu|", largest_lost->po_sent_time);
-        xqc_send_ctl_congestion_event(send_ctl, largest_lost->po_sent_time);
+            /*
+             * Start a new congestion epoch if the last lost packet
+             * has passed the end of the previous recovery epoch.
+             * enter loss recovery here
+             */
+            xqc_log(conn->log, XQC_LOG_DEBUG, "|OnLostDetection|largest_lost sent time: %lu|", largest_lost->po_sent_time);
+            xqc_send_ctl_congestion_event(send_ctl, largest_lost->po_sent_time);
         }
 
         if (send_ctl->ctl_first_rtt_sample_time == 0) {
@@ -1960,7 +1957,9 @@ xqc_send_ctl_detect_lost(xqc_send_ctl_t *send_ctl, xqc_send_queue_t *send_queue,
         }
 
         if (largest_lost
-            && send_ctl->ctl_info.last_lost_time + send_ctl->ctl_info.record_interval <= now) {
+            && send_ctl->ctl_info.last_lost_time
+               + send_ctl->ctl_info.record_interval <= now)
+        {
             xqc_usec_t lost_interval = now - send_ctl->ctl_info.last_lost_time;
             send_ctl->ctl_info.last_lost_time = now;
             uint64_t lost_count = send_ctl->ctl_lost_count + lost_n - send_ctl->ctl_info.last_lost_count;
@@ -1982,8 +1981,7 @@ xqc_send_ctl_detect_lost(xqc_send_ctl_t *send_ctl, xqc_send_queue_t *send_queue,
 pmtud:
     /* After the last use of largest_lost: splitting packets after a black
      * hole takes packets from the free list, which can hold it now. */
-    if (blackhole)
-{
+    if (blackhole) {
         xqc_conn_pmtud_on_blackhole(conn, send_ctl->ctl_path, "loss");
 
     } else if (bh_outage) {
@@ -2002,8 +2000,8 @@ pmtud:
     if (search_probe_lost && !blackhole) {
         xqc_timer_set(&conn->conn_timer_manager, XQC_TIMER_PMTUD_PROBING,
                       now, xqc_max(send_ctl->ctl_srtt, 1));
-        }
     }
+}
 
 /**
  * InPersistentCongestion: period is the longest time between the send times
@@ -2109,8 +2107,7 @@ xqc_send_ctl_pmtud_bh_probe(xqc_send_ctl_t *send_ctl, xqc_usec_t now)
     if (send_ctl->ctl_bh_probes_sent >= XQC_PMTUD_BLACKHOLE_PROBES) {
         return;
     }
-    if (xqc_write_pmtud_bh_probe(path, path->curr_pkt_out_size) == XQC_OK)
-    {
+    if (xqc_write_pmtud_bh_probe(path, path->curr_pkt_out_size) == XQC_OK) {
         send_ctl->ctl_bh_probes_sent++;
         xqc_path_send_ping_to_probe(path, XQC_PNS_APP_DATA, XQC_PATH_SPECIFIED_BY_PTMUD);
     }
@@ -2619,7 +2616,8 @@ xqc_send_ctl_check_anti_amplification(xqc_send_ctl_t *send_ctl, size_t send_byte
         if (xqc_path_is_initial_path(path)) {
             /* initial path => Before Address Validation */
             if (send_ctl->ctl_bytes_send > 0
-                && !(conn->conn_flag & XQC_CONN_FLAG_ADDR_VALIDATED)) {
+                && !(conn->conn_flag & XQC_CONN_FLAG_ADDR_VALIDATED))
+            {
                 check = XQC_TRUE;
             }
 

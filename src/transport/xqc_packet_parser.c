@@ -739,8 +739,7 @@ xqc_packet_encrypt_buf(xqc_connection_t *conn, xqc_packet_out_t *packet_out,
            connection. */
         uint64_t limit = conn->key_update_ctx.aead_confidentiality_limit;
         xqc_bool_t confidentiality_trigger =
-            conn->key_update_ctx.enc_pkt_cnt
-                >= limit - (limit >> 3);
+            conn->key_update_ctx.enc_pkt_cnt >= limit - (limit >> 3);
         xqc_bool_t configured_trigger =
             conn->conn_settings.keyupdate_pkt_threshold > 0
             && conn->key_update_ctx.enc_pkt_cnt
@@ -845,7 +844,8 @@ xqc_packet_decrypt(xqc_connection_t *conn, xqc_packet_in_t *packet_in)
      * keys after that. Packet numbers of different paths are not comparable.
      */
     xqc_key_update_ctx_t *ku = &conn->key_update_ctx;
-    xqc_bool_t is_1rtt = packet_in->pi_pkt.pkt_type == XQC_PTYPE_SHORT_HEADER && level == XQC_ENC_LEV_1RTT;
+    xqc_bool_t is_1rtt = packet_in->pi_pkt.pkt_type == XQC_PTYPE_SHORT_HEADER
+                         && level == XQC_ENC_LEV_1RTT;
     xqc_uint_t key_phase = XQC_PACKET_SHORT_HEADER_KEY_PHASE(header);
     xqc_bool_t other_phase = is_1rtt && key_phase != ku->next_in_key_phase;
 
@@ -858,8 +858,7 @@ xqc_packet_decrypt(xqc_connection_t *conn, xqc_packet_in_t *packet_in)
         xqc_conn_discard_old_rx_keys(conn);
     }
 
-    if (other_phase && ku->other_rx_keys == XQC_KU_RX_KEYS_NONE)
-    {
+    if (other_phase && ku->other_rx_keys == XQC_KU_RX_KEYS_NONE) {
         /* RFC 9001 Section 6.3: retained even if the packet is discarded */
         ret = xqc_tls_update_1rtt_keys(conn->tls, XQC_KEY_TYPE_RX_READ);
         if (ret != XQC_OK) {
@@ -913,21 +912,20 @@ xqc_packet_decrypt(xqc_connection_t *conn, xqc_packet_in_t *packet_in)
     }
 
     /* the peer has started a key update: apply it to the write keys */
-    if (other_phase)
-        {
-            ret = xqc_tls_update_1rtt_keys(conn->tls, XQC_KEY_TYPE_TX_WRITE);
-            if (ret != XQC_OK) {
-                xqc_log(conn->log, XQC_LOG_WARN, "|xqc_tls_update_tx_keys error|");
-                return ret;
-            }
+    if (other_phase) {
+        ret = xqc_tls_update_1rtt_keys(conn->tls, XQC_KEY_TYPE_TX_WRITE);
+        if (ret != XQC_OK) {
+            xqc_log(conn->log, XQC_LOG_WARN, "|xqc_tls_update_tx_keys error|");
+            return ret;
+        }
 
-            ret = xqc_conn_confirm_key_update(conn, XQC_FALSE);
-            if (ret != XQC_OK) {
-                xqc_log(conn->log, XQC_LOG_WARN, "|xqc_conn_confirm_key_update error|");
-                return ret;
-            }
+        ret = xqc_conn_confirm_key_update(conn, XQC_FALSE);
+        if (ret != XQC_OK) {
+            xqc_log(conn->log, XQC_LOG_WARN, "|xqc_conn_confirm_key_update error|");
+            return ret;
+        }
 
-        } else {
+    } else {
         xqc_conn_confirm_peer_key_update(conn);
     }
 
@@ -935,9 +933,9 @@ xqc_packet_decrypt(xqc_connection_t *conn, xqc_packet_in_t *packet_in)
     packet_in->pi_flag |= XQC_PIF_CURRENT_KEY_PHASE;
     if (path != NULL
         && packet_in->pi_pkt.pkt_num < path->path_ku_first_recv_pktno)
-        {
+    {
         path->path_ku_first_recv_pktno = packet_in->pi_pkt.pkt_num;
-        }
+    }
 
     return XQC_OK;
 }
@@ -1556,7 +1554,6 @@ xqc_gen_reset_token(xqc_cid_t *cid, unsigned char *token, int token_len, char *k
 
     size_t n = xqc_min((size_t)output_len, (size_t)token_len);
     memset(token, 0, token_len);
-
     memcpy(token, output, n);
 }
 

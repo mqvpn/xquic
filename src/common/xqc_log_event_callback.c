@@ -688,9 +688,9 @@ xqc_log_TRA_STREAM_DATA_MOVED_callback(xqc_log_t *log, const char *func, xqc_str
 {
     if (is_recv) {
         xqc_qlog_implement(log, TRA_STREAM_DATA_MOVED, func,
-                           "|stream_id:%ui|read:%uz|recv_buf_size:%uz|fin:%d|stream_"
-                           "length:%ui|next_read_offset:%ui|conn:%p"
-                           "|from:transport|to:application|",
+                          "|stream_id:%ui|read:%uz|recv_buf_size:%uz|fin:%d|stream_"
+                          "length:%ui|next_read_offset:%ui|conn:%p"
+                          "|from:transport|to:application|",
                           stream->stream_id, read_or_write_size, recv_buf_size, fin,
                           stream->stream_data_in.stream_length, stream->stream_data_in.next_read_offset,
                           stream->stream_conn);
@@ -699,9 +699,9 @@ xqc_log_TRA_STREAM_DATA_MOVED_callback(xqc_log_t *log, const char *func, xqc_str
         xqc_connection_t *conn = stream->stream_conn;
         xqc_qlog_implement(log, TRA_STREAM_DATA_MOVED, func,
                           "|ret:%d|stream_id:%ui|stream_send_offset:%ui|pkt_type:%s|buff_1rtt:%d"
-            "|send_data_size:%uz|offset:%uz|fin:%d|stream_flag:%d|conn:%p|conn_state:%s|"
-            "flag:%s"
-            "|from:application|to:transport|",
+                          "|send_data_size:%uz|offset:%uz|fin:%d|stream_flag:%d|conn:%p|conn_state:%s|"
+                          "flag:%s"
+                          "|from:application|to:transport|",
                           ret, stream->stream_id, stream->stream_send_offset, xqc_pkt_type_2_str(pkt_type),
                           buff_1rtt, read_or_write_size, offset, fin, stream->stream_flag, conn,
                           xqc_conn_state_2_str(conn->conn_state), xqc_conn_flag_2_str(conn, conn->conn_flag));

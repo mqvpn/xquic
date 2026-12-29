@@ -93,7 +93,7 @@
  * within XQC_MAX_RECV_WINDOW.  Frames separated by a hole or an empty frame,
  * or overlapping each other, stay one node each.
  */
-#define XQC_MAX_STREAM_FRAME_BUFFERED_COUNT     8192
+#define XQC_MAX_STREAM_FRAME_BUFFERED_COUNT          8192
 #define XQC_MAX_STREAM_FRAME_BUFFERED_COUNT_HARD     32768
 #define XQC_MIN_STREAM_BUFFERED_BYTES_PER_FRAME      256
 

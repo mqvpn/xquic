@@ -193,7 +193,6 @@ xqc_packet_out_copy(xqc_packet_out_t *dst, xqc_packet_out_t *src)
 
     dst->po_flag &= ~XQC_POF_IN_UNACK_LIST;
     dst->po_flag &= ~XQC_POF_IN_PATH_BUF_LIST;
-
     dst->po_flag &= ~XQC_POF_DGRAM_UNSENT;
 
     dst->po_pr = src->po_pr;
@@ -836,7 +835,7 @@ error:
 
 
 static int
-xqc_write_pmtud_ping(xqc_path_ctx_t *path, 
+xqc_write_pmtud_ping(xqc_path_ctx_t *path,
     size_t probing_size, xqc_pkt_type_t pkt_type,
     xqc_bool_t probe_list)
 {

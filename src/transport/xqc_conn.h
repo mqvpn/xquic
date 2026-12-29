@@ -60,12 +60,11 @@ static const uint32_t MAX_RSP_CONN_CLOSE_CNT = 3;
 #define XQC_DEBUG_PRINT
 #endif
 
-#define XQC_CONN_CLOSE_MSG(conn, msg)         \
-    do {          \
+#define XQC_CONN_CLOSE_MSG(conn, msg) do {          \
     if ((conn)->conn_close_msg == NULL) {           \
         (conn)->conn_close_msg = (msg);             \
     }                                               \
-} while(0)
+} while(0)                                          \
 
 /*
  * RFC 9000 Section 16 limits QUIC variable-length integers to 62 bits.
@@ -82,17 +81,18 @@ static const uint32_t MAX_RSP_CONN_CLOSE_CNT = 3;
     ((uint64_t) (err) | XQC_CONN_ERR_APPLICATION_FLAG)
 
 /* send CONNECTION_CLOSE with err */
-#define XQC_CONN_ERR_INTERNAL(conn, err)                                          \
-    do {       \
+#define XQC_CONN_ERR_INTERNAL(conn, err) do {       \
     if ((conn)->conn_err == 0) {                    \
         (conn)->conn_err = (err);                   \
         XQC_CONN_CLOSE_MSG(conn, "local error");    \
         (conn)->conn_flag |= XQC_CONN_FLAG_ERROR;   \
         xqc_conn_closing(conn);                     \
-        xqc_log((conn)->log, XQC_LOG_ERROR, "|conn:%p|err:0x%xi|%s|", (conn),             \
-                XQC_CONN_ERR_CODE(err), xqc_conn_addr_str(conn));                      \
+        xqc_log((conn)->log, XQC_LOG_ERROR,                    \
+                "|conn:%p|err:0x%xi|%s|", (conn),             \
+                XQC_CONN_ERR_CODE(err),                        \
+                xqc_conn_addr_str(conn));                      \
     }                                               \
-} while(0)
+} while(0)                                          \
 
 #define XQC_CONN_ERR(conn, err)                     \
     XQC_CONN_ERR_INTERNAL(conn, err)
@@ -308,6 +308,7 @@ typedef struct {
     uint64_t                fc_max_streams_bidi_can_recv;
     uint64_t                fc_max_streams_uni_can_send;
     uint64_t                fc_max_streams_uni_can_recv;
+
     uint64_t                fc_recv_windows_size;
     xqc_usec_t              fc_last_window_update_time;
     uint64_t                fc_last_window_update_read;
@@ -451,7 +452,7 @@ struct xqc_connection_s {
     xqc_usec_t                      conn_create_time;
     xqc_usec_t                      handshake_complete_time; /* record the time when the handshake ends */
     xqc_usec_t handshake_confirmed_time;
-    xqc_usec_t first_data_send_time;    /* record the time when the bidirectional stream first sent data */
+    xqc_usec_t                      first_data_send_time;    /* record the time when the bidirectional stream first sent data */
     xqc_usec_t                      conn_close_recv_time;
     xqc_usec_t                      conn_close_send_time;
     xqc_usec_t                      conn_last_send_time;

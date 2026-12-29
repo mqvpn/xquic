@@ -15,12 +15,11 @@
 #define XQC_UNDEFINE_STREAM_ID XQC_MAX_UINT64_VALUE
 #define XQC_STREAM_TRANSPORT_STATE_SZ 128
 
-#define XQC_STREAM_CLOSE_MSG(stream, msg)         \
-    do {      \
+#define XQC_STREAM_CLOSE_MSG(stream, msg) do {      \
     if ((stream)->stream_close_msg == NULL) {       \
         (stream)->stream_close_msg = (msg);         \
     }                                               \
-} while(0)
+} while(0)                                          \
 
 typedef enum {
     XQC_CLI_BID = 0,

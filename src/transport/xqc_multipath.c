@@ -1266,7 +1266,7 @@ xqc_conn_enable_multipath(xqc_connection_t *conn)
         && (conn->remote_settings.enable_multipath == 1))
     {
         if (xqc_validate_mp_cid_lengths(conn->scid_set.user_scid.cid_len,
-                                        conn->dcid_set.current_dcid.cid_len) != XQC_OK) 
+                                        conn->dcid_set.current_dcid.cid_len) != XQC_OK)
         {
             xqc_log(conn->log, XQC_LOG_ERROR,
                     "|zero-length CID forbidden with multipath|scid:%ud|dcid:%ud|",
@@ -1660,7 +1660,7 @@ xqc_conn_path_metrics_print(xqc_connection_t *conn, xqc_conn_stats_t *stats)
     }
 
     stats->paths_info = xqc_calloc(active_count, sizeof(xqc_path_metrics_t));
-        if (stats->paths_info == NULL) {
+    if (stats->paths_info == NULL) {
         xqc_log(conn->log, XQC_LOG_ERROR,
                 "|paths_info calloc failed|n=%zu|", active_count);
         return;
@@ -1678,13 +1678,13 @@ xqc_conn_path_metrics_print(xqc_connection_t *conn, xqc_conn_stats_t *stats)
             && idx < active_count)
         {
             xqc_path_metrics_t *m = &stats->paths_info[idx];
-            m->path_id = path->path_id;
-            m->path_pkt_recv_count = path->path_send_ctl->ctl_recv_count;
-            m->path_pkt_send_count = path->path_send_ctl->ctl_send_count;
-            m->path_send_bytes = path->path_send_ctl->ctl_app_bytes_send;
-            m->path_recv_bytes = path->path_send_ctl->ctl_app_bytes_recv;
+            m->path_id              = path->path_id;
+            m->path_pkt_recv_count  = path->path_send_ctl->ctl_recv_count;
+            m->path_pkt_send_count  = path->path_send_ctl->ctl_send_count;
+            m->path_send_bytes      = path->path_send_ctl->ctl_app_bytes_send;
+            m->path_recv_bytes      = path->path_send_ctl->ctl_app_bytes_recv;
             m->path_send_reinject_bytes = path->path_send_ctl->ctl_reinj_send_bytes;
-            m->path_app_status = path->app_path_status;
+            m->path_app_status      = path->app_path_status;
 
             /* Extended scheduler metrics */
             m->path_srtt            = path->path_send_ctl->ctl_srtt;
@@ -1736,8 +1736,7 @@ xqc_request_path_metrics_print(xqc_connection_t *conn, xqc_h3_stream_t *h3_strea
          * instead of indexing into a fixed array. */
         xqc_path_metrics_t *hm =
             xqc_h3_stream_path_metrics_find(h3_stream, path->path_id);
-        if (hm != NULL)
-        {
+        if (hm != NULL) {
             uint64_t send_bytes = hm->path_send_bytes;
             uint64_t recv_bytes = hm->path_recv_bytes;
 
@@ -1870,11 +1869,10 @@ xqc_stream_path_metrics_on_send(xqc_connection_t *conn, xqc_packet_out_t *po)
                     m->path_id = po->po_path_id;
                     m->path_pkt_send_count += 1;
                     m->path_send_bytes += po->po_stream_frames[i].ps_length;
-
-                if (po->po_flag & XQC_POF_REINJECTED_REPLICA) {
+                    if (po->po_flag & XQC_POF_REINJECTED_REPLICA) {
                         m->path_send_reinject_bytes += po->po_stream_frames[i].ps_length;
+                    }
                 }
-            }
             }
 
             conn->stream_stats.send_bytes += po->po_stream_frames[i].ps_length;

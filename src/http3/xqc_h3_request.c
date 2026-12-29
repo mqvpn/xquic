@@ -74,9 +74,9 @@ xqc_h3_request_destroy(xqc_h3_request_t *h3_request)
 
     xqc_log(h3_request->h3_stream->log, XQC_LOG_REPORT, "|stream_id:%ui|close_msg:%s|err:%d"
             "|rcvd_bdy_sz:%uz|snd_bdy_sz:%uz|rcvd_hdr_sz:%uz|snd_hdr_sz:%uz"
-        "|create:%ui|blkd:%ui|nblkd:%ui|hdr_b:%ui|hdr_e:%ui|bdy_b:%ui|fin:%ui|recv_end:%"
-        "ui"
-        "|hrd_send:%ui|bdy_send:%ui|fin_send:%ui|fin_ack:%ui|last_send:%ui|last_recv:%ui"
+            "|create:%ui|blkd:%ui|nblkd:%ui|hdr_b:%ui|hdr_e:%ui|bdy_b:%ui|fin:%ui|recv_end:%"
+            "ui"
+            "|hrd_send:%ui|bdy_send:%ui|fin_send:%ui|fin_ack:%ui|last_send:%ui|last_recv:%ui"
             "|mp_state:%d|path_info:%s|comp_hdr_s:%uz|comp_hdr_r:%uz|fst_fin_snd:%ui|"
             "sched_blk:%ud|sched_blk_time:%ui|"
             "cwnd_blk:%ud|cwnd_blk_time:%ui|"
@@ -138,7 +138,6 @@ xqc_h3_request_close(xqc_h3_request_t *h3_request)
     xqc_h3_stream_t *h3s = h3_request->h3_stream;
     xqc_connection_t *conn = h3s->h3c->conn;
     xqc_stream_id_t stream_id = h3s->stream_id;
-
     xqc_int_t ret;
 
     /*
@@ -176,12 +175,14 @@ xqc_h3_request_close(xqc_h3_request_t *h3_request)
     ret = xqc_h3_stream_close(h3s);
     if (ret) {
         xqc_log(conn->log, XQC_LOG_ERROR, "|fail|ret:%d|stream_id:%ui|conn:%p|conn_state:%s|"
-                "flag:%s|", ret, stream_id, conn, xqc_conn_state_2_str(conn->conn_state),
+                "flag:%s|",
+                ret, stream_id, conn, xqc_conn_state_2_str(conn->conn_state),
                 xqc_conn_flag_2_str(conn, conn->conn_flag));
         return ret;
     }
 
-    xqc_log(conn->log, XQC_LOG_DEBUG, "|success|stream_id:%ui|conn:%p|conn_state:%s|flag:%s|", stream_id, conn, xqc_conn_state_2_str(conn->conn_state),
+    xqc_log(conn->log, XQC_LOG_DEBUG, "|success|stream_id:%ui|conn:%p|conn_state:%s|flag:%s|", stream_id, conn,
+            xqc_conn_state_2_str(conn->conn_state),
             xqc_conn_flag_2_str(conn, conn->conn_flag));
 
     return XQC_OK;
@@ -245,9 +246,7 @@ xqc_h3_request_encode_rtts(xqc_h3_request_t *h3r, char *buff, size_t buff_size)
     /* PR3 §4.3 Rev 4: dynamic h3 stream paths_info. */
     for (uint32_t i = 0; i < h3_stream->paths_info_count; ++i) {
         const xqc_path_metrics_t *m = &h3_stream->paths_info[i].metrics;
-        if ((m->path_send_bytes > 0)
-            || (m->path_recv_bytes > 0))
-        {
+        if ((m->path_send_bytes > 0) || (m->path_recv_bytes > 0)) {
             ret = snprintf(buff + cursor, buff_size - cursor, 
                            "%"PRIu64"-",
                            m->path_srtt / 1000);
@@ -309,9 +308,7 @@ xqc_stream_info_print(xqc_h3_stream_t *h3_stream, xqc_request_stats_t *stats)
 
     for (uint32_t i = 0; i < h3_stream->paths_info_count; ++i) {
         const xqc_path_metrics_t *m = &h3_stream->paths_info[i].metrics;
-        if ((m->path_send_bytes > 0)
-            || (m->path_recv_bytes > 0))
-        {
+        if ((m->path_send_bytes > 0) || (m->path_recv_bytes > 0)) {
             ret = snprintf(buff + cursor, buff_size - cursor, 
                             "%"PRIu64"-%"PRIu64"-%"PRIu64"-%"PRIu64"-%"PRIu64"-%"PRIu64"-%d#",
                             h3_stream->paths_info[i].path_id, m->path_pkt_send_count,
@@ -975,7 +972,8 @@ xqc_h3_request_on_recv_header(xqc_h3_request_t *h3r)
 
     /* header notify callback */
     if (h3r->request_if->h3_request_read_notify
-        && !xqc_h3_stream_in_discard(h3r->h3_stream)) {
+        && !xqc_h3_stream_in_discard(h3r->h3_stream))
+    {
         ret = h3r->request_if->h3_request_read_notify(h3r, h3r->read_flag, h3r->user_data);
         if (ret < 0) {
             xqc_log(h3r->h3_stream->log, XQC_LOG_ERROR, "|h3_request_read_notify error|%d|"
@@ -996,7 +994,8 @@ xqc_h3_request_on_recv_body(xqc_h3_request_t *h3r)
 
         h3r->read_flag |= XQC_REQ_NOTIFY_READ_BODY;
         if (h3r->request_if->h3_request_read_notify
-            && !xqc_h3_stream_in_discard(h3r->h3_stream)) {
+            && !xqc_h3_stream_in_discard(h3r->h3_stream))
+        {
             xqc_int_t ret = h3r->request_if->h3_request_read_notify(h3r, h3r->read_flag, h3r->user_data);
             if (ret < 0) {
                 xqc_log(h3r->h3_stream->log, XQC_LOG_ERROR, "|h3_request_read_notify error|%d|"
@@ -1078,7 +1077,7 @@ xqc_h3_request_get_writing_headers(xqc_h3_request_t *h3r)
 #define XQC_H3_REQUEST_RECORD_TIME(a)       \
     if ((a) == 0) {                         \
         (a) = xqc_monotonic_timestamp();    \
-    }
+    }                                       \
 
 void
 xqc_h3_request_blocked(xqc_h3_request_t *h3r)
@@ -1144,7 +1143,8 @@ void
 xqc_h3_request_closing(xqc_h3_request_t *h3r, xqc_int_t err)
 {
     if (h3r->request_if->h3_request_closing_notify
-        && !xqc_h3_stream_in_discard(h3r->h3_stream)) {
+        && !xqc_h3_stream_in_discard(h3r->h3_stream))
+    {
         h3r->request_if->h3_request_closing_notify(h3r, err, h3r->user_data);
     }
 }

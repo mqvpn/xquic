@@ -198,7 +198,7 @@ _Static_assert(XQC_FRAME_PATH_FROZEN < 31,
       detected, but as described in Section 10.
  */
 #define XQC_IS_ACK_ELICITING(types)                                                 \
-    ((types) & ~(XQC_FRAME_BIT_ACK | XQC_FRAME_BIT_ACK_MP| XQC_FRAME_BIT_PADDING | \
+    ((types) & ~(XQC_FRAME_BIT_ACK | XQC_FRAME_BIT_ACK_MP | XQC_FRAME_BIT_PADDING | \
                  XQC_FRAME_BIT_CONNECTION_CLOSE))
 
 /*

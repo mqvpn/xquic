@@ -7,8 +7,6 @@
 #include "src/common/xqc_str.h"
 #include "src/common/xqc_malloc.h"
 #include "src/common/utils/vint/xqc_variable_len_int.h"
-
-
 #include <xquic/xqc_errno.h>
 
 

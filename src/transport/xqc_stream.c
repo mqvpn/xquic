@@ -559,7 +559,6 @@ xqc_stream_do_recv_conn_flow_ctl(xqc_stream_t *stream)
      * allowed (RFC 9000 Section 4.2). fc_data_read <= fc_data_recved always.
      */
     unread = fc->fc_data_recved - fc->fc_data_read;
-
     if (unread >= fc->fc_recv_windows_size) {
         return XQC_OK;
     }
@@ -576,23 +575,22 @@ xqc_stream_do_recv_conn_flow_ctl(xqc_stream_t *stream)
                     > fc->fc_recv_windows_size / 2;
 
     if (available_window < xqc_max(1, effective / 2) || resize_due) {
-
         if (!conn->conn_settings.recv_rate_bytes_per_sec) {
-
             if (resize_due) {
                 xqc_usec_t now = xqc_monotonic_timestamp();
                 xqc_usec_t min_srtt = xqc_conn_get_min_srtt(conn, 0);
 
                 new_win = fc->fc_recv_windows_size;
                 if (fc->fc_last_window_update_time
-                && (now - fc->fc_last_window_update_time < 2 * min_srtt))
-            {
+                    && (now - fc->fc_last_window_update_time < 2 * min_srtt))
+                {
                     new_win = xqc_min(new_win * 2, XQC_MAX_RECV_WINDOW);
-            }
+                }
 
-            if (new_win < 1.5 * stream->stream_flow_ctl.fc_stream_recv_window_size) {
-                    new_win = (uint64_t)(1.5 * stream->stream_flow_ctl.fc_stream_recv_window_size);
-            }
+                if (new_win < 1.5 * stream->stream_flow_ctl.fc_stream_recv_window_size) {
+                    new_win =
+                        (uint64_t)(1.5 * stream->stream_flow_ctl.fc_stream_recv_window_size);
+                }
 
                 fc->fc_recv_windows_size =
                     monotone ? xqc_max(fc->fc_recv_windows_size, new_win) : new_win;
@@ -601,7 +599,7 @@ xqc_stream_do_recv_conn_flow_ctl(xqc_stream_t *stream)
             }
 
         } else if (!monotone) {
-                max_srtt = xqc_conn_get_max_srtt(conn);
+            max_srtt = xqc_conn_get_max_srtt(conn);
             old_fc_win = fc->fc_recv_windows_size;
             fc->fc_recv_windows_size = XQC_CONN_RATE_WIN(conn, max_srtt);
             xqc_log(conn->log, XQC_LOG_DEBUG,
@@ -612,7 +610,6 @@ xqc_stream_do_recv_conn_flow_ctl(xqc_stream_t *stream)
                                            xqc_conn_recv_window_limit(conn));
 
         available_window = fc->fc_max_data_can_recv - fc->fc_data_read;
-
         if (fc->fc_recv_windows_size > available_window) {
             fc->fc_max_data_can_recv += (fc->fc_recv_windows_size - available_window);
             fc->fc_max_data_can_recv = xqc_clamp_to_max_flow_ctl(fc->fc_max_data_can_recv);
@@ -681,28 +678,31 @@ xqc_stream_do_create_flow_ctl(xqc_connection_t *conn, xqc_stream_id_t stream_id,
             if (stream_id >=
                 4 * conn->conn_flow_ctl.fc_max_streams_bidi_can_recv + stream_type) {
                 xqc_log(conn->log, XQC_LOG_ERROR,
-                        "|exceed max_streams_bidi_can_recv:%ui|", conn->conn_flow_ctl.fc_max_streams_bidi_can_recv);
+                        "|exceed max_streams_bidi_can_recv:%ui|",
+                        conn->conn_flow_ctl.fc_max_streams_bidi_can_recv);
                 XQC_CONN_ERR(conn, TRA_STREAM_LIMIT_ERROR);
                 return -XQC_EPROTO;
             }
             /* increase max streams */
-            if ((stream_id >> 2) >= conn->conn_flow_ctl.fc_max_streams_bidi_can_recv / 2)
-            {
-                conn->conn_flow_ctl.fc_max_streams_bidi_can_recv += conn->local_settings.max_streams_bidi; 
+            if ((stream_id >> 2) >=
+                conn->conn_flow_ctl.fc_max_streams_bidi_can_recv / 2) {
+                conn->conn_flow_ctl.fc_max_streams_bidi_can_recv +=
+                    conn->local_settings.max_streams_bidi;
                 xqc_write_max_streams_to_packet(conn, conn->conn_flow_ctl.fc_max_streams_bidi_can_recv, 1);
             }
 
         } else {
             if (stream_id >=
                 4 * conn->conn_flow_ctl.fc_max_streams_uni_can_recv + stream_type) {
-                xqc_log(conn->log, XQC_LOG_ERROR, "|exceed max_streams_uni_can_recv:%ui|", conn->conn_flow_ctl.fc_max_streams_uni_can_recv);
+                xqc_log(conn->log, XQC_LOG_ERROR, "|exceed max_streams_uni_can_recv:%ui|",
+                        conn->conn_flow_ctl.fc_max_streams_uni_can_recv);
                 XQC_CONN_ERR(conn, TRA_STREAM_LIMIT_ERROR);
                 return -XQC_EPROTO;
             }
             /* increase max streams */
-            if ((stream_id >> 2) >= conn->conn_flow_ctl.fc_max_streams_uni_can_recv / 2)
-            {
-                conn->conn_flow_ctl.fc_max_streams_uni_can_recv += conn->local_settings.max_streams_uni;
+            if ((stream_id >> 2) >= conn->conn_flow_ctl.fc_max_streams_uni_can_recv / 2) {
+                conn->conn_flow_ctl.fc_max_streams_uni_can_recv +=
+                    conn->local_settings.max_streams_uni;
                 xqc_write_max_streams_to_packet(conn, conn->conn_flow_ctl.fc_max_streams_uni_can_recv, 0);
             }
         }
@@ -1055,10 +1055,9 @@ xqc_destroy_stream(xqc_stream_t *stream)
      * would blow Android's 8KB default thread stack). */
     size_t pi_buff_cap = 200 * (size_t)stream->paths_info_count + 32;
     char *path_info_buff = xqc_malloc(pi_buff_cap);
-    if (path_info_buff != NULL)
-        {
+    if (path_info_buff != NULL) {
         path_info_buff[0] = '\0';
-    xqc_stream_path_metrics_print(stream->stream_conn, stream, path_info_buff,
+        xqc_stream_path_metrics_print(stream->stream_conn, stream, path_info_buff,
                                       pi_buff_cap);
     }
 
