@@ -9,53 +9,48 @@
 #include "src/congestion_control/xqc_bbr_common.h"
 #include "src/http3/xqc_h3_conn.h"
 
-void
-xqc_log_CON_SERVER_LISTENING_callback(xqc_log_t *log, const char *func,
-                                      const struct sockaddr *peer_addr,
-                                      socklen_t peer_addrlen)
+void 
+xqc_log_CON_SERVER_LISTENING_callback(xqc_log_t *log, const char *func, const struct sockaddr *peer_addr, 
+    socklen_t peer_addrlen)
 {
     struct sockaddr_in *sa_peer = (struct sockaddr_in *)peer_addr;
-    if (peer_addr->sa_family == AF_INET) {
-        xqc_qlog_implement(
-            log, CON_SERVER_LISTENING, func, "|ip_v4:%s|port_v4:%d|",
-            xqc_peer_addr_str(log->engine, (struct sockaddr *)sa_peer, peer_addrlen),
-            ntohs(sa_peer->sin_port));
-    } else {
-        xqc_qlog_implement(
-            log, CON_SERVER_LISTENING, func, "|ip_v6:%s|port_v6:%d|",
-            xqc_peer_addr_str(log->engine, (struct sockaddr *)sa_peer, peer_addrlen),
-            ntohs(sa_peer->sin_port));
+    if(peer_addr->sa_family ==  AF_INET){
+        xqc_qlog_implement(log, CON_SERVER_LISTENING, func,
+                          "|ip_v4:%s|port_v4:%d|",
+                          xqc_peer_addr_str(log->engine, (struct sockaddr*)sa_peer, peer_addrlen),
+                          ntohs(sa_peer->sin_port));
+    }
+    else{
+        xqc_qlog_implement(log, CON_SERVER_LISTENING, func,
+                          "|ip_v6:%s|port_v6:%d|",
+                          xqc_peer_addr_str(log->engine, (struct sockaddr*)sa_peer, peer_addrlen),
+                          ntohs(sa_peer->sin_port));
     }
 }
 
 void
-xqc_log_CON_CONNECTION_STARTED_callback(xqc_log_t *log, const char *func,
-                                        xqc_connection_t *conn, xqc_int_t local)
+xqc_log_CON_CONNECTION_STARTED_callback(xqc_log_t *log, const char *func, xqc_connection_t *conn, xqc_int_t local)
 {
     if (local == XQC_LOG_LOCAL_EVENT) {
         struct sockaddr_in *sa_local = (struct sockaddr_in *)conn->local_addr;
         xqc_qlog_implement(log, CON_CONNECTION_STARTED, func,
-                           "|local|src_ip:%s|src_port:%d|",
-                           xqc_local_addr_str(conn->engine, (struct sockaddr *)sa_local,
-                                              conn->local_addrlen),
-                           ntohs(sa_local->sin_port));
+                          "|local|src_ip:%s|src_port:%d|",
+                          xqc_local_addr_str(conn->engine, (struct sockaddr*)sa_local, conn->local_addrlen),
+                          ntohs(sa_local->sin_port));
 
     } else {
         struct sockaddr_in *sa_peer = (struct sockaddr_in *)conn->peer_addr;
         xqc_qlog_implement(log, CON_CONNECTION_STARTED, func,
-                           "|remote|dst_ip:%s|dst_port:%d|scid:%s|dcid:%s|",
-                           xqc_peer_addr_str(conn->engine, (struct sockaddr *)sa_peer,
-                                             conn->peer_addrlen),
-                           ntohs(sa_peer->sin_port), log->scid,
-                           xqc_dcid_str(conn->engine, &conn->dcid_set.current_dcid));
+                          "|remote|dst_ip:%s|dst_port:%d|scid:%s|dcid:%s|",
+                          xqc_peer_addr_str(conn->engine, (struct sockaddr*)sa_peer, conn->peer_addrlen),
+                          ntohs(sa_peer->sin_port), log->scid, xqc_dcid_str(conn->engine, &conn->dcid_set.current_dcid));
     }
 }
 
 void
-xqc_log_CON_CONNECTION_CLOSED_callback(xqc_log_t *log, const char *func,
-                                       xqc_connection_t *conn)
+xqc_log_CON_CONNECTION_CLOSED_callback(xqc_log_t *log, const char *func, xqc_connection_t *conn)
 {
-    if (conn->conn_err != 0) {
+    if (conn->conn_err != 0){
         xqc_path_ctx_t *path = NULL;
         unsigned char log_buf[500];
         unsigned char *p = log_buf;
@@ -76,77 +71,71 @@ xqc_log_CON_CONNECTION_CLOSED_callback(xqc_log_t *log, const char *func,
                 *(last - 1) = '\0';
             }
         }
-        xqc_qlog_implement(
-            log, CON_CONNECTION_CLOSED, func,
+        xqc_qlog_implement(log, CON_CONNECTION_CLOSED, func,
             "|err_code:%uL|mtu_updatad_count:%uD|pkt_dropped:%uL|recent_congestion:%s|",
-            XQC_CONN_ERR_CODE(conn->conn_err), conn->MTU_updated_count,
-            conn->packet_dropped_count, log_buf);
-    } else {
+                           XQC_CONN_ERR_CODE(conn->conn_err),
+                           conn->MTU_updated_count,
+                           conn->packet_dropped_count, log_buf);
+    }
+    else{
         xqc_qlog_implement(log, CON_CONNECTION_CLOSED, func,
                            "|err_code:%uL|mtu_updatad_count:%uD|pkt_dropped:%uL|",
-                           XQC_CONN_ERR_CODE(conn->conn_err), conn->MTU_updated_count,
+                           XQC_CONN_ERR_CODE(conn->conn_err),
+                           conn->MTU_updated_count,
                            conn->packet_dropped_count);
     }
 }
 
 void
-xqc_log_CON_CONNECTION_ID_UPDATED_callback(xqc_log_t *log, const char *func,
-                                           xqc_connection_t *conn)
+xqc_log_CON_CONNECTION_ID_UPDATED_callback(xqc_log_t *log, const char *func, xqc_connection_t *conn)
 {
-    unsigned char scid_str[XQC_MAX_CID_LEN * 2 + 1];
-    xqc_hex_dump(scid_str, conn->scid_set.user_scid.cid_buf,
-                 conn->scid_set.user_scid.cid_len);
+    unsigned char  scid_str[XQC_MAX_CID_LEN * 2 + 1];
+    xqc_hex_dump(scid_str, conn->scid_set.user_scid.cid_buf, conn->scid_set.user_scid.cid_len);
     scid_str[conn->scid_set.user_scid.cid_len * 2] = '\0';
-    xqc_qlog_implement(log, CON_CONNECTION_ID_UPDATED, func, "|scid:%s|dcid:%s|",
-                       scid_str, conn->dcid_set.current_dcid_str);
+    xqc_qlog_implement(log, CON_CONNECTION_ID_UPDATED, func,
+                      "|scid:%s|dcid:%s|", scid_str, conn->dcid_set.current_dcid_str);
 }
 
 void
-xqc_log_CON_CONNECTION_STATE_UPDATED_callback(xqc_log_t *log, const char *func,
-                                              xqc_connection_t *conn)
+xqc_log_CON_CONNECTION_STATE_UPDATED_callback(xqc_log_t *log, const char *func, xqc_connection_t *conn)
 {
-    xqc_qlog_implement(log, CON_CONNECTION_STATE_UPDATED, func, "|new:%s|",
-                       xqc_conn_state_2_str(conn->conn_state));
+    xqc_qlog_implement(log, CON_CONNECTION_STATE_UPDATED, func,
+                      "|new:%s|", xqc_conn_state_2_str(conn->conn_state));
 }
 
-void
-xqc_log_CON_PATH_ASSIGNED_callback(xqc_log_t *log, const char *func, xqc_path_ctx_t *path,
-                                   xqc_connection_t *conn)
+void 
+xqc_log_CON_PATH_ASSIGNED_callback(xqc_log_t *log, const char *func,
+    xqc_path_ctx_t *path, xqc_connection_t *conn)
 {
     xqc_qlog_implement(log, CON_PATH_ASSIGNED, func,
-                       "|path_id:%ui|local_addr:%s|peer_addr:%s|dcid:%s|scid:%s|",
-                       path->path_id, xqc_conn_addr_str(conn), xqc_path_addr_str(path),
-                       xqc_dcid_str(log->engine, &path->path_dcid),
-                       xqc_scid_str(log->engine, &path->path_scid));
+                      "|path_id:%ui|local_addr:%s|peer_addr:%s|dcid:%s|scid:%s|",
+                     path->path_id,  xqc_conn_addr_str(conn), xqc_path_addr_str(path),
+                     xqc_dcid_str(log->engine, &path->path_dcid), xqc_scid_str(log->engine, &path->path_scid));
 }
 
-void
-xqc_log_CON_MTU_UPDATED_callback(xqc_log_t *log, const char *func, xqc_connection_t *conn,
-                                 int32_t is_done)
+void 
+xqc_log_CON_MTU_UPDATED_callback(xqc_log_t *log, const char *func, xqc_connection_t *conn, int32_t is_done)
 {
-    xqc_qlog_implement(log, CON_MTU_UPDATED, func, "|new:%uz|done:%d|max:%uz|",
-                       conn->pkt_out_size, is_done, conn->max_pkt_out_size);
+    xqc_qlog_implement(log, CON_MTU_UPDATED, func,
+                      "|new:%uz|done:%d|max:%uz|", conn->pkt_out_size, is_done, conn->max_pkt_out_size);
 }
 
 void
-xqc_log_SEC_KEY_UPDATED_callback(xqc_log_t *log, const char *func,
-                                 xqc_engine_ssl_config_t ssl_config, xqc_int_t local)
+xqc_log_SEC_KEY_UPDATED_callback(xqc_log_t *log, const char *func, xqc_engine_ssl_config_t ssl_config, xqc_int_t local)
 {
     if (local == XQC_LOG_LOCAL_EVENT) {
-        xqc_qlog_implement(log, SEC_KEY_UPDATED, func, "|local|ciphers:%s|",
-                           ssl_config.ciphers);
+        xqc_qlog_implement(log, SEC_KEY_UPDATED, func,
+                          "|local|ciphers:%s|", ssl_config.ciphers);
 
     } else {
-        xqc_qlog_implement(log, SEC_KEY_UPDATED, func, "|remote|ciphers:%s|",
-                           ssl_config.ciphers);
+        xqc_qlog_implement(log, SEC_KEY_UPDATED, func,
+                          "|remote|ciphers:%s|", ssl_config.ciphers);
     }
 }
 
 void
-xqc_log_TRA_VERSION_INFORMATION_callback(xqc_log_t *log, const char *func,
-                                         uint32_t local_count, uint32_t *local_version,
-                                         uint32_t remote_count, uint32_t *remote_version,
-                                         uint32_t choose)
+xqc_log_TRA_VERSION_INFORMATION_callback(xqc_log_t *log, const char *func, uint32_t local_count,
+    uint32_t *local_version, uint32_t remote_count, uint32_t *remote_version, uint32_t choose)
 {
     unsigned char log_buf[XQC_MAX_LOG_LEN];
     unsigned char *p = log_buf;
@@ -168,17 +157,14 @@ xqc_log_TRA_VERSION_INFORMATION_callback(xqc_log_t *log, const char *func,
         *(last - 1) = '\0';
     }
 
-    xqc_qlog_implement(log, TRA_VERSION_INFORMATION, func, "|%s|choose:%d|", log_buf,
-                       choose);
+    xqc_qlog_implement(log, TRA_VERSION_INFORMATION, func,
+                      "|%s|choose:%d|", log_buf, choose);
 }
 
 void
-xqc_log_TRA_ALPN_INFORMATION_callback(xqc_log_t *log, const char *func,
-                                      const unsigned char *server_alpn_list,
-                                      unsigned int server_alpn_list_len,
-                                      const unsigned char *client_alpn_list,
-                                      unsigned int client_alpn_list_len,
-                                      const char *selected_alpn, size_t selected_alpn_len)
+xqc_log_TRA_ALPN_INFORMATION_callback(xqc_log_t *log, const char *func, const unsigned char * server_alpn_list, 
+    unsigned int server_alpn_list_len, const unsigned char *client_alpn_list, unsigned int client_alpn_list_len,
+    const char *selected_alpn, size_t selected_alpn_len)
 {
     unsigned char log_buf[XQC_MAX_LOG_LEN];
     unsigned char *p = log_buf;
@@ -186,7 +172,7 @@ xqc_log_TRA_ALPN_INFORMATION_callback(xqc_log_t *log, const char *func,
     p = xqc_sprintf(p, last, "client_alpn:");
 
     uint8_t alpn_len;
-    size_t alpn_write_len;
+    size_t alpn_write_len; 
 
     for (unsigned i = 0; i < client_alpn_list_len;) {
         alpn_len = client_alpn_list[i];
@@ -209,8 +195,7 @@ xqc_log_TRA_ALPN_INFORMATION_callback(xqc_log_t *log, const char *func,
   }
 
 void
-xqc_log_TRA_PARAMETERS_SET_callback(xqc_log_t *log, const char *func,
-                                    xqc_connection_t *conn, xqc_int_t local)
+xqc_log_TRA_PARAMETERS_SET_callback(xqc_log_t *log, const char *func, xqc_connection_t *conn, xqc_int_t local)
 {
     xqc_trans_settings_t *setting;
     if (local == XQC_LOG_LOCAL_EVENT) {
@@ -411,17 +396,13 @@ xqc_log_TRA_PACKET_SENT_callback(xqc_log_t *log, const char *func,
         xqc_qlog_implement(log, TRA_PACKET_SENT, func,
                            "|<==|conn:%p|path_id:%ui|pkt_type:%s|pkt_pns:%d|frame_flag:%"
                            "s|size:%ud|sent:%z|",
-                           conn, path->path_id,
-                           xqc_pkt_type_2_str(packet_out->po_pkt.pkt_type),
-                           packet_out->po_pkt.pkt_pns,
-                           xqc_frame_type_2_str(log->engine, packet_out->po_frame_types),
-                           packet_out->po_used_size, sent);
+                       conn, path->path_id, xqc_pkt_type_2_str(packet_out->po_pkt.pkt_type), packet_out->po_pkt.pkt_pns, 
+                       xqc_frame_type_2_str(log->engine, packet_out->po_frame_types), packet_out->po_used_size, sent);
     }
 }
 
 void
-xqc_log_TRA_PACKET_BUFFERED_callback(xqc_log_t *log, const char *func,
-                                     xqc_packet_in_t *packet_in)
+xqc_log_TRA_PACKET_BUFFERED_callback(xqc_log_t *log, const char *func, xqc_packet_in_t *packet_in)
 {
     xqc_qlog_implement_with_fields(
         log, TRA_PACKET_BUFFERED, func,
@@ -462,25 +443,22 @@ xqc_log_TRA_PACKETS_ACKED_callback(xqc_log_t *log, const char *func,
 }
 
 void
-xqc_log_TRA_DATAGRAMS_SENT_callback(xqc_log_t *log, const char *func, ssize_t size,
-                                    uint64_t path_id)
+xqc_log_TRA_DATAGRAMS_SENT_callback(xqc_log_t *log, const char *func, ssize_t size, uint64_t path_id)
 {
-    xqc_qlog_implement(log, TRA_DATAGRAMS_SENT, func, "|size:%z|path_id:%ui|", size,
-                       path_id);
+    xqc_qlog_implement(log, TRA_DATAGRAMS_SENT, func,
+                      "|size:%z|path_id:%ui|", size, path_id);
 }
 
 void
-xqc_log_TRA_DATAGRAMS_RECEIVED_callback(xqc_log_t *log, const char *func, ssize_t size,
-                                        uint64_t path_id)
+xqc_log_TRA_DATAGRAMS_RECEIVED_callback(xqc_log_t *log, const char *func, ssize_t size, uint64_t path_id)
 {
     xqc_qlog_implement(log, TRA_DATAGRAMS_RECEIVED, func,
                       "|size:%z|path_id:%ui|", size, path_id);
 }
 
 void
-xqc_log_TRA_STREAM_STATE_UPDATED_callback(xqc_log_t *log, const char *func,
-                                          xqc_stream_t *stream, xqc_int_t stream_type,
-                                          xqc_int_t state)
+xqc_log_TRA_STREAM_STATE_UPDATED_callback(xqc_log_t *log, const char *func, xqc_stream_t *stream,
+    xqc_int_t stream_type, xqc_int_t state)
 {
     if (stream_type == XQC_LOG_STREAM_SEND) {
         xqc_qlog_implement(log, TRA_STREAM_STATE_UPDATED, func,
@@ -508,23 +486,22 @@ xqc_log_TRA_FRAMES_PROCESSED_callback(xqc_log_t *log, const char *func, ...)
     }
 
     case XQC_FRAME_PING:
-        xqc_qlog_implement(log, TRA_FRAMES_PROCESSED, func, "|type:%d|", frame_type);
+        xqc_qlog_implement(log, TRA_FRAMES_PROCESSED, func,
+                          "|type:%d|", frame_type);
         break;
 
     case XQC_FRAME_ACK: {
-        xqc_ack_info_t *ack_info = va_arg(args, xqc_ack_info_t *);
+        xqc_ack_info_t *ack_info = va_arg(args, xqc_ack_info_t*);
         unsigned char buf[1024];
         unsigned char *p = buf;
         unsigned char *last = buf + sizeof(buf);
 
         for (int i = 0; i < ack_info->n_ranges; i++) {
             if (i == 0) {
-                p = xqc_sprintf(p, last, "{%ui - %ui", ack_info->ranges[i].low,
-                                ack_info->ranges[i].high);
+                p = xqc_sprintf(p, last, "{%ui - %ui", ack_info->ranges[i].low, ack_info->ranges[i].high);
 
             } else {
-                p = xqc_sprintf(p, last, ", %ui - %ui", ack_info->ranges[i].low,
-                                ack_info->ranges[i].high);
+                p = xqc_sprintf(p, last, ", %ui - %ui", ack_info->ranges[i].low, ack_info->ranges[i].high);
             }
         }
 
@@ -536,8 +513,8 @@ xqc_log_TRA_FRAMES_PROCESSED_callback(xqc_log_t *log, const char *func, ...)
         }
 
         xqc_qlog_implement(log, TRA_FRAMES_PROCESSED, func,
-                           "|type:%d|ack_delay:%ui|ack_range:%s|", frame_type,
-                           ack_info->ack_delay, buf);
+                          "|type:%d|ack_delay:%ui|ack_range:%s|",
+                          frame_type, ack_info->ack_delay, buf);
         break;
     }
 
@@ -546,8 +523,8 @@ xqc_log_TRA_FRAMES_PROCESSED_callback(xqc_log_t *log, const char *func, ...)
         uint64_t err_code = va_arg(args, uint64_t);
         uint64_t final_size = va_arg(args, uint64_t);
         xqc_qlog_implement(log, TRA_FRAMES_PROCESSED, func,
-                           "|type:%d|stream_id:%ui|err_code:%ui|final_size:%ui|",
-                           frame_type, stream_id, err_code, final_size);
+                          "|type:%d|stream_id:%ui|err_code:%ui|final_size:%ui|",
+                          frame_type, stream_id, err_code, final_size);
         break;
     }
 
@@ -555,8 +532,7 @@ xqc_log_TRA_FRAMES_PROCESSED_callback(xqc_log_t *log, const char *func, ...)
         xqc_stream_id_t stream_id = va_arg(args, xqc_stream_id_t);
         uint64_t err_code = va_arg(args, uint64_t);
         xqc_qlog_implement(log, TRA_FRAMES_PROCESSED, func,
-                           "|type:%d|stream_id:%ui|err_code:%ui|", frame_type, stream_id,
-                           err_code);
+                          "|type:%d|stream_id:%ui|err_code:%ui|", frame_type, stream_id, err_code);
         break;
     }
 
@@ -564,7 +540,7 @@ xqc_log_TRA_FRAMES_PROCESSED_callback(xqc_log_t *log, const char *func, ...)
         uint64_t offset = va_arg(args, uint64_t);
         uint64_t length = va_arg(args, uint64_t);
         xqc_qlog_implement(log, TRA_FRAMES_PROCESSED, func,
-                           "|type:%d|offset:%ui|length:%ui|", frame_type, offset, length);
+                          "|type:%d|offset:%ui|length:%ui|", frame_type, offset, length);
         break;
     }
 
@@ -583,24 +559,24 @@ xqc_log_TRA_FRAMES_PROCESSED_callback(xqc_log_t *log, const char *func, ...)
     }
 
     case XQC_FRAME_STREAM: {
-        xqc_stream_frame_t *frame = va_arg(args, xqc_stream_frame_t *);
+        xqc_stream_frame_t *frame = va_arg(args, xqc_stream_frame_t*);
         xqc_qlog_implement(log, TRA_FRAMES_PROCESSED, func,
-                           "|type:%d|data_offset:%ui|data_length:%d|fin:%d|", frame_type,
-                           frame->data_offset, frame->data_length, frame->fin);
+                          "|type:%d|data_offset:%ui|data_length:%d|fin:%d|",
+                          frame_type, frame->data_offset, frame->data_length, frame->fin);
         break;
     }
 
     case XQC_FRAME_DATAGRAM: {
         uint64_t length = va_arg(args, uint64_t);
-        xqc_qlog_implement(log, TRA_FRAMES_PROCESSED, func, "|type:%d|data_length:%ui|",
-                           frame_type, length);
+        xqc_qlog_implement(log, TRA_FRAMES_PROCESSED, func,
+                          "|type:%d|data_length:%ui|", frame_type, length);
         break;
     }
 
     case XQC_FRAME_MAX_DATA: {
         uint64_t max_data = va_arg(args, uint64_t);
-        xqc_qlog_implement(log, TRA_FRAMES_PROCESSED, func, "|type:%d|max_data:%ui|",
-                           frame_type, max_data);
+        xqc_qlog_implement(log, TRA_FRAMES_PROCESSED, func,
+                          "|type:%d|max_data:%ui|", frame_type, max_data);
         break;
     }
 
@@ -608,8 +584,8 @@ xqc_log_TRA_FRAMES_PROCESSED_callback(xqc_log_t *log, const char *func, ...)
         xqc_stream_id_t stream_id = va_arg(args, xqc_stream_id_t);
         uint64_t max_stream_data = va_arg(args, uint64_t);
         xqc_qlog_implement(log, TRA_FRAMES_PROCESSED, func,
-                           "|type:%d|stream_id:%ui|max_stream_data:%ui|", frame_type,
-                           stream_id, max_stream_data);
+                          "|type:%d|stream_id:%ui|max_stream_data:%ui|",
+                          frame_type, stream_id, max_stream_data);
         break;
     }
     case XQC_FRAME_MAX_STREAMS: {
@@ -617,13 +593,13 @@ xqc_log_TRA_FRAMES_PROCESSED_callback(xqc_log_t *log, const char *func, ...)
         uint64_t max_streams = va_arg(args, uint64_t);
         if (bidirectional) {
             xqc_qlog_implement(log, TRA_FRAMES_PROCESSED, func,
-                               "|type:%d|stream_type:bidirectional|maximum:%ui|",
-                               frame_type, max_streams);
+                              "|type:%d|stream_type:bidirectional|maximum:%ui|",
+                              frame_type, max_streams);
 
         } else {
             xqc_qlog_implement(log, TRA_FRAMES_PROCESSED, func,
-                               "|type:%d|stream_type:unidirectional|maximum:%ui|",
-                               frame_type, max_streams);
+                              "|type:%d|stream_type:unidirectional|maximum:%ui|",
+                              frame_type, max_streams);
         }
         break;
     }
@@ -631,7 +607,8 @@ xqc_log_TRA_FRAMES_PROCESSED_callback(xqc_log_t *log, const char *func, ...)
     case XQC_FRAME_DATA_BLOCKED: {
         uint64_t data_limit = va_arg(args, uint64_t);
         xqc_qlog_implement(log, TRA_FRAMES_PROCESSED, func,
-                           "|type:%d|bidirectional|limit:%ui|", frame_type, data_limit);
+                          "|type:%d|bidirectional|limit:%ui|",
+                          frame_type, data_limit);
         break;
     }
 
@@ -639,8 +616,8 @@ xqc_log_TRA_FRAMES_PROCESSED_callback(xqc_log_t *log, const char *func, ...)
         xqc_stream_id_t stream_id = va_arg(args, xqc_stream_id_t);
         uint64_t stream_data_limit = va_arg(args, uint64_t);
         xqc_qlog_implement(log, TRA_FRAMES_PROCESSED, func,
-                           "|type:%d|bidirectional|stream_id:%ui|limit:%ui|", frame_type,
-                           stream_id, stream_data_limit);
+                          "|type:%d|bidirectional|stream_id:%ui|limit:%ui|",
+                          frame_type, stream_id, stream_data_limit);
         break;
     }
 
@@ -649,19 +626,19 @@ xqc_log_TRA_FRAMES_PROCESSED_callback(xqc_log_t *log, const char *func, ...)
         uint64_t stream_limit = va_arg(args, uint64_t);
         if (bidirectional) {
             xqc_qlog_implement(log, TRA_FRAMES_PROCESSED, func,
-                               "|type:%d|stream_type:bidirectional|limit:%ui|",
-                               frame_type, stream_limit);
+                              "|type:%d|stream_type:bidirectional|limit:%ui|",
+                              frame_type, stream_limit);
 
         } else {
             xqc_qlog_implement(log, TRA_FRAMES_PROCESSED, func,
-                               "|type:%d|stream_type:unidirectional|limit:%ui|",
-                               frame_type, stream_limit);
+                              "|type:%d|stream_type:unidirectional|limit:%ui|",
+                              frame_type, stream_limit);
         }
         break;
     }
 
     case XQC_FRAME_NEW_CONNECTION_ID: {
-        xqc_cid_t *new_cid = va_arg(args, xqc_cid_t *);
+        xqc_cid_t *new_cid = va_arg(args, xqc_cid_t*);
         uint64_t retire_prior_to = va_arg(args, uint64_t);
         unsigned char scid_str[XQC_MAX_CID_LEN * 2 + 1];
         xqc_hex_dump(scid_str, new_cid->cid_buf, new_cid->cid_len);
@@ -669,8 +646,7 @@ xqc_log_TRA_FRAMES_PROCESSED_callback(xqc_log_t *log, const char *func, ...)
         xqc_qlog_implement(log, TRA_FRAMES_PROCESSED, func,
                            "|type:%d|sequence_number:%ui|retire_prior_to:%ui|connection_"
                            "id_length:%d|connection_id:%s|",
-                           frame_type, new_cid->cid_seq_num, retire_prior_to,
-                           new_cid->cid_len, scid_str);
+                          frame_type, new_cid->cid_seq_num, retire_prior_to, new_cid->cid_len, scid_str);
         break;
     }
 
@@ -678,13 +654,14 @@ xqc_log_TRA_FRAMES_PROCESSED_callback(xqc_log_t *log, const char *func, ...)
         uint64_t err_code = va_arg(args, uint64_t);
         uint64_t reason_len = va_arg(args, uint64_t);
         xqc_qlog_implement(log, TRA_FRAMES_PROCESSED, func,
-                           "|type:%d|err_code:%ui|reason_len:%ui|",
-                           frame_type, err_code, reason_len);
+                          "|type:%d|err_code:%ui|reason_len:%ui|",
+                          frame_type, err_code, reason_len);
         break;
     }
 
     case XQC_FRAME_HANDSHAKE_DONE:
-        xqc_qlog_implement(log, TRA_FRAMES_PROCESSED, func, "|type:%d|", frame_type);
+        xqc_qlog_implement(log, TRA_FRAMES_PROCESSED, func,
+                          "|type:%d|", frame_type);
         break;
 
     /* TODO: add log */
@@ -694,60 +671,57 @@ xqc_log_TRA_FRAMES_PROCESSED_callback(xqc_log_t *log, const char *func, ...)
     case XQC_FRAME_ACK_MP:
     case XQC_FRAME_PATH_ABANDON:
     case XQC_FRAME_PATH_STATUS:
-    case XQC_FRAME_Extension: break;
+    case XQC_FRAME_Extension:
+        break;
 
-    default: break;
+    default:
+        break;
     }
     va_end(args);
 }
 
 
-void
-xqc_log_TRA_STREAM_DATA_MOVED_callback(xqc_log_t *log, const char *func,
-                                       xqc_stream_t *stream, xqc_bool_t is_recv,
-                                       size_t read_or_write_size, size_t recv_buf_size,
-                                       uint8_t fin, int ret, int pkt_type, int buff_1rtt,
-                                       size_t offset)
+void 
+xqc_log_TRA_STREAM_DATA_MOVED_callback(xqc_log_t *log, const char *func, xqc_stream_t *stream,
+                                        xqc_bool_t is_recv, size_t read_or_write_size, size_t recv_buf_size,
+                                        uint8_t fin, int ret, int pkt_type, int buff_1rtt, size_t offset)
 {
     if (is_recv) {
         xqc_qlog_implement(log, TRA_STREAM_DATA_MOVED, func,
                            "|stream_id:%ui|read:%uz|recv_buf_size:%uz|fin:%d|stream_"
                            "length:%ui|next_read_offset:%ui|conn:%p"
                            "|from:transport|to:application|",
-                           stream->stream_id, read_or_write_size, recv_buf_size, fin,
-                           stream->stream_data_in.stream_length,
-                           stream->stream_data_in.next_read_offset, stream->stream_conn);
-    } else {
+                          stream->stream_id, read_or_write_size, recv_buf_size, fin,
+                          stream->stream_data_in.stream_length, stream->stream_data_in.next_read_offset,
+                          stream->stream_conn);
+    }
+    else{
         xqc_connection_t *conn = stream->stream_conn;
-        xqc_qlog_implement(
-            log, TRA_STREAM_DATA_MOVED, func,
-            "|ret:%d|stream_id:%ui|stream_send_offset:%ui|pkt_type:%s|buff_1rtt:%d"
+        xqc_qlog_implement(log, TRA_STREAM_DATA_MOVED, func,
+                          "|ret:%d|stream_id:%ui|stream_send_offset:%ui|pkt_type:%s|buff_1rtt:%d"
             "|send_data_size:%uz|offset:%uz|fin:%d|stream_flag:%d|conn:%p|conn_state:%s|"
             "flag:%s"
             "|from:application|to:transport|",
-            ret, stream->stream_id, stream->stream_send_offset,
-            xqc_pkt_type_2_str(pkt_type), buff_1rtt, read_or_write_size, offset, fin,
-            stream->stream_flag, conn, xqc_conn_state_2_str(conn->conn_state),
-            xqc_conn_flag_2_str(conn, conn->conn_flag));
+                          ret, stream->stream_id, stream->stream_send_offset, xqc_pkt_type_2_str(pkt_type),
+                          buff_1rtt, read_or_write_size, offset, fin, stream->stream_flag, conn,
+                          xqc_conn_state_2_str(conn->conn_state), xqc_conn_flag_2_str(conn, conn->conn_flag));
     }
 }
 
-void
-xqc_log_TRA_DATAGRAM_DATA_MOVED_callback(xqc_log_t *log, const char *func,
-                                         xqc_stream_t *stream, size_t moved_data_len,
-                                         const char *from, const char *to)
+void 
+xqc_log_TRA_DATAGRAM_DATA_MOVED_callback(xqc_log_t *log, const char *func, xqc_stream_t *stream,
+                                        size_t moved_data_len, const char *from, const char *to)
 {
     xqc_qlog_implement(log, TRA_STREAM_DATA_MOVED, func,
-                       "|stream_id:%ui|length:%uz|from:%s|to:%s|", stream->stream_id,
-                       moved_data_len, from, to);
+                          "|stream_id:%ui|length:%uz|from:%s|to:%s|",
+                          stream->stream_id, moved_data_len, from, to);
 }
 
 void
-xqc_log_TRA_STATELESS_RESET_callback(xqc_log_t *log, const char *func,
-                                     xqc_connection_t *conn)
+xqc_log_TRA_STATELESS_RESET_callback(xqc_log_t *log, const char *func, xqc_connection_t *conn)
 {
     xqc_qlog_implement(log, TRA_STATELESS_RESET, func, "|stateless reset|cid:%s|",
-                       log->scid);
+                      log->scid);
 }
 
 void
@@ -768,11 +742,9 @@ xqc_log_REC_PARAMETERS_SET_callback(xqc_log_t *log, const char *func,
 }
 
 void
-xqc_log_REC_METRICS_UPDATED_callback(xqc_log_t *log, const char *func,
-                                     xqc_send_ctl_t *send_ctl)
+xqc_log_REC_METRICS_UPDATED_callback(xqc_log_t *log, const char *func, xqc_send_ctl_t *send_ctl)
 {
-    uint64_t cwnd =
-        send_ctl->ctl_cong_callback->xqc_cong_ctl_get_cwnd(send_ctl->ctl_cong);
+    uint64_t cwnd = send_ctl->ctl_cong_callback->xqc_cong_ctl_get_cwnd(send_ctl->ctl_cong);
     int64_t bw = 0;
     uint64_t pacing_rate = 0;
     int mode = 0;
@@ -827,9 +799,7 @@ xqc_log_REC_CONGESTION_STATE_UPDATED_callback(xqc_log_t *log, const char *func,
 
 void
 xqc_log_REC_LOSS_TIMER_UPDATED_callback(xqc_log_t *log, const char *func,
-                                        xqc_timer_manager_t *timer_manager,
-                                        xqc_usec_t inter_time, xqc_int_t type,
-                                        xqc_int_t event)
+    xqc_timer_manager_t *timer_manager, xqc_usec_t inter_time, xqc_int_t type, xqc_int_t event)
 {
     if (type != XQC_TIMER_LOSS_DETECTION) {
         return;
@@ -859,10 +829,8 @@ xqc_log_REC_LOSS_TIMER_UPDATED_callback(xqc_log_t *log, const char *func,
 }
 
 void
-xqc_log_REC_PACKET_LOST_callback(xqc_log_t *log, const char *func,
-                                 xqc_packet_out_t *packet_out,
-                                 xqc_packet_number_t lost_pn, xqc_usec_t lost_send_time,
-                                 xqc_usec_t loss_delay)
+xqc_log_REC_PACKET_LOST_callback(xqc_log_t *log, const char *func, xqc_packet_out_t *packet_out, 
+                                xqc_packet_number_t lost_pn, xqc_usec_t lost_send_time, xqc_usec_t loss_delay)
 {
     xqc_qlog_implement_with_fields(
         log, REC_PACKET_LOST, func,
@@ -879,8 +847,7 @@ xqc_log_REC_PACKET_LOST_callback(xqc_log_t *log, const char *func,
 }
 
 void
-xqc_log_HTTP_PARAMETERS_SET_callback(xqc_log_t *log, const char *func,
-                                     xqc_h3_conn_t *h3_conn, xqc_int_t local)
+xqc_log_HTTP_PARAMETERS_SET_callback(xqc_log_t *log, const char *func, xqc_h3_conn_t *h3_conn, xqc_int_t local)
 {
     xqc_h3_conn_settings_t *setting;
     if (local == XQC_LOG_LOCAL_EVENT) {
@@ -892,28 +859,23 @@ xqc_log_HTTP_PARAMETERS_SET_callback(xqc_log_t *log, const char *func,
     xqc_qlog_implement(log, HTTP_PARAMETERS_SET, func,
                        "|owner:%s|max_field_section_size:%ui|qpack_max_table_capacity:%"
                        "ui|qpack_blocked_streams:%ui|",
-                       local == XQC_LOG_LOCAL_EVENT ? "local" : "remote",
-                       setting->max_field_section_size,
-                       setting->qpack_dec_max_table_capacity,
-                       setting->qpack_blocked_streams);
+                      local == XQC_LOG_LOCAL_EVENT ? "local" : "remote", setting->max_field_section_size,
+                      setting->qpack_dec_max_table_capacity, setting->qpack_blocked_streams);
 }
 
 void
-xqc_log_HTTP_PARAMETERS_RESTORED_callback(xqc_log_t *log, const char *func,
-                                          xqc_h3_conn_t *h3_conn)
+xqc_log_HTTP_PARAMETERS_RESTORED_callback(xqc_log_t *log, const char *func, xqc_h3_conn_t *h3_conn)
 {
     xqc_h3_conn_settings_t *setting = &h3_conn->local_h3_conn_settings;
     xqc_qlog_implement(log, HTTP_PARAMETERS_RESTORED, func,
                        "|max_field_section_size:%ui|qpack_max_table_capacity:%ui|qpack_"
                        "blocked_streams:%ui|",
-                       setting->max_field_section_size,
-                       setting->qpack_dec_max_table_capacity,
-                       setting->qpack_blocked_streams);
+                      setting->max_field_section_size,
+                      setting->qpack_dec_max_table_capacity, setting->qpack_blocked_streams);
 }
 
 void
-xqc_log_HTTP_STREAM_TYPE_SET_callback(xqc_log_t *log, const char *func,
-                                      xqc_h3_stream_t *h3_stream, xqc_int_t local)
+xqc_log_HTTP_STREAM_TYPE_SET_callback(xqc_log_t *log, const char *func, xqc_h3_stream_t *h3_stream, xqc_int_t local)
 {
     xqc_qlog_implement(log, HTTP_STREAM_TYPE_SET, func,
                       "|%s|stream_id:%ui|stream_type:%i|",
@@ -927,7 +889,7 @@ xqc_log_HTTP_FRAME_CREATED_callback(xqc_log_t *log, const char *func, ...)
     unsigned char log_buf[XQC_MAX_LOG_LEN];
     va_list args;
     va_start(args, func);
-    xqc_h3_stream_t *h3_stream = va_arg(args, xqc_h3_stream_t *);
+    xqc_h3_stream_t *h3_stream = va_arg(args, xqc_h3_stream_t*);
     xqc_stream_id_t stream_id = h3_stream->stream_id;
     xqc_h3_frm_type_t type = va_arg(args, xqc_h3_frm_type_t);
     switch (type) {
@@ -938,18 +900,16 @@ xqc_log_HTTP_FRAME_CREATED_callback(xqc_log_t *log, const char *func, ...)
         break;
     }
     case XQC_H3_FRM_HEADERS: {
-        xqc_http_headers_t *headers = va_arg(args, xqc_http_headers_t *);
+        xqc_http_headers_t *headers = va_arg(args, xqc_http_headers_t*);
         unsigned char *p = log_buf;
         unsigned char *last = log_buf + sizeof(log_buf);
         for (uint32_t i = 0; i < headers->count; ++i) {
             xqc_http_header_t *header = &headers->headers[i];
             if (header->value.iov_len > 0) {
-                p = xqc_sprintf(p, last, "{name:%*s} {value:%*s}|",
-                                (size_t)header->name.iov_len, header->name.iov_base,
-                                (size_t)header->value.iov_len, header->value.iov_base);
+                p = xqc_sprintf(p, last, "{name:%*s} {value:%*s}|", (size_t) header->name.iov_len, header->name.iov_base,
+                                (size_t) header->value.iov_len, header->value.iov_base);
             } else {
-                p = xqc_sprintf(p, last, "{name:%*s}|", (size_t)header->name.iov_len,
-                                header->name.iov_base);
+                p = xqc_sprintf(p, last, "{name:%*s}|", (size_t) header->name.iov_len, header->name.iov_base);
             }
         }
         xqc_qlog_implement(log, HTTP_FRAME_CREATED, func,
@@ -977,19 +937,19 @@ xqc_log_HTTP_FRAME_CREATED_callback(xqc_log_t *log, const char *func, ...)
     }
     case XQC_H3_FRM_PUSH_PROMISE: {
         uint64_t push_id = va_arg(args, uint64_t);
-        xqc_http_headers_t *headers = va_arg(args, xqc_http_headers_t *);
+        xqc_http_headers_t *headers = va_arg(args, xqc_http_headers_t*);
         xqc_qlog_implement(log, HTTP_FRAME_CREATED, func,
                           "|stream_id:%ui|type:%i|push_id:%ui|", stream_id, (int64_t) type, push_id);
         break;
     }
-    default: break;
+    default:
+        break;
     }
     va_end(args);
 }
 
 void
-xqc_log_HTTP_FRAME_PARSED_callback(xqc_log_t *log, const char *func,
-                                   xqc_h3_stream_t *h3_stream)
+xqc_log_HTTP_FRAME_PARSED_callback(xqc_log_t *log, const char *func, xqc_h3_stream_t *h3_stream)
 {
     xqc_h3_frame_t *frame = &h3_stream->pctx.frame_pctx.frame;
     xqc_stream_id_t stream_id = h3_stream->stream_id;
@@ -1024,13 +984,13 @@ xqc_log_HTTP_FRAME_PARSED_callback(xqc_log_t *log, const char *func,
                           stream_id, (int64_t) frame->type, frame->len, frame->frame_payload.max_push_id.push_id.vi);
         break;
     }
-    default: break;
+    default:
+        break;
     }
 }
 
 void
-xqc_log_HTTP_PRIORITY_UPDATED_callback(xqc_log_t *log, const char *func,
-                                       xqc_h3_priority_t *prio, xqc_h3_stream_t *h3s)
+xqc_log_HTTP_PRIORITY_UPDATED_callback(xqc_log_t *log, const char *func, xqc_h3_priority_t *prio, xqc_h3_stream_t *h3s)
 {
     xqc_qlog_implement(log, HTTP_PRIORITY_UPDATED, func, "|urgency:%ud|incremental:%ud|schedule:%ud|reinject:%ud|fec_bm_mode:%ud|"
             "stream_id:%ui|conn:%p|",
@@ -1039,13 +999,11 @@ xqc_log_HTTP_PRIORITY_UPDATED_callback(xqc_log_t *log, const char *func,
 }
 
 void
-xqc_log_QPACK_STREAM_STATE_UPDATED_callback(xqc_log_t *log, const char *func,
-                                            xqc_h3_stream_t *h3_stream)
+xqc_log_QPACK_STREAM_STATE_UPDATED_callback(xqc_log_t *log, const char *func, xqc_h3_stream_t *h3_stream)
 {
-    xqc_qlog_implement(
-        log, QPACK_STREAM_STATE_UPDATED, func, "|stream_id:%ui|%s|", h3_stream->stream_id,
-        h3_stream->flags & XQC_HTTP3_STREAM_FLAG_QPACK_DECODE_BLOCKED ? "blocked"
-                                                                      : "unblocked");
+    xqc_qlog_implement(log, QPACK_STREAM_STATE_UPDATED, func,
+                      "|stream_id:%ui|%s|", h3_stream->stream_id,
+                      h3_stream->flags & XQC_HTTP3_STREAM_FLAG_QPACK_DECODE_BLOCKED ? "blocked" : "unblocked");
 }
 
 void
@@ -1056,8 +1014,8 @@ xqc_log_QPACK_DYNAMIC_TABLE_UPDATED_callback(xqc_log_t *log, const char *func, .
     xqc_int_t type = va_arg(args, xqc_int_t);
     uint64_t index = va_arg(args, uint64_t);
     if (type == XQC_LOG_DTABLE_EVICTED) {
-        xqc_qlog_implement(log, QPACK_DYNAMIC_TABLE_UPDATED, func, "|evicted|index:%ui|",
-                           index);
+        xqc_qlog_implement(log, QPACK_DYNAMIC_TABLE_UPDATED, func,
+                          "|evicted|index:%ui|", index);
 
     } else {
         uint64_t nlen = va_arg(args, uint64_t);
@@ -1065,8 +1023,7 @@ xqc_log_QPACK_DYNAMIC_TABLE_UPDATED_callback(xqc_log_t *log, const char *func, .
         uint64_t vlen = va_arg(args, uint64_t);
         char *value = va_arg(args, char *);
         xqc_qlog_implement(log, QPACK_DYNAMIC_TABLE_UPDATED, func,
-                           "|inserted|index:%ui|name:%*s|value:%*s|", index, (size_t)nlen,
-                           name, (size_t)vlen, value);
+                          "|inserted|index:%ui|name:%*s|value:%*s|", index, (size_t) nlen, name, (size_t) vlen, value);
     }
     va_end(args);
 }
@@ -1083,37 +1040,38 @@ xqc_log_QPACK_INSTRUCTION_CREATED_callback(xqc_log_t *log, const char *func, ...
         case XQC_INS_TYPE_ENC_SET_DTABLE_CAP: {
             uint64_t cap = va_arg(args, uint64_t);
             xqc_qlog_implement(log, QPACK_INSTRUCTION_CREATED, func,
-                               "|set_dynamic_table_capacity|capacity:%ui|", cap);
+                              "|set_dynamic_table_capacity|capacity:%ui|", cap);
             break;
         }
         case XQC_INS_TYPE_ENC_INSERT_NAME_REF: {
-            xqc_flag_t table_type = va_arg(args, xqc_flag_t);
-            uint64_t name_index = va_arg(args, uint64_t);
-            size_t value_len = va_arg(args, size_t);
-            char *value = va_arg(args, char *);
+            xqc_flag_t  table_type  = va_arg(args, xqc_flag_t);
+            uint64_t    name_index  = va_arg(args, uint64_t);
+            size_t      value_len   = va_arg(args, size_t);
+            char       *value       = va_arg(args, char *);
             xqc_qlog_implement(log, QPACK_INSTRUCTION_CREATED, func,
-                               "|insert_with_name_reference|%s|name_index:%ui|value:%*s|",
-                               table_type == XQC_DTABLE_FLAG ? "dtable" : "stable",
-                               name_index, (size_t)value_len, value);
+                              "|insert_with_name_reference|%s|name_index:%ui|value:%*s|",
+                              table_type == XQC_DTABLE_FLAG ? "dtable" : "stable",
+                              name_index, (size_t) value_len, value);
             break;
         }
         case XQC_INS_TYPE_ENC_INSERT_LITERAL: {
-            size_t name_len = va_arg(args, size_t);
-            char *name = va_arg(args, char *);
-            size_t value_len = va_arg(args, size_t);
-            char *value = va_arg(args, char *);
+            size_t  name_len    = va_arg(args, size_t);
+            char   *name        = va_arg(args, char *);
+            size_t  value_len   = va_arg(args, size_t);
+            char   *value       = va_arg(args, char *);
             xqc_qlog_implement(log, QPACK_INSTRUCTION_CREATED, func,
-                               "|insert_without_name_reference|name:%*s|value:%*s|",
-                               (size_t)name_len, name, (size_t)value_len, value);
+                              "|insert_without_name_reference|name:%*s|value:%*s|",
+                              (size_t) name_len, name, (size_t) value_len, value);
             break;
         }
         case XQC_INS_TYPE_ENC_DUP: {
             uint64_t index = va_arg(args, uint64_t);
             xqc_qlog_implement(log, QPACK_INSTRUCTION_CREATED, func,
-                               "|duplicate|index:%ui|", index);
+                              "|duplicate|index:%ui|", index);
             break;
         }
-        default: break;
+        default:
+            break;
         }
 
     } else {
@@ -1122,22 +1080,23 @@ xqc_log_QPACK_INSTRUCTION_CREATED_callback(xqc_log_t *log, const char *func, ...
         case XQC_INS_TYPE_DEC_SECTION_ACK: {
             uint64_t stream_id = va_arg(args, uint64_t);
             xqc_qlog_implement(log, QPACK_INSTRUCTION_CREATED, func,
-                               "|header_acknowledgement|stream_id:%ui|", stream_id);
+                              "|header_acknowledgement|stream_id:%ui|", stream_id);
             break;
         }
         case XQC_INS_TYPE_DEC_STREAM_CANCEL: {
             uint64_t stream_id = va_arg(args, uint64_t);
             xqc_qlog_implement(log, QPACK_INSTRUCTION_CREATED, func,
-                               "|stream_cancellation|stream_id:%ui|", stream_id);
+                              "|stream_cancellation|stream_id:%ui|", stream_id);
             break;
         }
         case XQC_INS_TYPE_DEC_INSERT_CNT_INC: {
             uint64_t increment = va_arg(args, uint64_t);
             xqc_qlog_implement(log, QPACK_INSTRUCTION_CREATED, func,
-                               "|insert_count_increment|increment:%ui|", increment);
+                              "|insert_count_increment|increment:%ui|", increment);
             break;
         }
-        default: break;
+        default:
+            break;
         }
     }
     va_end(args);
@@ -1150,49 +1109,43 @@ xqc_log_QPACK_INSTRUCTION_PARSED_callback(xqc_log_t *log, const char *func, ...)
     va_start(args, func);
     xqc_int_t coder_type = va_arg(args, xqc_int_t);
     if (coder_type == XQC_LOG_ENCODER_EVENT) {
-        xqc_ins_enc_ctx_t *ctx = va_arg(args, xqc_ins_enc_ctx_t *);
+        xqc_ins_enc_ctx_t *ctx = va_arg(args, xqc_ins_enc_ctx_t*);
         switch (ctx->type) {
         case XQC_INS_TYPE_ENC_SET_DTABLE_CAP:
             xqc_qlog_implement(log, QPACK_INSTRUCTION_PARSED, func,
-                               "|set_dynamic_table_capacity|capacity:%ui|",
-                               ctx->capacity.value);
+                              "|set_dynamic_table_capacity|capacity:%ui|", ctx->capacity.value);
             break;
         case XQC_INS_TYPE_ENC_INSERT_NAME_REF:
             xqc_qlog_implement(log, QPACK_INSTRUCTION_PARSED, func,
-                               "|insert_with_name_reference|name_index:%ui|value:%*s|",
-                               ctx->name_index.value, (size_t)ctx->value->value->data_len,
-                               ctx->value->value->data);
+                              "|insert_with_name_reference|name_index:%ui|value:%*s|",
+                              ctx->name_index.value, (size_t) ctx->value->value->data_len, ctx->value->value->data);
             break;
         case XQC_INS_TYPE_ENC_INSERT_LITERAL:
             xqc_qlog_implement(log, QPACK_INSTRUCTION_PARSED, func,
-                               "|insert_without_name_reference|name:%*s|value:%*s|",
-                               (size_t)ctx->name->value->data_len, ctx->name->value->data,
-                               (size_t)ctx->value->value->data_len,
-                               ctx->value->value->data);
+                              "|insert_without_name_reference|name:%*s|value:%*s|",
+                              (size_t) ctx->name->value->data_len, ctx->name->value->data,
+                              (size_t) ctx->value->value->data_len, ctx->value->value->data);
             break;
         case XQC_INS_TYPE_ENC_DUP:
             xqc_qlog_implement(log, QPACK_INSTRUCTION_PARSED, func,
-                               "|duplicate|index:%ui|", ctx->name_index.value);
+                              "|duplicate|index:%ui|", ctx->name_index.value);
             break;
         }
 
     } else {
-        xqc_ins_dec_ctx_t *ctx = va_arg(args, xqc_ins_dec_ctx_t *);
+        xqc_ins_dec_ctx_t *ctx = va_arg(args, xqc_ins_dec_ctx_t*);
         switch (ctx->type) {
         case XQC_INS_TYPE_DEC_SECTION_ACK:
             xqc_qlog_implement(log, QPACK_INSTRUCTION_PARSED, func,
-                               "|header_acknowledgement|stream_id:%ui|",
-                               ctx->stream_id.value);
+                              "|header_acknowledgement|stream_id:%ui|", ctx->stream_id.value);
             break;
         case XQC_INS_TYPE_DEC_STREAM_CANCEL:
             xqc_qlog_implement(log, QPACK_INSTRUCTION_PARSED, func,
-                               "|stream_cancellation|stream_id:%ui|",
-                               ctx->stream_id.value);
+                              "|stream_cancellation|stream_id:%ui|", ctx->stream_id.value);
             break;
         case XQC_INS_TYPE_DEC_INSERT_CNT_INC:
             xqc_qlog_implement(log, QPACK_INSTRUCTION_PARSED, func,
-                               "|insert_count_increment|increment:%ui|",
-                               ctx->increment.value);
+                              "|insert_count_increment|increment:%ui|", ctx->increment.value);
             break;
         }
     }
