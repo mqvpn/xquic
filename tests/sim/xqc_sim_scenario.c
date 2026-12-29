@@ -13,6 +13,7 @@
 #define XQC_SIM_TICK (2 * XQC_SIM_MS)
 #define XQC_SIM_STREAM_END (6000 * XQC_SIM_MS)
 #define XQC_SIM_CLOSE_AFTER (5000 * XQC_SIM_MS)
+#define XQC_SIM_LOSS_END (8000 * XQC_SIM_MS) /* of the handshake scenario */
 
 const char *const xqc_sim_scenarios[] = {
     "clean",     /* no fault */
@@ -142,7 +143,7 @@ xqc_sim_step(void)
     xqc_usec_t     t = xqc_sim_elapsed();
     int            i;
 
-    if (xqc_sim_is("handshake") && t == 8000 * XQC_SIM_MS) {
+    if (xqc_sim_is("handshake") && t == XQC_SIM_LOSS_END) {
         for (i = 0; i < XQC_SIM_LINKS; i++) {
             g_sim.link[i][XQC_SIM_CLIENT].loss_pct = 0;
             g_sim.link[i][XQC_SIM_SERVER].loss_pct = 0;
@@ -163,6 +164,7 @@ xqc_sim_step(void)
     }
 
     if (xqc_sim_is("close") && t == XQC_SIM_CLOSE_AFTER) {
+        xqc_sim_check_connected();
         xqc_conn_close(client->engine, &client->cid);
     }
 
@@ -173,6 +175,16 @@ xqc_sim_step(void)
             g_sim.want_path[i] = XQC_FALSE;
         }
     }
+}
+
+/*
+ * An ACK that heavy loss delays makes an RTT sample as long as the loss, and
+ * the PTO three times that (RFC 9002 Sections 5.3 and 6.2.1)
+ */
+xqc_usec_t
+xqc_sim_duration(void)
+{
+    return xqc_sim_is("handshake") ? 6 * XQC_SIM_LOSS_END : 12000 * XQC_SIM_MS;
 }
 
 /*
@@ -209,6 +221,7 @@ xqc_sim_end(xqc_sim_result_t *result)
     xqc_sim_host_close();
     xqc_test_clock_stop();
     result->violated = g_sim.violated;
+    result->defects = g_sim.defects;
     result->trace = g_sim.trace;
     result->done = 1;
 }

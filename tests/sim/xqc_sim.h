@@ -27,12 +27,30 @@ typedef enum {
     XQC_SIM_SCHED_BYTES,  /* scheduled bytes == the path's send buffers */
     XQC_SIM_LOSS_TIMER,   /* packets in flight => a loss detection timer */
     XQC_SIM_CLOSED_PATH,  /* a closed path leaves no packet behind */
-    XQC_SIM_WAKEUP,       /* a live connection has a next wakeup */
+    XQC_SIM_WAKEUP,       /* the next wakeup is not after a timer */
     XQC_SIM_STALL,        /* packets to send, none in flight => it sends */
     XQC_SIM_AMPLIFY,      /* 3 times the bytes received, until validated */
     XQC_SIM_RESUME,       /* datagrams arrive while a path is usable */
+    XQC_SIM_CONNECTED,    /* the connection opens, and lasts until closed */
+    XQC_SIM_STREAM,       /* the data of the streams arrives */
     XQC_SIM_CHECK_N,
 } xqc_sim_check_id_t;
+
+/*
+ * What xquic violates today, by the defect behind it; README.md describes
+ * them. xqc_sim_check.c tells each one by the state of the connection.
+ */
+typedef enum {
+    XQC_SIM_NEW, /* not known */
+    XQC_SIM_COPY_LEAK,
+    XQC_SIM_AMPLIFICATION,
+    XQC_SIM_BBR2_PACING,
+    XQC_SIM_WLB_STALL,
+    XQC_SIM_WLB_RESUME,
+    XQC_SIM_WLB_ACK_BEHIND,
+    XQC_SIM_BACKUP_FEC_DEAD_PATH,
+    XQC_SIM_DEFECT_N,
+} xqc_sim_defect_t;
 
 typedef enum {
     XQC_SIM_CLIENT,
@@ -56,23 +74,41 @@ typedef struct xqc_sim_dgram_s {
     struct xqc_sim_dgram_s *next;
     xqc_usec_t              arrival;
     uint64_t                path_id;
+    xqc_bool_t              validates; /* the address it comes from */
     xqc_sim_side_t          to;
     size_t                  len;
     unsigned char           buf[XQC_CONN_MAX_UDP_PAYLOAD_SIZE];
 } xqc_sim_dgram_t;
 
-/* what a server exchanged on a path before it validated the address */
+/*
+ * What the server exchanged on a path, and whether the client has proven its
+ * address there. The simulation decides that by itself, from the datagrams.
+ */
 typedef struct {
     uint64_t   recv;
     uint64_t   sent;
+    xqc_bool_t answered; /* a datagram of the server reached the client */
     xqc_bool_t validated;
 } xqc_sim_addr_t;
 
+/* the known defect behind a wait that lasts too long */
+typedef struct {
+    xqc_sim_defect_t defect;
+    xqc_usec_t       at; /* when it was last seen */
+} xqc_sim_cause_t;
+
 /* since when packets wait, with nothing sent meanwhile */
 typedef struct {
-    xqc_usec_t since;
-    uint64_t   sent;
+    xqc_usec_t      since;
+    uint64_t        sent;
+    xqc_sim_cause_t cause;
 } xqc_sim_stall_t;
+
+/* the pacing timer of a path, and when it was set */
+typedef struct {
+    xqc_usec_t expire;
+    xqc_usec_t since;
+} xqc_sim_pace_t;
 
 typedef struct {
     xqc_engine_t     *engine;
@@ -82,6 +118,7 @@ typedef struct {
     uint64_t          sent; /* datagrams on the wire */
     xqc_sim_stall_t   stall;
     xqc_sim_stall_t   path_stall[XQC_SIM_PATH_MAX];
+    xqc_sim_pace_t    pace[XQC_SIM_PATH_MAX];
 
     /* the traffic of the application */
     xqc_stream_t *stream;
@@ -93,6 +130,8 @@ typedef struct {
     xqc_usec_t    dgram_start; /* when this end began to send them */
     xqc_usec_t    dgram_last;  /* arrival of the last one */
     xqc_usec_t    dgram_gap;   /* the longest wait while a path is usable */
+
+    xqc_sim_cause_t dgram_cause;
 } xqc_sim_end_t;
 
 typedef struct {
@@ -111,7 +150,8 @@ typedef struct {
 
 typedef struct {
     int      done;
-    unsigned violated; /* bits of xqc_sim_check_id_t */
+    unsigned violated; /* bits of xqc_sim_check_id_t, but for the defects */
+    unsigned defects;  /* bits of xqc_sim_defect_t */
     uint64_t trace;    /* hash of every datagram sent: when, where, size */
 } xqc_sim_result_t;
 
@@ -122,6 +162,7 @@ typedef struct {
     uint64_t      trace;
     uint64_t      dropped;
     unsigned      violated;
+    unsigned      defects;
     uint64_t      violations;
 
     /* by link, then by the end that sends */
@@ -142,6 +183,7 @@ typedef struct {
 /* the run of this process: the clock callback of the library takes no data */
 extern xqc_sim_t         g_sim;
 extern const char *const xqc_sim_check_name[XQC_SIM_CHECK_N];
+extern const char *const xqc_sim_defect_name[XQC_SIM_DEFECT_N];
 
 /* time since the start of the run */
 xqc_usec_t xqc_sim_elapsed(void);
@@ -165,14 +207,17 @@ void      xqc_sim_host_send_stream(xqc_sim_side_t side, size_t len);
 
 /* xqc_sim_check.c */
 void xqc_sim_check(xqc_sim_side_t side);
-void xqc_sim_check_amplification(uint64_t path_id);
+void xqc_sim_check_amplification(uint64_t path_id, size_t len);
 void xqc_sim_check_resume(void);
+void xqc_sim_check_connected(void);
+void xqc_sim_check_end(void);
 int  xqc_sim_self_test(void);
 
 /* xqc_sim_scenario.c */
 extern const char *const     xqc_sim_scenarios[];
 extern const xqc_sim_sched_t xqc_sim_scheds[];
 void                         xqc_sim_begin(const xqc_sim_opt_t *opt);
+xqc_usec_t                   xqc_sim_duration(void);
 xqc_int_t                    xqc_sim_traffic(xqc_usec_t until);
 void                         xqc_sim_end(xqc_sim_result_t *result);
 

@@ -57,7 +57,7 @@ xqc_sim_server_write_ex(uint64_t path_id, const unsigned char *buf, size_t size,
 {
     if (path_id < XQC_SIM_PATH_MAX) {
         g_sim.addr[path_id].sent += size;
-        xqc_sim_check_amplification(path_id);
+        xqc_sim_check_amplification(path_id, size);
     }
     xqc_sim_net_send(XQC_SIM_SERVER, path_id, buf, size);
     return size;
@@ -359,6 +359,11 @@ xqc_sim_settings(xqc_conn_settings_t *settings)
     if (strcmp(g_sim.opt.scenario, "amplify") == 0) {
         settings->anti_amplification_limit = 10;
     }
+    if (strcmp(g_sim.opt.scenario, "handshake") == 0) {
+        /* or the loss alone can end the handshake */
+        settings->init_idle_time_out = 60000;
+    }
+
     if (strcmp(g_sim.opt.scenario, "blackout") == 0) {
         settings->mp_ack_on_any_path = 1;
     }
@@ -495,6 +500,10 @@ xqc_sim_deliver(xqc_sim_dgram_t *d)
     xqc_sim_addr(&peer, d->path_id, !d->to);
     if (d->to == XQC_SIM_SERVER) {
         g_sim.addr[d->path_id].recv += d->len;
+        g_sim.addr[d->path_id].validated |= d->validates;
+
+    } else {
+        g_sim.addr[d->path_id].answered = XQC_TRUE;
     }
 
     xqc_engine_packet_process(

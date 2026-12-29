@@ -71,6 +71,51 @@ xqc_sim_link_arrival(xqc_sim_link_t *link, size_t len)
     return start + link->delay;
 }
 
+/* a QUIC variable-length integer; the caller checks the bounds after it */
+static uint64_t
+xqc_sim_vint(const unsigned char *buf, size_t len, size_t *pos)
+{
+    size_t   n = *pos < len ? (size_t)1 << (buf[*pos] >> 6) : 1, i;
+    uint64_t v = *pos < len ? buf[*pos] & 0x3f : 0;
+
+    for (i = 1; i < n && *pos + i < len; i++) {
+        v = v << 8 | buf[*pos + i];
+    }
+    *pos += n;
+    return v;
+}
+
+/*
+ * Whether the datagram holds a Handshake or a 1-RTT packet, which only a
+ * client that received the server's Initial can build (RFC 9000 Section 8.1)
+ */
+static xqc_bool_t
+xqc_sim_past_initial(const unsigned char *buf, size_t len)
+{
+    size_t   pos = 0;
+    uint64_t n;
+    int      type;
+
+    while (pos < len && (buf[pos] & 0x80)) {
+        type = buf[pos] >> 4 & 3;
+        if (type == XQC_PTYPE_HSK) {
+            return XQC_TRUE;
+        }
+
+        pos += 5; /* the first byte and the version */
+        pos += pos < len ? 1 + buf[pos] : 1;
+        pos += pos < len ? 1 + buf[pos] : 1;
+        if (type == XQC_PTYPE_INIT) {
+            n = xqc_sim_vint(buf, len, &pos);
+            pos += xqc_min(n, len);
+        }
+        n = xqc_sim_vint(buf, len, &pos);
+        pos += xqc_min(n, len);
+    }
+    /* zeros after the last packet are padding, not a short header */
+    return pos < len && (buf[pos] & 0x40);
+}
+
 void
 xqc_sim_net_send(xqc_sim_side_t from, uint64_t path_id,
                  const unsigned char *buf, size_t len)
@@ -115,6 +160,10 @@ xqc_sim_net_send(xqc_sim_side_t from, uint64_t path_id,
     d->len = len;
     d->path_id = path_id;
     d->to = !from;
+    /* on a new path, only an answer can hold the PATH_RESPONSE */
+    d->validates = path_id == XQC_INITIAL_PATH_ID
+                       ? xqc_sim_past_initial(buf, len)
+                       : g_sim.addr[path_id].answered;
     d->arrival = arrival;
 
     pos = &g_sim.queue;
