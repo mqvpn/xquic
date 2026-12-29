@@ -42,7 +42,8 @@ upstream only in layout conflicts at every merge. In a file that upstream also
 has, keep upstream's spaces and line breaks around tokens you do not change.
 Do not run a formatter on the whole file. The rules above apply to the code
 you add; where they disagree with upstream's layout of unchanged code,
-upstream's layout wins.
+upstream's layout wins. One exception: unchanged code that you move into or
+out of a block is indented for its new depth.
 
 CI checks this. To fix a failure, run the script and commit the result:
 

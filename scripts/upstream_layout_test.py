@@ -19,6 +19,25 @@ class UpstreamLayout(unittest.TestCase):
         self.check('a = 1;\nb  =  2;\n', 'a = 1;\n\nx  = 3;\nb = 2;\n',
                    'a = 1;\n\nx  = 3;\nb  =  2;\n')
 
+    def test_block_at_another_depth_keeps_its_indentation(self):
+        base = ('void\nf(void)\n{\n    if (a) {\n        if (b)\n        {\n'
+                '            /* one\n             * two */\n            c = 1;\n'
+                '        }\n    }\n}\n')
+        # The fork dropped the outer block: upstream's line breaks, one level out.
+        self.check(base,
+                   'void\nf(void)\n{\n    if (b) {\n        /* one\n         * two */\n'
+                   '        c = 1;\n    }\n}\n',
+                   'void\nf(void)\n{\n    if (b)\n    {\n        /* one\n         * two */\n'
+                   '        c = 1;\n    }\n}\n')
+        # The fork wrapped the block: one level in.
+        self.check('void\nf(void)\n{\n    c = 1;\n    d =  2;\n}\n',
+                   'void\nf(void)\n{\n    if (x) {\n        c = 1;\n        d = 2;\n    }\n}\n',
+                   'void\nf(void)\n{\n    if (x) {\n        c = 1;\n        d =  2;\n    }\n}\n')
+        # A function body that was a nested block upstream starts in column 0.
+        self.check('int\ng(void)\n{\n    if (a)\n    {\n        return 1;\n    }\n}\n',
+                   'int\ng(void)\n{\n    h();\n}\n\nint\nk(void)\n{\n    return 1;\n}\n',
+                   'int\ng(void)\n{\n    h();\n}\n\nint\nk(void)\n{\n    return 1;\n}\n')
+
     def test_rewrapped_comment_is_undone(self):
         base = '/* one\n * two */\nint a;\n'
         self.check(base, '/* one * two */\nint a;\n', base)

@@ -4,6 +4,8 @@
 
 Where the tokens of a fork file, comments included, are the same as
 upstream's, use upstream's spaces and line breaks. The tokens never change.
+Such tokens inside a block that the fork moved to another brace depth keep
+upstream's line breaks and are indented for the depth they have here.
 A line that differs only in layout conflicts at every upstream merge.
 
   scripts/upstream_layout.py            rewrite src/ and include/
@@ -102,21 +104,62 @@ def aligned(base, ours):
     return pairs
 
 
+def depths(tokens, spaces):
+    """Return the brace depth of each token; a closing brace has the depth
+    of the block it closes. A brace in column 0 starts or ends a function,
+    which keeps an unbalanced #if from shifting the rest of the file."""
+    out, depth = [], 0
+    for token, space in zip(tokens, spaces):
+        column_0 = space.endswith('\n') or not space and not out
+        if token == '{':
+            depth = 0 if column_0 else depth
+            out.append(depth)
+            depth += 1
+        elif token == '}':
+            depth = 0 if column_0 else max(depth - 1, 0)
+            out.append(depth)
+        else:
+            out.append(depth)
+    return out
+
+
+def indent(text, levels):
+    """Move the lines after the first one of text in or out."""
+    def move(match):
+        return '\n' + ' ' * max(len(match[1]) + 4 * levels, 0)
+    return re.sub(r'\n( *)(?=[^ \r\n])', move, text)
+
+
 def relayout(base, ours):
-    """Return ours with base's layout wherever the tokens are unchanged."""
+    """Return ours with base's layout wherever the tokens are unchanged.
+    Where ours has such tokens at another brace depth, their lines keep
+    base's breaks and move to the depth they have in ours."""
     a, space_a, end_a = split(base)
     b, space_b, end_b = split(ours)
     if not a or not b:
         return ours
     pairs = aligned(a, b)
+    depth_a, depth_b = depths(a, space_a), depths(b, space_b)
     out = []
     for j, token in enumerate(b):
         i = pairs.get(j)
         # The space belongs to upstream if both of its neighbours do.
         both = i is not None and (pairs.get(j - 1) == i - 1 if i and j
                                   else i == j)
-        out.append(space_a[i] if both else space_b[j])
-        out.append(token if i is None else a[i])
+        levels = 0 if i is None else depth_b[j] - depth_a[i]
+        if not both:
+            out.append(space_b[j])
+        elif levels and '\n' in space_a[i]:
+            head, _, last = space_a[i].rpartition('\n')
+            out.append(head + indent('\n' + last + '.', levels)[:-1])
+        else:
+            out.append(space_a[i])
+        if i is None:
+            out.append(token)
+        elif levels and both and '\n' in space_a[i]:
+            out.append(indent(a[i], levels))
+        else:
+            out.append(a[i])
     out.append(end_a if pairs.get(len(b) - 1) == len(a) - 1 else end_b)
     return ''.join(out)
 
