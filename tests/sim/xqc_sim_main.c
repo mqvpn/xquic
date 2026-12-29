@@ -84,6 +84,7 @@ static const xqc_sim_extra_t xqc_sim_extra[] = {
 typedef struct {
     xqc_sim_opt_t    opt;
     xqc_bool_t       repeat; /* of the run before it, for the same trace */
+    pid_t            pid;
     xqc_sim_result_t result;
 } xqc_sim_run_t;
 
@@ -141,9 +142,10 @@ xqc_sim_run(xqc_sim_run_t *run)
 static void
 xqc_sim_run_all(xqc_sim_run_t *runs, size_t n, unsigned jobs)
 {
-    size_t   next = 0;
+    size_t   next = 0, i;
     unsigned running = 0;
     pid_t    pid;
+    int      status;
 
     while (next < n || running > 0) {
         if (next < n && running < jobs) {
@@ -156,16 +158,27 @@ xqc_sim_run_all(xqc_sim_run_t *runs, size_t n, unsigned jobs)
                 perror("fork");
                 exit(1);
             }
-            next++;
+            runs[next++].pid = pid;
             running++;
             continue;
         }
 
-        if (wait(NULL) < 0 && errno != EINTR) {
+        pid = wait(&status);
+        if (pid < 0) {
+            if (errno == EINTR) {
+                continue;
+            }
             perror("wait");
             exit(1);
         }
         running--;
+
+        /* a sanitizer can fail the process after the run has ended */
+        for (i = 0; status != 0 && i < next; i++) {
+            if (runs[i].pid == pid) {
+                runs[i].result.done = 0;
+            }
+        }
     }
 }
 
@@ -177,7 +190,7 @@ xqc_sim_report(const char *prog, const xqc_sim_run_t *runs, size_t n,
     unsigned               seen[XQC_SIM_KNOWN_N] = {0}, unknown;
     const xqc_sim_run_t   *r;
     const xqc_sim_known_t *known;
-    const char            *problem;
+    const char            *problem, *verbose;
     int                    failed = 0;
     size_t                 i, k;
 
@@ -192,11 +205,16 @@ xqc_sim_report(const char *prog, const xqc_sim_run_t *runs, size_t n,
         }
 
         problem = NULL;
+        verbose = " --verbose";
         if (!r->result.done) {
             problem = "crashed";
 
-        } else if (r->repeat && r->result.trace != runs[i - 1].result.trace) {
+        } else if (r->repeat
+                   && (r->result.trace != runs[i - 1].result.trace
+                       || r->result.violated != runs[i - 1].result.violated))
+        {
             problem = "not deterministic";
+            verbose = ""; /* --verbose runs once */
 
         } else if (unknown != 0 && !r->repeat) {
             problem = "violated";
@@ -206,9 +224,9 @@ xqc_sim_report(const char *prog, const xqc_sim_run_t *runs, size_t n,
             failed++;
             printf("FAIL %s/%s", r->opt.sched->name, r->opt.scenario);
             xqc_sim_print_checks(problem, unknown);
-            printf("\n  %s --scheduler %s --scenario %s --seed %" PRIu64
-                   " --verbose\n",
-                   prog, r->opt.sched->name, r->opt.scenario, r->opt.seed);
+            printf("\n  %s --scheduler %s --scenario %s --seed %" PRIu64 "%s\n",
+                   prog, r->opt.sched->name, r->opt.scenario, r->opt.seed,
+                   verbose);
         }
     }
 

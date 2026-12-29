@@ -27,8 +27,9 @@ A failure prints the command that repeats it. `--verbose` prints each packet
 and each violation, and a second `--verbose` adds the XQUIC debug log.
 
 The scenarios are listed in `xqc_sim_scenario.c`, and the checks in
-`xqc_sim.h`. The first seed of each combination runs twice, and both runs must
-send the same packets at the same times.
+`xqc_sim.h`. Without `--verbose`, the first seed of each combination runs
+twice, and both runs must send the same packets at the same times and fail the
+same checks.
 
 ## Limits of the two checks on progress
 
