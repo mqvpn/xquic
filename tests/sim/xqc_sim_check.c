@@ -44,7 +44,6 @@ const char *const xqc_sim_defect_name[XQC_SIM_DEFECT_N] = {
     [XQC_SIM_COPY_LEAK] = "copy-leak",
     [XQC_SIM_AMPLIFICATION] = "amplification",
     [XQC_SIM_BBR2_PACING] = "bbr2-pacing",
-    [XQC_SIM_WLB_STALL] = "wlb-stall",
     [XQC_SIM_WLB_RESUME] = "wlb-resume",
     [XQC_SIM_WLB_ACK_BEHIND] = "wlb-ack-behind",
     [XQC_SIM_BACKUP_FEC_DEAD_PATH] = "backup-fec-dead-path",
@@ -340,18 +339,6 @@ xqc_sim_blackholed(xqc_connection_t *conn)
     return XQC_TRUE;
 }
 
-/*
- * wlb-stall: WLB holds the packets without a flow hash off the paths that had
- * three PTOs, while the handshake or the close leaves no probe to end that
- */
-static xqc_bool_t
-xqc_sim_wlb_holds(xqc_connection_t *conn)
-{
-    return xqc_sim_wlb() && xqc_sim_blackholed(conn)
-           && (conn->conn_state >= XQC_CONN_STATE_CLOSING
-               || !xqc_conn_is_handshake_confirmed(conn));
-}
-
 /* once a defect is over, what it held still has the usual time to move */
 static void
 xqc_sim_blame(xqc_sim_cause_t *cause, xqc_sim_defect_t defect, xqc_usec_t limit)
@@ -436,9 +423,6 @@ xqc_sim_check_stall(xqc_sim_side_t side, xqc_connection_t *conn, size_t queued)
      */
     if (paced == queued || full) {
         defect = XQC_SIM_BBR2_PACING;
-
-    } else if (xqc_sim_wlb_holds(conn)) {
-        defect = XQC_SIM_WLB_STALL;
     }
     xqc_sim_stall(side, &end->stall, 0,
                   queued > 0 && usable && (idle || closing), end->sent, defect);
