@@ -467,12 +467,11 @@ wlb_flow_expire(xqc_wlb_scheduler_t *s, uint64_t now_us, xqc_connection_t *conn)
 /* ---------- path helpers ---------- */
 
 /**
- * Find a schedulable path context by path_id; NULL if the path is gone or
- * not schedulable.
+ * Find a LIVE path context by path_id; NULL if the path is gone or not LIVE.
  *
- * Treat repeated-PTO paths as temporarily unavailable for app-data scheduling.
- * A blackholed path can remain ACTIVE without socket error, which otherwise
- * causes WLB to keep selecting it and stall throughput after link-down.
+ * A SILENT path is temporarily unavailable for app-data scheduling: it can
+ * remain ACTIVE without socket error, and WLB would otherwise keep selecting
+ * it and stall throughput after link-down.
  */
 static xqc_path_ctx_t *
 wlb_find_path_ctx(xqc_connection_t *conn, uint64_t path_id)
@@ -1427,10 +1426,10 @@ xqc_wlb_scheduler_get_path(void *scheduler,
             /* Drop a pin whose path can no longer carry payload -- removed,
              * frozen, socket error, or unresponsive for several consecutive
              * PTOs (link down where sendto still succeeds but packets are
-             * silently dropped). wlb_find_path_ctx already filters all four
-             * through xqc_path_health, so NULL is the signal; testing
+             * silently dropped). wlb_find_path_ctx returns NULL for a path
+             * that is gone or not LIVE, so NULL is the signal; testing
              * ctl_pto_count on the returned path instead could never fire,
-             * because a blackholed path never comes back from that lookup.
+             * because a SILENT path never comes back from that lookup.
              * Tombstoning here rather than waiting for the once-a-second
              * wlb_flow_expire sweep matters when the failure leaves a single
              * usable path: that branch returns before reaching the re-pin

@@ -10,10 +10,14 @@
 
 #include "src/transport/xqc_multipath.h"
 
-/* computed on each call, never stored */
+/*
+ * Computed on each call, never stored. SILENT: the effective PTO count, which
+ * includes expiries hidden by sends (xqc_send_ctl_get_effective_pto_count), is
+ * at or above XQC_PATH_SILENT_PTO_COUNT.
+ */
 typedef enum {
     XQC_PATH_HEALTH_OFF,    /* not active, frozen, or with a socket error */
-    XQC_PATH_HEALTH_SILENT, /* XQC_PATH_SILENT_PTO_COUNT PTOs in a row */
+    XQC_PATH_HEALTH_SILENT, /* effective PTO count, see above */
     XQC_PATH_HEALTH_LIVE,
 } xqc_path_health_t;
 

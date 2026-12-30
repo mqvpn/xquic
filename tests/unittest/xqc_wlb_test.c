@@ -161,10 +161,11 @@ wlb_test_add_path(wlb_test_fixture_t *f, uint64_t path_id, xqc_usec_t srtt_us,
     memset(cs, 0, sizeof(*cs));
 
     p->path_id          = path_id;
-    p->parent_conn = &f->conn;
     p->path_state       = XQC_PATH_STATE_ACTIVE;
     p->app_path_status  = XQC_APP_PATH_STATUS_AVAILABLE;
     p->path_send_ctl    = ctl;
+
+    p->parent_conn = &f->conn;
 
     cs->cwnd_bytes      = cwnd_bytes;
     cs->bandwidth_Bps   = srtt_us > 0

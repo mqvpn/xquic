@@ -1092,11 +1092,13 @@ xqc_test_path_health_states(void)
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
         path->path_state = cases[i].state;
         path->app_path_status = cases[i].status;
-        path->path_flag = cases[i].flag;
+        path->path_flag &= ~XQC_PATH_FLAG_SOCKET_ERROR;
+        path->path_flag |= cases[i].flag;
         path->path_send_ctl->ctl_pto_count = cases[i].pto_count;
         CU_ASSERT_EQUAL(xqc_path_health(path), cases[i].health);
     }
 
+    path->path_state = XQC_PATH_STATE_ACTIVE;
     requeue_test_teardown(&t);
 }
 
