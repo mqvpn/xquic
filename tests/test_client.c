@@ -25,6 +25,7 @@
 #include "src/transport/xqc_engine.h"
 #include "src/transport/xqc_packet_out.h"
 #include "src/transport/xqc_send_queue.h"
+#include "src/transport/xqc_send_ctl.h"
 #include "src/transport/xqc_frame_parser.h"
 #include "src/tls/xqc_crypto.h"
 #include "src/tls/xqc_tls.h"
@@ -778,6 +779,116 @@ xqc_client_dead_path_on_recv(uint64_t path_id, const unsigned char *buf,
         g_dead_path_start = xqc_now();
         printf("[stream]|dead_path|start|path:0|\n");
     }
+}
+
+/*
+ * Cases 816 and 817: the anti-deadlock probes of a WLB client (RFC 9002
+ * Section 6.2.2.1), when the server acknowledges the ClientHello but its
+ * ServerHello does not arrive.
+ *   - Up to the client's first PTO, no datagram from the server arrives; the
+ *     client sends the ClientHello again, twice.
+ *   - From then on, only the server's Initial datagrams of fewer than 1200
+ *     bytes arrive: the ones with only an ACK, since every ack-eliciting
+ *     Initial from a server is padded to 1200 bytes (RFC 9000 Section 14.1).
+ *     The ACK of the ClientHello and its copies leaves the client at PTO
+ *     count 1, with nothing in flight and no Handshake keys, so it sends an
+ *     Initial PING at each PTO, which the server acknowledges. Before the
+ *     server has validated its address, the client does not reset its PTO
+ *     count on these ACKs (RFC 9002 Section 6.2.1): the count reaches 3 at
+ *     the second PING, and WLB keeps packets off a path whose PTO count has
+ *     reached 3.
+ *   816: once the PTO count has passed XQC_TEST_HSK_PROBE_LAST_PTO, every
+ *        datagram arrives again: the server's next copy of the ServerHello
+ *        lets the handshake complete.
+ *   817: the ServerHello never arrives: the client goes on probing, backed
+ *        off, until its idle timeout closes the connection.
+ * The client prints each datagram it sends while only the server's ACKs
+ * arrive, with its PTO count, and the time and PTO count at which the
+ * connection closes.
+ */
+#define XQC_TEST_HSK_PROBE_LAST_PTO 4
+#define XQC_TEST_HSK_PROBE_IDLE_MS 3000
+
+static struct {
+    xqc_usec_t acks_only; /* only the server's ACKs arrive from then */
+    int        over;      /* 816: every datagram arrives again */
+    int        probes;
+} g_hsk_probe;
+
+static int
+xqc_client_hsk_probe_case(void)
+{
+    return g_test_case == 816 || g_test_case == 817;
+}
+
+static unsigned
+xqc_client_hsk_probe_pto_count(user_conn_t *user_conn)
+{
+    xqc_connection_t *conn = user_conn->quic_conn;
+
+    if (conn == NULL) {
+        return 0;
+    }
+
+    return conn->conn_initial_path->path_send_ctl->ctl_pto_count;
+}
+
+/* only the server's ACKs arrive */
+static int
+xqc_client_hsk_probe_acks_only(user_conn_t *user_conn)
+{
+    if (g_hsk_probe.acks_only == 0 || g_hsk_probe.over) {
+        return 0;
+    }
+
+    if (g_test_case == 816
+        && xqc_client_hsk_probe_pto_count(user_conn)
+               > XQC_TEST_HSK_PROBE_LAST_PTO)
+    {
+        g_hsk_probe.over = 1;
+        return 0;
+    }
+
+    return 1;
+}
+
+/* called for each datagram received, before it is processed */
+static int
+xqc_client_hsk_probe_recv_lost(user_conn_t *user_conn, const unsigned char *buf,
+                               size_t size)
+{
+    int initial = size > 0 && (buf[0] & 0x80) && ((buf[0] & 0x30) >> 4) == 0;
+
+    if (!xqc_client_hsk_probe_case()) {
+        return 0;
+    }
+
+    if (g_hsk_probe.acks_only == 0) {
+        if (xqc_client_hsk_probe_pto_count(user_conn) == 0) {
+            return 1;
+        }
+
+        g_hsk_probe.acks_only = xqc_now();
+        printf("[hsk_probe]|acks_only|\n");
+    }
+
+    return xqc_client_hsk_probe_acks_only(user_conn)
+           && !(initial && size < XQC_PACKET_INITIAL_MIN_LENGTH);
+}
+
+/* called for each datagram sent */
+static void
+xqc_client_hsk_probe_on_send(user_conn_t *user_conn, size_t size)
+{
+    if (!xqc_client_hsk_probe_case()
+        || !xqc_client_hsk_probe_acks_only(user_conn))
+    {
+        return;
+    }
+
+    printf("[hsk_probe]|sent|n:%d|pto_count:%u|us:%" PRIu64 "|size:%zu|\n",
+           ++g_hsk_probe.probes, xqc_client_hsk_probe_pto_count(user_conn),
+           xqc_now() - g_hsk_probe.acks_only, size);
 }
 
 /* cases 804-805: a path that drops every datagram above 1300 bytes, which
@@ -1765,6 +1876,9 @@ xqc_client_write_socket(const unsigned char *buf, size_t size,
         return size;
     }
 
+    /* cases 816-817 */
+    xqc_client_hsk_probe_on_send(user_conn, size);
+
     /* cases 804-808 */
     if (xqc_client_mtu_dropped(buf, size)) {
         return size;
@@ -1973,6 +2087,9 @@ xqc_client_write_socket_ex(uint64_t path_id,
     if (xqc_client_dead_path_dropped(path_id)) {
         return size;
     }
+
+    /* cases 816-817 */
+    xqc_client_hsk_probe_on_send(user_conn, size);
 
     /* cases 804-808 */
     if (xqc_client_mtu_dropped(buf, size)) {
@@ -2828,6 +2945,11 @@ xqc_client_conn_close_notify(xqc_connection_t *conn, const xqc_cid_t *cid, void 
                g_single_writes, g_mmsg_writes);
     }
 
+    if (xqc_client_hsk_probe_case() && g_hsk_probe.acks_only != 0) {
+        printf("[hsk_probe]|closed|us:%" PRIu64 "|pto_count:%u|\n",
+               xqc_now() - g_hsk_probe.acks_only,
+               conn->conn_initial_path->path_send_ctl->ctl_pto_count);
+    }
 
     if (g_test_qch_mode) {
         if (p_ctx->cur_conn_num == 0) {
@@ -6019,6 +6141,11 @@ xqc_client_socket_read_handler(user_conn_t *user_conn, int fd)
         }
         xqc_client_dead_path_on_recv(path_id, packet_buf, recv_size);
 
+        /* cases 816-817 */
+        if (xqc_client_hsk_probe_recv_lost(user_conn, packet_buf, recv_size)) {
+            continue;
+        }
+
         /*
          * case 1305: lose the PATH_RESPONSE answering the client's first
          * PATH_CHALLENGE on path 1. The frame type cannot be read here: -N
@@ -8221,8 +8348,12 @@ int main(int argc, char *argv[]) {
         conn_settings.scheduler_callback = xqc_backup_fec_scheduler_cb;
     }
 
-    if (xqc_client_wlb_case()) {
+    if (xqc_client_wlb_case() || xqc_client_hsk_probe_case()) {
         conn_settings.scheduler_callback = xqc_wlb_scheduler_cb;
+    }
+
+    if (xqc_client_hsk_probe_case()) {
+        conn_settings.idle_time_out = XQC_TEST_HSK_PROBE_IDLE_MS;
     }
 
    if (g_token_len > 0) {
