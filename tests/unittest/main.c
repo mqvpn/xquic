@@ -1985,6 +1985,10 @@ main(int argc, char *argv[])
                         xqc_test_idle_timer_keeps_waking_standby)
         || !CU_add_test(pSuite, "xqc_test_woken_standby_gets_idle_period",
                         xqc_test_woken_standby_gets_idle_period)
+        || !CU_add_test(pSuite, "xqc_test_path_health_states",
+                        xqc_test_path_health_states)
+        || !CU_add_test(pSuite, "xqc_test_path_has_live_peer",
+                        xqc_test_path_has_live_peer)
         /* silently failed path: PTO expiries hidden by sends */
         || !CU_add_test(pSuite, "xqc_test_effective_pto_count_silent_path",
                         xqc_test_effective_pto_count_silent_path)

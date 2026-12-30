@@ -89,6 +89,7 @@
 #include "src/transport/scheduler/xqc_scheduler_common.h"
 #include "src/transport/xqc_send_ctl.h"
 #include "src/transport/xqc_multipath.h"
+#include "src/transport/xqc_path_health.h"
 #include "src/common/xqc_time.h"
 #include "src/congestion_control/xqc_window_filter.h"
 
@@ -1328,9 +1329,9 @@ wlb_probe_evicted_paths(xqc_wlb_scheduler_t *s, xqc_connection_t *conn,
          * window and keep the PING out, until a PTO backed off to seconds
          * fires. Once its third PTO has fired and another path works again,
          * move that data first, as xqc_scheduler_probe_dead_paths() does. */
-        if (path->path_send_ctl->ctl_pto_count >= XQC_PATH_REQUEUE_PTO_THRESH
-            && xqc_path_has_working_alternative(path)
-            && xqc_scheduler_path_has_data_to_move(conn, path))
+        if (path->path_send_ctl->ctl_pto_count >= XQC_PATH_SILENT_PTO_COUNT
+            && xqc_path_has_live_peer(path, XQC_FALSE)
+            && xqc_path_has_data_to_move(path))
         {
             xqc_log(s->log, XQC_LOG_INFO,
                     "|wlb|path:%ui|inflight:%ud|requeue unacked before probe|",
@@ -1343,7 +1344,7 @@ wlb_probe_evicted_paths(xqc_wlb_scheduler_t *s, xqc_connection_t *conn,
          * sends it would hold off that PTO, and the move above, while the
          * PTO is above a quarter of the interval, as in
          * xqc_scheduler_probe_dead_paths(). */
-        if (path->path_send_ctl->ctl_pto_count < XQC_PATH_REQUEUE_PTO_THRESH
+        if (path->path_send_ctl->ctl_pto_count < XQC_PATH_SILENT_PTO_COUNT
             || !wlb_probe_fits_cwnd(path))
         {
             continue;
