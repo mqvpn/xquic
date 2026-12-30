@@ -1108,7 +1108,7 @@ xqc_bbr_on_ack(void *cong_ctl, xqc_sample_t *sampler)
             xqc_usec_t last_max_rtt = xqc_win_filter_get(&bbr->max_rtt);
             xqc_win_filter_max(&bbr->max_rtt, bbr->max_rtt_win_len,
                                bbr->round_cnt, path_rtt);
-            xqc_log(sampler->send_ctl->ctl_conn->log, XQC_LOG_DEBUG,
+            xqc_log(sampler->send_ctl->ctl_conn->log, XQC_LOG_DEBUG, 
                     "|rttvar_compensation|windowed max rtt info|"
                     "rtt %ui, path rtt %ui, last_max %ui, max %ui|",
                     sampler->rtt, path_rtt, last_max_rtt,
