@@ -54,6 +54,8 @@ void xqc_test_h3_trailer_section_accepted(void);
 void xqc_test_h3_status_101_rejected(void);
 void xqc_test_h3_pseudo_header_in_trailer_rejected(void);
 void xqc_test_h3_frame_after_trailer_section_rejected(void);
+void xqc_test_h3_rest_of_malformed_message_dropped(void);
+void xqc_test_h3_malformed_message_cancels_stream(void);
 void xqc_test_h3_valid_headers_smoke();
 /* transport stream closed while QPACK-blocked, then oversized HEADERS rejected */
 void xqc_test_h3_blocked_stream_reject_after_close();

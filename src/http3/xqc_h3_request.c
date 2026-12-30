@@ -883,13 +883,7 @@ xqc_h3_headers_status(xqc_http_headers_t *headers)
     return -1;
 }
 
-/*
- * RFC 9114 Section 4.1: zero or more interim responses (1xx) precede the
- * final response, and a client MUST be able to parse them (RFC 9110 Section
- * 15.2). The section after one starts the next response; the section after
- * any other header section is the trailer section. A 101 never gets here:
- * it is rejected as malformed.
- */
+/* the next section is then another response, not the trailer section */
 static xqc_bool_t
 xqc_h3_request_holds_interim_response(xqc_h3_request_t *h3r)
 {

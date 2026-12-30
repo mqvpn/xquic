@@ -995,8 +995,10 @@ xqc_h3_stream_process_request(xqc_h3_stream_t *h3s, unsigned char *data, size_t 
         }
     }
 
-    /* closed before or by the create notify: nothing is parsed or decoded */
-    if (xqc_h3_stream_in_discard(h3s)) {
+    /* closed by the application or malformed: nothing is parsed or decoded */
+    if (xqc_h3_stream_in_discard(h3s)
+        || (h3s->flags & XQC_HTTP3_STREAM_FLAG_MALFORMED))
+    {
         return data_len;
     }
 
@@ -1758,6 +1760,18 @@ xqc_h3_stream_process_bidi(xqc_h3_stream_t *h3s, unsigned char *data, size_t dat
     return total_processed;
 }
 
+/* RFC 9114 Section 4.1.2: a malformed message is a stream error */
+static void
+xqc_h3_stream_reject_message(xqc_h3_stream_t *h3s)
+{
+    h3s->flags |= XQC_HTTP3_STREAM_FLAG_MALFORMED;
+
+    if (h3s->h3c->qdec_stream != NULL) {
+        xqc_qpack_notify_stream_cancel(h3s->qpack, h3s->stream_id);
+    }
+
+    xqc_stream_close_with_error(h3s->stream, H3_MESSAGE_ERROR);
+}
 
 xqc_int_t
 xqc_h3_stream_process_in(xqc_h3_stream_t *h3s, unsigned char *data, size_t data_len,
@@ -1819,8 +1833,7 @@ xqc_h3_stream_process_in(xqc_h3_stream_t *h3s, unsigned char *data, size_t data_
                  * the processing error after resetting this stream so the
                  * caller does not promote it to a connection error.
                  */
-                xqc_stream_close_with_error(h3s->stream,
-                                            H3_MESSAGE_ERROR);
+                xqc_h3_stream_reject_message(h3s);
                 return XQC_OK;
 
             } else {
@@ -2304,8 +2317,7 @@ xqc_h3_stream_process_blocked_stream(xqc_h3_stream_t *h3s)
                 xqc_list_buf_list_free(&h3s->blocked_buf);
 
                 if (h3s->stream != NULL) {
-                    xqc_stream_close_with_error(h3s->stream,
-                                                H3_MESSAGE_ERROR);
+                    xqc_h3_stream_reject_message(h3s);
                     h3s->ref_cnt--;
                     return XQC_OK;
                 }

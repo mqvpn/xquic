@@ -1526,6 +1526,10 @@ main(int argc, char *argv[])
         || !CU_add_test(pSuite,
                         "xqc_test_h3_frame_after_trailer_section_rejected",
                         xqc_test_h3_frame_after_trailer_section_rejected)
+        || !CU_add_test(pSuite, "xqc_test_h3_rest_of_malformed_message_dropped",
+                        xqc_test_h3_rest_of_malformed_message_dropped)
+        || !CU_add_test(pSuite, "xqc_test_h3_malformed_message_cancels_stream",
+                        xqc_test_h3_malformed_message_cancels_stream)
         || !CU_add_test(pSuite, "xqc_test_h3_valid_headers_smoke",
                         xqc_test_h3_valid_headers_smoke)
         || !CU_add_test(pSuite, "xqc_test_h3_blocked_stream_reject_after_close",
