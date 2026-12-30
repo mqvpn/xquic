@@ -27,6 +27,7 @@
 #include "src/transport/xqc_packet_parser.h"
 #include "src/transport/xqc_utils.h"
 #include "src/transport/xqc_multipath.h"
+#include "src/transport/xqc_path_health.h"
 #include "src/transport/xqc_reinjection.h"
 #include "src/transport/xqc_datagram.h"
 #include "src/transport/xqc_packet.h"

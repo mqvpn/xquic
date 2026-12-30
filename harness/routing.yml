@@ -224,6 +224,7 @@ modules:
       multipath:
         paths:
           - src/transport/xqc_multipath*
+          - src/transport/xqc_path_health*
           - src/transport/scheduler/*
           - src/transport/reinjection_control/*
         validation:

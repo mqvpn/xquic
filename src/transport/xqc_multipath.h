@@ -450,21 +450,7 @@ xqc_bool_t xqc_path_is_full(xqc_path_ctx_t *path);
 
 xqc_int_t xqc_path_standby_probe(xqc_path_ctx_t *path);
 
-/* consecutive PTOs after which a path's unacknowledged data is sent again
- * on the other paths (xqc_path_requeue_unacked_on_pto) */
-#define XQC_PATH_REQUEUE_PTO_THRESH 3
-
-void xqc_path_requeue_unacked_on_pto(xqc_path_ctx_t *path);
-
 void xqc_path_move_unack_packets_from_conn(xqc_path_ctx_t *path, xqc_connection_t *conn);
-
-xqc_bool_t xqc_path_has_working_alternative(xqc_path_ctx_t *path);
-
-xqc_bool_t xqc_path_is_dead_with_alternative(xqc_path_ctx_t *path);
-
-xqc_bool_t xqc_path_is_quiet_standby(xqc_path_ctx_t *path);
-
-void xqc_conn_wake_quiet_standby(xqc_connection_t *conn);
 
 xqc_path_perf_class_t xqc_path_get_perf_class(xqc_path_ctx_t *path);
 

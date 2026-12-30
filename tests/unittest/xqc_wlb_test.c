@@ -26,6 +26,7 @@
 #include "src/transport/xqc_conn.h"
 #include "src/transport/xqc_multipath.h"
 #include "src/transport/xqc_packet_out.h"
+#include "src/transport/xqc_path_health.h"
 #include "src/transport/xqc_send_ctl.h"
 #include "src/transport/xqc_utils.h"
 #include "src/common/xqc_memory_pool.h"
@@ -163,6 +164,8 @@ wlb_test_add_path(wlb_test_fixture_t *f, uint64_t path_id, xqc_usec_t srtt_us,
     p->path_state       = XQC_PATH_STATE_ACTIVE;
     p->app_path_status  = XQC_APP_PATH_STATUS_AVAILABLE;
     p->path_send_ctl    = ctl;
+
+    p->parent_conn = &f->conn;
 
     cs->cwnd_bytes      = cwnd_bytes;
     cs->bandwidth_Bps   = srtt_us > 0
@@ -610,9 +613,8 @@ wlb_test_lose_and_return_path(wlb_test_fixture_t *f, const uint32_t *flows,
 }
 
 /* The flows run for 3 s, and the path at fixture index `lost` goes silent
- * for 25 steps: it stays ACTIVE, evicted by its PTOs (3 mirrors
- * WLB_PTO_EVICT_THRESH, which is private to the scheduler), and comes back
- * with the bandwidth estimate it had before.  The return falls half a
+ * for 25 steps: it stays ACTIVE, evicted by its PTOs, and comes
+ * back with the bandwidth estimate it had before.  The return falls half a
  * second ahead of a sweep. */
 static void
 wlb_test_silence_path(wlb_test_fixture_t *f, const uint32_t *flows,
@@ -620,7 +622,7 @@ wlb_test_silence_path(wlb_test_fixture_t *f, const uint32_t *flows,
                       uint64_t *pinned)
 {
     wlb_test_run_flows(f, flows, n_flows, 30, capacity, pinned);
-    f->send_ctls[lost].ctl_pto_count = 3;
+    f->send_ctls[lost].ctl_pto_count = XQC_PATH_SILENT_PTO_COUNT;
     wlb_test_run_flows(f, flows, n_flows, 25, capacity, pinned);
     f->send_ctls[lost].ctl_pto_count = 0;
 }
@@ -1465,8 +1467,7 @@ xqc_test_wlb_blackholed_path_does_not_stall_rounds(void)
     /* Blackholed: still ACTIVE with no socket error, only consecutive PTOs.
      * This is the LAN-relay failure mode -- the phone stops forwarding while
      * the path itself looks alive. */
-    /* Mirrors WLB_PTO_EVICT_THRESH, which is private to the scheduler. */
-    relay->path_send_ctl->ctl_pto_count = 3;
+    relay->path_send_ctl->ctl_pto_count = XQC_PATH_SILENT_PTO_COUNT;
 
     for (int i = 0; i < 32; i++) {
         uint64_t selected = wlb_test_invoke_unpinned(&f);
@@ -1538,7 +1539,7 @@ xqc_test_wlb_unpinned_blackhole_refreshes_topology(void)
  * A path that silently stops delivering while datagrams keep going out on it
  * never gets a PTO: every ack-eliciting packet sent restarts the timer
  * (RFC 9002 Section 6.2.1), so ctl_pto_count stays 0. WLB evicts it once
- * those sends have hidden WLB_PTO_EVICT_THRESH (3) PTO expiries, the third
+ * those sends have hidden XQC_PATH_SILENT_PTO_COUNT (3) PTO expiries, the third
  * coming 7 PTOs after the last progress.
  */
 static xqc_usec_t
@@ -2575,7 +2576,6 @@ wlb_test_reapply_setup(wlb_test_fixture_t *f, const xqc_scheduler_callback_t *st
     wlb_test_add_path(f, 0, 50000, 1024 * 1024, 0);
     f->conn.create_path_count = 1;
     f->conn.active_path_count = 1;
-    f->paths[0].parent_conn = &f->conn;
 #ifdef XQC_PROTECT_POOL_MEM
     f->conn.conn_pool = xqc_create_pool(4096, XQC_FALSE);
 #else
