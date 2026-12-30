@@ -45,7 +45,7 @@ typedef struct {
 } xqc_sim_extra_t;
 
 static const xqc_sim_extra_t xqc_sim_extra[] = {
-    {"handshake", 1026},
+    {"handshake", 27},
 };
 
 #define XQC_SIM_SHOWN_N (sizeof(xqc_sim_shown) / sizeof(xqc_sim_shown[0]))
