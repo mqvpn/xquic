@@ -131,6 +131,18 @@ if(NOT CMAKE_SYSTEM_NAME MATCHES "Windows")
         m dl stdc++ pthread)
 endif()
 
+### deterministic simulation of two endpoints, see tests/sim/README.md ###
+if(NOT CMAKE_SYSTEM_NAME MATCHES "Windows")
+    add_executable(xqc_sim
+        sim/xqc_sim_main.c
+        sim/xqc_sim_scenario.c
+        sim/xqc_sim_host.c
+        sim/xqc_sim_net.c
+        sim/xqc_sim_check.c)
+    target_link_libraries(xqc_sim xquic-static ${SSL_LIB_PATH}
+        m dl stdc++ pthread)
+endif()
+
 
 # build run_tests
 if(HAVE_CUNIT)
@@ -248,12 +260,6 @@ if(HAVE_CUNIT)
     add_executable(run_tests
         ${test_SOURCES}
     )
-
-    # Some pre-existing tests (xqc_masque_test) trigger -Wmaybe-uninitialized
-    # under -O2 on recent GCC; the upstream -Werror would otherwise block the
-    # WLB suite from building. Relax only this target — the library proper
-    # still builds with full warnings-as-errors.
-    target_compile_options(run_tests PRIVATE -Wno-maybe-uninitialized)
 
     if(XQC_ENABLE_MOQ)
         target_compile_definitions(run_tests PRIVATE XQC_ENABLE_MOQ)

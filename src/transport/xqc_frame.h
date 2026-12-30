@@ -9,7 +9,7 @@
 #include <xquic/xquic_typedef.h>
 
 /*
- * draft-smith-quic-receive-ts-01:
+ * draft-smith-quic-receive-ts-01: 
  *   enable ECN counts (if bit 0 is set in Features)
  *   enable Receive Timestamps (if bit 1 is set in Features)
  */
@@ -239,8 +239,7 @@ unsigned int xqc_crypto_frame_header_size(uint64_t offset, size_t length);
 
 /* On XQC_OK the function owns new_frame and may have freed it: do not read it
  * afterwards. On any other return the caller still owns it. */
-xqc_int_t xqc_insert_stream_frame(xqc_connection_t *conn, xqc_stream_t *stream,
-                                  xqc_stream_frame_t *new_frame);
+xqc_int_t xqc_insert_stream_frame(xqc_connection_t *conn, xqc_stream_t *stream, xqc_stream_frame_t *new_frame);
 
 xqc_int_t xqc_process_frames(xqc_connection_t *conn, xqc_packet_in_t *packet_in);
 
@@ -263,14 +262,11 @@ xqc_int_t xqc_process_ack_ext_frame(xqc_connection_t *conn,
 
 xqc_int_t xqc_process_ping_frame(xqc_connection_t *conn, xqc_packet_in_t *packet_in);
 
-xqc_int_t xqc_process_new_conn_id_frame(xqc_connection_t *conn,
-                                        xqc_packet_in_t *packet_in);
+xqc_int_t xqc_process_new_conn_id_frame(xqc_connection_t *conn, xqc_packet_in_t *packet_in);
 
-xqc_int_t xqc_process_retire_conn_id_frame(xqc_connection_t *conn,
-                                           xqc_packet_in_t *packet_in);
+xqc_int_t xqc_process_retire_conn_id_frame(xqc_connection_t *conn, xqc_packet_in_t *packet_in);
 
-xqc_int_t xqc_process_conn_close_frame(xqc_connection_t *conn,
-                                       xqc_packet_in_t *packet_in);
+xqc_int_t xqc_process_conn_close_frame(xqc_connection_t *conn, xqc_packet_in_t *packet_in);
 
 xqc_int_t xqc_process_reset_stream_frame(xqc_connection_t *conn, xqc_packet_in_t *packet_in);
 xqc_int_t xqc_process_reset_stream_with_reset_at(xqc_connection_t *conn,
@@ -278,47 +274,36 @@ xqc_int_t xqc_process_reset_stream_with_reset_at(xqc_connection_t *conn,
 xqc_int_t xqc_process_reset_stream_at_frame(xqc_connection_t *conn,
     xqc_packet_in_t *packet_in);
 
-xqc_int_t xqc_process_stop_sending_frame(xqc_connection_t *conn,
-                                         xqc_packet_in_t *packet_in);
+xqc_int_t xqc_process_stop_sending_frame(xqc_connection_t *conn, xqc_packet_in_t *packet_in);
 
-xqc_int_t xqc_process_data_blocked_frame(xqc_connection_t *conn,
-                                         xqc_packet_in_t *packet_in);
+xqc_int_t xqc_process_data_blocked_frame(xqc_connection_t *conn, xqc_packet_in_t *packet_in);
 
-xqc_int_t xqc_process_stream_data_blocked_frame(xqc_connection_t *conn,
-                                                xqc_packet_in_t *packet_in);
+xqc_int_t xqc_process_stream_data_blocked_frame(xqc_connection_t *conn, xqc_packet_in_t *packet_in);
 
-xqc_int_t xqc_process_streams_blocked_frame(xqc_connection_t *conn,
-                                            xqc_packet_in_t *packet_in);
+xqc_int_t xqc_process_streams_blocked_frame(xqc_connection_t *conn, xqc_packet_in_t *packet_in);
 
 xqc_int_t xqc_process_max_data_frame(xqc_connection_t *conn, xqc_packet_in_t *packet_in);
 
-xqc_int_t xqc_process_max_stream_data_frame(xqc_connection_t *conn,
-                                            xqc_packet_in_t *packet_in);
+xqc_int_t xqc_process_max_stream_data_frame(xqc_connection_t *conn, xqc_packet_in_t *packet_in);
 
-xqc_int_t xqc_process_max_streams_frame(xqc_connection_t *conn,
-                                        xqc_packet_in_t *packet_in);
+xqc_int_t xqc_process_max_streams_frame(xqc_connection_t *conn, xqc_packet_in_t *packet_in);
 
 xqc_int_t xqc_process_new_token_frame(xqc_connection_t *conn, xqc_packet_in_t *packet_in);
 
-xqc_int_t xqc_process_handshake_done_frame(xqc_connection_t *conn,
-                                           xqc_packet_in_t *packet_in);
+xqc_int_t xqc_process_handshake_done_frame(xqc_connection_t *conn, xqc_packet_in_t *packet_in);
 
-xqc_int_t xqc_process_path_challenge_frame(xqc_connection_t *conn,
-                                           xqc_packet_in_t *packet_in);
+xqc_int_t xqc_process_path_challenge_frame(xqc_connection_t *conn, xqc_packet_in_t *packet_in);
 
-xqc_int_t xqc_process_path_response_frame(xqc_connection_t *conn,
-                                          xqc_packet_in_t *packet_in);
+xqc_int_t xqc_process_path_response_frame(xqc_connection_t *conn, xqc_packet_in_t *packet_in);
 
 xqc_int_t xqc_process_ack_mp_frame(xqc_connection_t *conn, xqc_packet_in_t *packet_in);
 
 xqc_int_t xqc_process_path_ack_ecn_frame(xqc_connection_t *conn,
                                          xqc_packet_in_t *packet_in);
 
-xqc_int_t xqc_process_path_abandon_frame(xqc_connection_t *conn,
-                                         xqc_packet_in_t *packet_in);
+xqc_int_t xqc_process_path_abandon_frame(xqc_connection_t *conn, xqc_packet_in_t *packet_in);
 
-xqc_int_t xqc_process_path_status_frame(xqc_connection_t *conn,
-                                        xqc_packet_in_t *packet_in);
+xqc_int_t xqc_process_path_status_frame(xqc_connection_t *conn, xqc_packet_in_t *packet_in);
 
 xqc_int_t xqc_process_datagram_frame(xqc_connection_t *conn, xqc_packet_in_t *packet_in);
 
@@ -326,14 +311,11 @@ xqc_int_t xqc_process_sid_frame(xqc_connection_t *conn, xqc_packet_in_t *packet_
 
 xqc_int_t xqc_process_repair_frame(xqc_connection_t *conn, xqc_packet_in_t *packet_in);
 
-xqc_int_t xqc_process_mp_new_conn_id_frame(xqc_connection_t *conn,
-                                           xqc_packet_in_t *packet_in);
+xqc_int_t xqc_process_mp_new_conn_id_frame(xqc_connection_t *conn, xqc_packet_in_t *packet_in);
 
-xqc_int_t xqc_process_mp_retire_conn_id_frame(xqc_connection_t *conn,
-                                              xqc_packet_in_t *packet_in);
+xqc_int_t xqc_process_mp_retire_conn_id_frame(xqc_connection_t *conn, xqc_packet_in_t *packet_in);
 
-xqc_int_t xqc_process_max_path_id_frame(xqc_connection_t *conn,
-                                        xqc_packet_in_t *packet_in);
+xqc_int_t xqc_process_max_path_id_frame(xqc_connection_t *conn, xqc_packet_in_t *packet_in);
 
 xqc_int_t xqc_process_paths_blocked_frame(xqc_connection_t *conn,
                                           xqc_packet_in_t *packet_in);
