@@ -31,7 +31,6 @@
  */
 static const xqc_sim_defect_t xqc_sim_shown[] = {
     XQC_SIM_COPY_LEAK,
-    XQC_SIM_AMPLIFICATION,
     XQC_SIM_WLB_STALL,
     XQC_SIM_WLB_RESUME,
 #if defined(XQC_ENABLE_FEC) && defined(XQC_ENABLE_XOR)

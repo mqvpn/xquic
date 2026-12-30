@@ -77,7 +77,6 @@ can be enough to hide them: remove them by hand.
 | Defect | What happens |
 | --- | --- |
 | `copy-leak` | A packet that cannot move off a closed path is freed without releasing its original (`xqc_packet_out_on_specific_path()`). The original stays unacknowledged until the connection ends. |
-| `amplification` | Before the client's address is validated, the server sends more than three times the bytes it received (RFC 9000 Section 8.1). mqvpn/xquic#212 fixes it. |
 | `bbr2-pacing` | BBR2 takes a bandwidth of a few bytes per second from a single sample, and the pacing timer then holds the path for up to 30 seconds. A later, higher rate does not shorten the timer. Seed 85 of `blackout` shows it. |
 | `wlb-stall` | After three PTOs on a path, WLB holds every packet without a flow hash. During the handshake and while closing nothing probes that path, so the packets wait without end: the CONNECTION_CLOSE never leaves (mqvpn/xquic#214). A client's anti-deadlock probe can also miss the path whose PTO fired (mqvpn/xquic#194). |
 | `wlb-resume` | With WLB on both ends, one path and `mp_ack_on_any_path`, each end holds back the ACK that the other one waits for, and the connection does not recover after an outage. mqvpn/xquic#216 fixes it. |
