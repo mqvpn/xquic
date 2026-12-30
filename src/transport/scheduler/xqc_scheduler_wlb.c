@@ -1192,12 +1192,12 @@ wlb_minrtt_fallback(xqc_connection_t *conn, xqc_packet_out_t *packet_out,
      * connection whose handshake is confirmed recovers. Before that, the
      * probes are backed off by the time of the third PTO, and a client
      * keeps its PTO count until the server has acknowledged a Handshake
-     * packet (RFC 9002 Appendix A.8): holding delays the handshake, and
-     * can hold the very packets that would complete it. Once the
-     * connection is closing, xqc_conn_shutdown() has stopped the loss
-     * detection timers and nothing probes: the CONNECTION_CLOSE would wait
-     * for the idle timeout. There, the guard applies only while a live path
-     * can take the packet.
+     * packet (RFC 9002 Appendices A.7 and A.8): holding delays the
+     * handshake, and can hold the very packets that would complete it.
+     * Once the connection is closing, xqc_conn_shutdown() has stopped the
+     * loss detection timers and nothing probes: the CONNECTION_CLOSE would
+     * wait for the idle timeout. There, the guard applies only while a live
+     * path can take the packet.
      */
     xqc_bool_t keep_off_blackholed
         = (xqc_conn_is_handshake_confirmed(conn)
