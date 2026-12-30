@@ -3,7 +3,7 @@
 #include "src/http3/xqc_h3_ext_dgram.h"
 #include "src/http3/xqc_h3_conn.h"
 
-void
+void 
 xqc_h3_ext_datagram_read_notify(xqc_connection_t *conn,
     void *user_data, const void *data, size_t data_len, uint64_t recv_time)
 {
@@ -12,7 +12,7 @@ xqc_h3_ext_datagram_read_notify(xqc_connection_t *conn,
         return;
     }
     if (h3c->h3_ext_dgram_callbacks.dgram_read_notify
-        && (h3c->flags & XQC_H3_CONN_FLAG_UPPER_CONN_EXIST))
+        && (h3c->flags & XQC_H3_CONN_FLAG_UPPER_CONN_EXIST)) 
     {
         h3c->h3_ext_dgram_callbacks.dgram_read_notify(h3c, 
                                                       data, data_len, user_data, recv_time);
@@ -20,7 +20,7 @@ xqc_h3_ext_datagram_read_notify(xqc_connection_t *conn,
     }
 }
 
-void
+void 
 xqc_h3_ext_datagram_write_notify(xqc_connection_t *conn,
     void *user_data)
 {
@@ -29,7 +29,7 @@ xqc_h3_ext_datagram_write_notify(xqc_connection_t *conn,
         return;
     }
     if (h3c->h3_ext_dgram_callbacks.dgram_write_notify
-        && (h3c->flags & XQC_H3_CONN_FLAG_UPPER_CONN_EXIST))
+        && (h3c->flags & XQC_H3_CONN_FLAG_UPPER_CONN_EXIST)) 
     {
         h3c->h3_ext_dgram_callbacks.dgram_write_notify(h3c, user_data);
         xqc_log(h3c->log, XQC_LOG_DEBUG, 
@@ -37,7 +37,7 @@ xqc_h3_ext_datagram_write_notify(xqc_connection_t *conn,
     }
 }
 
-xqc_int_t
+xqc_int_t 
 xqc_h3_ext_datagram_lost_notify(xqc_connection_t *conn,
     uint64_t dgram_id, void *user_data)
 {
@@ -47,7 +47,7 @@ xqc_h3_ext_datagram_lost_notify(xqc_connection_t *conn,
         return ret;
     }
     if (h3c->h3_ext_dgram_callbacks.dgram_lost_notify
-        && (h3c->flags & XQC_H3_CONN_FLAG_UPPER_CONN_EXIST))
+        && (h3c->flags & XQC_H3_CONN_FLAG_UPPER_CONN_EXIST)) 
     {
         ret = h3c->h3_ext_dgram_callbacks.dgram_lost_notify(h3c, dgram_id, user_data);
         xqc_log(h3c->log, XQC_LOG_DEBUG, 
@@ -57,7 +57,7 @@ xqc_h3_ext_datagram_lost_notify(xqc_connection_t *conn,
     return ret;
 }
 
-void
+void 
 xqc_h3_ext_datagram_acked_notify(xqc_connection_t *conn,
     uint64_t dgram_id, void *user_data)
 {
@@ -66,7 +66,7 @@ xqc_h3_ext_datagram_acked_notify(xqc_connection_t *conn,
         return;
     }
     if (h3c->h3_ext_dgram_callbacks.dgram_acked_notify
-        && (h3c->flags & XQC_H3_CONN_FLAG_UPPER_CONN_EXIST))
+        && (h3c->flags & XQC_H3_CONN_FLAG_UPPER_CONN_EXIST)) 
     {
         h3c->h3_ext_dgram_callbacks.dgram_acked_notify(h3c, dgram_id, user_data);
         xqc_log(h3c->log, XQC_LOG_DEBUG, 
@@ -84,7 +84,7 @@ xqc_h3_ext_datagram_mss_updated_notify(xqc_connection_t *conn,
         return;
     }
     if (h3c->h3_ext_dgram_callbacks.dgram_mss_updated_notify
-        && (h3c->flags & XQC_H3_CONN_FLAG_UPPER_CONN_EXIST))
+        && (h3c->flags & XQC_H3_CONN_FLAG_UPPER_CONN_EXIST)) 
     {
         h3c->h3_ext_dgram_callbacks.dgram_mss_updated_notify(h3c, mss, user_data);
         xqc_log(h3c->log, XQC_LOG_DEBUG, 
@@ -138,8 +138,8 @@ xqc_h3_ext_datagram_send_check(xqc_h3_conn_t *conn)
     return XQC_OK;
 }
 
-xqc_int_t
-xqc_h3_ext_datagram_send(xqc_h3_conn_t *conn, void *data,
+xqc_int_t 
+xqc_h3_ext_datagram_send(xqc_h3_conn_t *conn, void *data, 
 	size_t data_len, uint64_t *dgram_id, xqc_data_qos_level_t qos_level)
 {
     xqc_int_t ret = xqc_h3_ext_datagram_send_check(conn);
@@ -149,16 +149,16 @@ xqc_h3_ext_datagram_send(xqc_h3_conn_t *conn, void *data,
     return xqc_datagram_send(conn->conn, data, data_len, dgram_id, qos_level);
 }
 
-xqc_int_t
-xqc_h3_ext_datagram_send_multiple(xqc_h3_conn_t *conn,
-    struct iovec *iov, uint64_t *dgram_id_list, size_t iov_size,
+xqc_int_t 
+xqc_h3_ext_datagram_send_multiple(xqc_h3_conn_t *conn, 
+    struct iovec *iov, uint64_t *dgram_id_list, size_t iov_size, 
     size_t *sent_cnt, size_t *sent_bytes, xqc_data_qos_level_t qos_level)
 {
     xqc_int_t ret = xqc_h3_ext_datagram_send_check(conn);
     if (ret != XQC_OK) {
         return ret;
     }
-    return xqc_datagram_send_multiple(conn->conn, iov, dgram_id_list, iov_size,
+    return xqc_datagram_send_multiple(conn->conn, iov, dgram_id_list, iov_size, 
                                       sent_cnt, sent_bytes, qos_level);
 }
 

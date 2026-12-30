@@ -598,6 +598,7 @@ xqc_server_conn_close_notify(xqc_connection_t *conn, const xqc_cid_t *cid,
     xqc_moq_user_session_t *user_session = (xqc_moq_user_session_t *)user_data;
     user_conn_t *user_conn = (user_conn_t *)user_session->data;
     xqc_conn_stats_t stats = xqc_conn_get_stats(ctx.engine, cid);
+    free(stats.paths_info); /* caller-owned, unused here */
     printf("send_count:%u, lost_count:%u, lost_dgram_count:%u, tlp_count:%u, recv_count:%u, srtt:%"PRIu64" early_data_flag:%d, conn_err:%d, ack_info:%s, alpn:%s, fec_recovered:%d\n",
             stats.send_count, stats.lost_count, stats.lost_dgram_count, stats.tlp_count, stats.recv_count, stats.srtt, stats.early_data_flag, stats.conn_err, stats.ack_info, stats.alpn, stats.fec_recover_pkt_cnt);
 
@@ -626,6 +627,7 @@ xqc_server_conn_handshake_finished(xqc_connection_t *conn, void *user_data, void
     xqc_moq_user_session_t *user_session = user_data;
     user_conn_t *user_conn = (user_conn_t *) user_session->data;
     xqc_conn_stats_t stats = xqc_conn_get_stats(ctx.engine, &user_conn->cid);
+    free(stats.paths_info); /* caller-owned, unused here */
     printf("handshake alpn:%s legacy_session:%d\n", stats.alpn,
            user_session->session != NULL);
     if (user_session->session == NULL) {
