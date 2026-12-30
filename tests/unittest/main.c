@@ -1343,6 +1343,8 @@ main(int argc, char *argv[])
                         xqc_test_new_token_frame_saved)
         || !CU_add_test(pSuite, "xqc_test_new_token_frame_without_save_token",
                         xqc_test_new_token_frame_without_save_token)
+        || !CU_add_test(pSuite, "xqc_test_path_response_frame_debug_log",
+                        xqc_test_path_response_frame_debug_log)
         || !CU_add_test(pSuite, "xqc_test_conn_close_reason_truncated",
                         xqc_test_conn_close_reason_truncated)
         || !CU_add_test(pSuite, "xqc_test_conn_close_valid_packet_types",
