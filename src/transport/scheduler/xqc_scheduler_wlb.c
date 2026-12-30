@@ -45,11 +45,10 @@
  *      schedulable path at all.
  *
  * Path eviction and recovery:
- *   A path that is not ACTIVE, is FROZEN, has a socket error, or has reached
- *   WLB_PTO_EVICT_THRESH consecutive PTOs (blackholed) is not schedulable:
- *   it leaves the WRR set and pins to it are dropped.  Flows are also moved
+ *   A path that is not LIVE (xqc_path_health) is not schedulable: it leaves
+ *   the WRR set and pins to it are dropped.  Flows are also moved
  *   off a path whose recent loss reaches WLB_LOSS_EVICT_THRESH
- *   (wlb_flow_expire).  A blackholed path is handed nothing that could be
+ *   (wlb_flow_expire).  A SILENT path is handed nothing that could be
  *   ACKed, so one PING per WLB_EVICTED_PROBE_INTERVAL_US is sent on it as a
  *   probe (wlb_probe_evicted_paths).  When a path returns after a loss,
  *   pins are kept and rebalanced by weight (wlb_recovery_rebalance).  This
@@ -106,7 +105,6 @@
 #define WLB_MAX_PROBE         16      /* linear probe limit */
 #define WLB_FLOW_EXPIRE_US    (60ULL * 1000000)  /* 60 s idle expiry */
 #define WLB_LOSS_EVICT_THRESH 0.02  /* evict flows from paths with loss >= 2% (BBR2+ aligned) */
-#define WLB_PTO_EVICT_THRESH  3    /* evict flows from paths with >= 3 consecutive PTOs (~500ms) */
 #define WLB_NO_PATH_ID UINT64_MAX
 #define WLB_WARMUP_ACK_BYTES  (1024ULL * 1024)
 #define WLB_WARMUP_ACTIVE_US  (3ULL * 1000000)
@@ -307,8 +305,7 @@ wlb_flow_insert(xqc_wlb_scheduler_t *s, uint32_t hash, uint64_t path_id, uint64_
  *
  * Eviction triggers:
  *   1. Idle for > 60 seconds
- *   2. Pinned path is no longer schedulable: removed, not ACTIVE, frozen,
- *      socket error, or blackholed (>= WLB_PTO_EVICT_THRESH PTOs)
+ *   2. Pinned path is removed or no longer LIVE (xqc_path_health)
  *   3. Pinned path loss >= 2% (BBR2+ loss_thresh)
  */
 static void
@@ -333,18 +330,7 @@ wlb_flow_expire(xqc_wlb_scheduler_t *s, uint64_t now_us, xqc_connection_t *conn)
     xqc_path_ctx_t *scan_path;
     xqc_list_for_each_safe(pos, next, &conn->conn_paths_list) {
         scan_path = xqc_list_entry(pos, xqc_path_ctx_t, path_list);
-        if (scan_path->path_state != XQC_PATH_STATE_ACTIVE
-            || scan_path->app_path_status == XQC_APP_PATH_STATUS_FROZEN
-            || (scan_path->path_flag & XQC_PATH_FLAG_SOCKET_ERROR))
-        {
-            continue;
-        }
-        /* Blackholed paths can stay ACTIVE without socket error. Treat a path
-         * with repeated PTOs as unhealthy for recovery-detection purposes. */
-        if (scan_path->path_send_ctl
-            && xqc_send_ctl_get_effective_pto_count(scan_path->path_send_ctl)
-               >= WLB_PTO_EVICT_THRESH)
-        {
+        if (xqc_path_health(scan_path) != XQC_PATH_HEALTH_LIVE) {
             continue;
         }
         active_healthy_paths++;
@@ -466,8 +452,7 @@ wlb_flow_expire(xqc_wlb_scheduler_t *s, uint64_t now_us, xqc_connection_t *conn)
         /* Check pinned path status */
         xqc_path_ctx_t *path = wlb_find_path_ctx(conn, e->path_id);
         if (!path) {
-            /* Path gone or no longer schedulable (wlb_path_schedulable)
-             * → evict immediately */
+            /* Path gone or no longer LIVE → evict immediately */
             e->hash = WLB_FLOW_TOMBSTONE;
             continue;
         }
@@ -480,36 +465,6 @@ wlb_flow_expire(xqc_wlb_scheduler_t *s, uint64_t now_us, xqc_connection_t *conn)
 }
 
 /* ---------- path helpers ---------- */
-
-/* Transport liveness only: the path exists and its socket works. Says
- * nothing about whether it is currently delivering. Both the scheduling
- * predicate and the recovery-probe picker build on this, so a new
- * disqualifier added here cannot be missed by one of them. It CAN be missed
- * by wlb_flow_expire's healthy-path scan and by wlb_minrtt_fallback, which
- * still spell the same conditions out inline -- add it there as well. */
-static xqc_bool_t
-wlb_path_transport_ok(xqc_path_ctx_t *path)
-{
-    return path->path_state == XQC_PATH_STATE_ACTIVE
-           && path->app_path_status != XQC_APP_PATH_STATUS_FROZEN
-           && !(path->path_flag & XQC_PATH_FLAG_SOCKET_ERROR);
-}
-
-/* True once the path has stopped responding for WLB_PTO_EVICT_THRESH
- * consecutive PTOs — evicted from scheduling, eligible for probing. */
-static xqc_bool_t
-wlb_path_blackholed(xqc_path_ctx_t *path)
-{
-    return path->path_send_ctl != NULL
-           && xqc_send_ctl_get_effective_pto_count(path->path_send_ctl)
-              >= WLB_PTO_EVICT_THRESH;
-}
-
-static xqc_bool_t
-wlb_path_schedulable(xqc_path_ctx_t *path)
-{
-    return wlb_path_transport_ok(path) && !wlb_path_blackholed(path);
-}
 
 /**
  * Find a schedulable path context by path_id; NULL if the path is gone or
@@ -526,7 +481,9 @@ wlb_find_path_ctx(xqc_connection_t *conn, uint64_t path_id)
     xqc_path_ctx_t  *path;
     xqc_list_for_each_safe(pos, next, &conn->conn_paths_list) {
         path = xqc_list_entry(pos, xqc_path_ctx_t, path_list);
-        if (path->path_id == path_id && wlb_path_schedulable(path)) {
+        if (path->path_id == path_id
+            && xqc_path_health(path) == XQC_PATH_HEALTH_LIVE)
+        {
             return path;
         }
     }
@@ -708,7 +665,7 @@ wlb_active_paths_match_cache(xqc_wlb_scheduler_t *s, xqc_connection_t *conn)
     xqc_path_ctx_t *path;
     xqc_list_for_each_safe(pos, next, &conn->conn_paths_list) {
         path = xqc_list_entry(pos, xqc_path_ctx_t, path_list);
-        if (!wlb_path_schedulable(path)) {
+        if (xqc_path_health(path) != XQC_PATH_HEALTH_LIVE) {
             continue;
         }
         if (n >= s->n_paths || s->paths[n].path_id != path->path_id) {
@@ -835,7 +792,7 @@ wlb_refresh_paths(xqc_wlb_scheduler_t *s, xqc_connection_t *conn)
     int n = 0;
     xqc_list_for_each_safe(pos, next, &conn->conn_paths_list) {
         path = xqc_list_entry(pos, xqc_path_ctx_t, path_list);
-        if (!wlb_path_schedulable(path)) {
+        if (xqc_path_health(path) != XQC_PATH_HEALTH_LIVE) {
             continue;
         }
         if (n >= WLB_MAX_PATHS) {
@@ -1163,20 +1120,13 @@ wlb_minrtt_fallback(xqc_connection_t *conn, xqc_packet_out_t *packet_out,
     xqc_list_for_each_safe(pos, next, &conn->conn_paths_list) {
         path = xqc_list_entry(pos, xqc_path_ctx_t, path_list);
 
-        if (path->path_state != XQC_PATH_STATE_ACTIVE
-            || path->app_path_status == XQC_APP_PATH_STATUS_FROZEN
-            || (path->path_flag & XQC_PATH_FLAG_SOCKET_ERROR)
+        /*
+         * Keep control/ACK traffic off SILENT paths as well.  WLB routes
+         * po_flow_hash==0 packets via this MinRTT fallback, so letting one
+         * through can stall failover even if app datagrams are re-pinned.
+         */
+        if (xqc_path_health(path) != XQC_PATH_HEALTH_LIVE
             || (reinject && (packet_out->po_path_id == path->path_id)))
-        {
-            continue;
-        }
-
-        /* Keep control/ACK traffic off blackholed paths as well.  WLB routes
-         * po_flow_hash==0 packets via this MinRTT fallback, so omitting the
-         * PTO guard can stall failover even if app datagrams are re-pinned. */
-        if (path->path_send_ctl
-            && xqc_send_ctl_get_effective_pto_count(path->path_send_ctl)
-               >= WLB_PTO_EVICT_THRESH)
         {
             continue;
         }
@@ -1320,7 +1270,7 @@ wlb_probe_evicted_paths(xqc_wlb_scheduler_t *s, xqc_connection_t *conn,
     int n = 0;
     xqc_list_for_each_safe(pos, next, &conn->conn_paths_list) {
         path = xqc_list_entry(pos, xqc_path_ctx_t, path_list);
-        if (!wlb_path_transport_ok(path) || !wlb_path_blackholed(path)) {
+        if (xqc_path_health(path) != XQC_PATH_HEALTH_SILENT) {
             continue;
         }
 
@@ -1478,7 +1428,7 @@ xqc_wlb_scheduler_get_path(void *scheduler,
              * frozen, socket error, or unresponsive for several consecutive
              * PTOs (link down where sendto still succeeds but packets are
              * silently dropped). wlb_find_path_ctx already filters all four
-             * through wlb_path_schedulable, so NULL is the signal; testing
+             * through xqc_path_health, so NULL is the signal; testing
              * ctl_pto_count on the returned path instead could never fire,
              * because a blackholed path never comes back from that lookup.
              * Tombstoning here rather than waiting for the once-a-second
