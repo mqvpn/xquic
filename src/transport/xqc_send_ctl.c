@@ -2683,6 +2683,15 @@ xqc_send_ctl_initial_path_allows(xqc_send_ctl_t   *send_ctl,
     return XQC_FALSE;
 }
 
+void
+xqc_send_ctl_on_short_burst(xqc_send_ctl_t *send_ctl)
+{
+    if (send_ctl->ctl_aal_blocked) {
+        send_ctl->ctl_aal_blocked = XQC_FALSE;
+        xqc_send_ctl_set_loss_detection_timer(send_ctl);
+    }
+}
+
 /*
  * RFC 9000 Sections 8.1, 8.2.1 and 8.2.2: until a server validates the peer
  * address of a new path, it sends to it at most anti_amplification_limit
