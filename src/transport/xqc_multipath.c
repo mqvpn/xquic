@@ -1677,7 +1677,10 @@ xqc_conn_path_metrics_print(xqc_connection_t *conn, xqc_conn_stats_t *stats)
         if (path->path_send_ctl == NULL) {
             continue;
         }
-        if (path->path_state >= XQC_PATH_STATE_ACTIVE && idx < active_count) {
+
+        if (path->path_state >= XQC_PATH_STATE_ACTIVE
+            && idx < active_count)
+        {
             xqc_path_metrics_t *m = &stats->paths_info[idx];
             m->path_id              = path->path_id;
             m->path_pkt_recv_count  = path->path_send_ctl->ctl_recv_count;
@@ -1693,7 +1696,13 @@ xqc_conn_path_metrics_print(xqc_connection_t *conn, xqc_conn_stats_t *stats)
             m->path_bytes_in_flight = path->path_send_ctl->ctl_bytes_in_flight;
             m->path_est_bw          = xqc_send_ctl_get_est_bw(path->path_send_ctl);
             m->path_pacing_rate     = xqc_send_ctl_get_pacing_rate(path->path_send_ctl);
-            m->path_lost_count      = path->path_send_ctl->ctl_lost_count;
+            /*
+             * the packets loss detection declared lost on this path (RFC
+             * 9002 Section 6.1), DATAGRAMs, which are not sent again,
+             * included: ctl_lost_count counts the retransmissions sent on
+             * the path instead
+             */
+            m->path_lost_count = path->path_send_ctl->ctl_lost_pkts_number;
             m->path_state           = path->path_state;
             if (path->path_send_ctl->ctl_cong_callback
                 && path->path_send_ctl->ctl_cong_callback->xqc_cong_ctl_get_cwnd)
@@ -1703,11 +1712,10 @@ xqc_conn_path_metrics_print(xqc_connection_t *conn, xqc_conn_stats_t *stats)
             }
 
             if (path->app_path_status == XQC_APP_PATH_STATUS_STANDBY) {
-                stats->standby_path_app_bytes +=
-                    path->path_send_ctl->ctl_app_bytes_send + path->path_send_ctl->ctl_app_bytes_recv;
+                stats->standby_path_app_bytes += path->path_send_ctl->ctl_app_bytes_send + path->path_send_ctl->ctl_app_bytes_recv;
             }
-            stats->total_app_bytes +=
-                path->path_send_ctl->ctl_app_bytes_send + path->path_send_ctl->ctl_app_bytes_recv;
+
+            stats->total_app_bytes += path->path_send_ctl->ctl_app_bytes_send + path->path_send_ctl->ctl_app_bytes_recv;
             idx++;
         }
     }
@@ -1742,8 +1750,9 @@ xqc_request_path_metrics_print(xqc_connection_t *conn, xqc_h3_stream_t *h3_strea
             uint64_t send_bytes = hm->path_send_bytes;
             uint64_t recv_bytes = hm->path_recv_bytes;
 
-            hm->path_srtt = path->path_send_ctl != NULL
-                            ? path->path_send_ctl->ctl_srtt : 0;
+            hm->path_srtt
+                = path->path_send_ctl != NULL ? path->path_send_ctl->ctl_srtt
+                                              : 0;
             hm->path_app_status = path->app_path_status;
 
             if (send_bytes > 0 || recv_bytes > 0) {

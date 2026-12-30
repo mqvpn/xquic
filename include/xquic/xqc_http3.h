@@ -1065,8 +1065,8 @@ xqc_int_t xqc_h3_ext_datagram_send(xqc_h3_conn_t *conn, void *data,
  *         0 success
  */
 XQC_EXPORT_PUBLIC_API
-xqc_int_t xqc_h3_ext_datagram_send_multiple(xqc_h3_conn_t *conn,
-    struct iovec *iov, uint64_t *dgram_id_list, size_t iov_size,
+xqc_int_t xqc_h3_ext_datagram_send_multiple(xqc_h3_conn_t *conn, 
+    struct iovec *iov, uint64_t *dgram_id_list, size_t iov_size, 
     size_t *sent_cnt, size_t *sent_bytes,
     xqc_data_qos_level_t qos_level);
 

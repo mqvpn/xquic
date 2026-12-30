@@ -32,8 +32,9 @@
  *      WLB_STEADY_FLOOR_PCT afterwards -- so a new or recovering path always
  *      carries enough payload to be measured (wlb_normalize_weights).
  *   4. Distribute packets with smooth weighted round robin (wlb_wrr_select).
- *      Weights are recomputed at round boundaries (wlb_start_round) and
- *      immediately when the set of schedulable paths changes.
+ *      Weights are recomputed at round boundaries (wlb_start_round),
+ *      immediately when the set of schedulable paths changes, and for each
+ *      rebalance pass after a path returns.
  *   5. Pin inner TCP flows to paths via hash table to prevent TCP
  *      reordering.  The pin target comes from a second smooth WRR over the
  *      same weights that ignores cwnd (wlb_pick_pin_path), so the packet
@@ -191,6 +192,7 @@ typedef struct {
     int                  force_refresh_paths; /* path set changed: rebuild WRR cache */
     uint64_t             rebalance_at_us;   /* next rebalance pass is due */
     unsigned             rebalance_left;    /* passes still to run */
+    uint64_t             weights_at_us;     /* weights last computed */
     uint64_t             returned_path_id;  /* path that returned */
     uint64_t             last_evicted_probe_us;
     uint64_t             next_evicted_probe_path; /* round-robin cursor */
@@ -688,7 +690,8 @@ wlb_compute_goodput_weight(wlb_path_weight_t *entry, xqc_path_ctx_t *path,
  *  quantum to every sendable path. The selected path subtracts the total
  *  sendable quantum. Goodput weights are refreshed at round boundaries --
  *  every max(WLB_QUANTUM_TOTAL, n_paths) payload opportunities, see
- *  wlb_start_round -- and whenever the schedulable path set changes.
+ *  wlb_start_round -- whenever the schedulable path set changes, and for
+ *  each rebalance pass (wlb_recovery_rebalance).
  * ================================================================ */
 
 /**
@@ -860,6 +863,7 @@ wlb_refresh_paths(xqc_wlb_scheduler_t *s, xqc_connection_t *conn)
     if (n > 0) {
         wlb_normalize_weights(s, raw_weights);
     }
+    s->weights_at_us = now_us;
 
     if (old != NULL) {
         xqc_free(old);
@@ -992,6 +996,17 @@ wlb_recovery_rebalance(xqc_wlb_scheduler_t *s, xqc_connection_t *conn,
 
     if (s->rebalance_left == 0 || now_us < s->rebalance_at_us) {
         return;
+    }
+
+    /* The passes are spaced out for the returned path to be measured, so
+     * each one weighs the paths afresh. The weights are otherwise computed
+     * once a round, and a light flow takes longer than the gap between two
+     * passes to end one: the pass would judge the returned path by the
+     * weight it had at the previous pass, before it carried the flow that
+     * pass gave it or let it keep. */
+    if (s->weights_at_us < s->rebalance_at_us) {
+        wlb_refresh_paths(s, conn);
+        wlb_start_round(s);
     }
 
     for (int j = 0; j < s->n_paths; j++) {
