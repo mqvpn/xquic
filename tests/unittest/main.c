@@ -580,6 +580,15 @@ main(int argc, char *argv[])
         || !CU_add_test(pSuite, "xqc_test_conn_open_path_perf_class", xqc_test_conn_open_path_perf_class)
         || !CU_add_test(pSuite, "xqc_test_conn_closed_path_leaves_path_list", xqc_test_conn_closed_path_leaves_path_list)
         || !CU_add_test(pSuite, "xqc_test_conn_closed_path_still_counted", xqc_test_conn_closed_path_still_counted)
+        || !CU_add_test(pSuite,
+                        "xqc_test_conn_path_metrics_count_lost_datagram",
+                        xqc_test_conn_path_metrics_count_lost_datagram)
+        || !CU_add_test(pSuite,
+                        "xqc_test_conn_path_metrics_count_loss_on_losing_path",
+                        xqc_test_conn_path_metrics_count_loss_on_losing_path)
+        || !CU_add_test(pSuite,
+                        "xqc_test_conn_path_metrics_skip_lost_pmtud_probe",
+                        xqc_test_conn_path_metrics_skip_lost_pmtud_probe)
         || !CU_add_test(pSuite, "xqc_test_key_update_old_key_retention",
                         xqc_test_key_update_old_key_retention)
         || !CU_add_test(pSuite, "xqc_test_key_update_ack_on_any_path",
@@ -2224,6 +2233,8 @@ main(int argc, char *argv[])
         || !CU_add_test(pSuite, "xqc_test_wlb_recovery_lossy_return_gets_no_flow", xqc_test_wlb_recovery_lossy_return_gets_no_flow)
         || !CU_add_test(pSuite, "xqc_test_wlb_recovery_return_keeps_repinned_flow", xqc_test_wlb_recovery_return_keeps_repinned_flow)
         || !CU_add_test(pSuite, "xqc_test_wlb_recovery_queued_return_sheds_flow", xqc_test_wlb_recovery_queued_return_sheds_flow)
+        || !CU_add_test(pSuite, "xqc_test_wlb_recovery_light_flow_keeps_drained_return", xqc_test_wlb_recovery_light_flow_keeps_drained_return)
+        || !CU_add_test(pSuite, "xqc_test_wlb_recovery_light_flow_leaves_queued_return", xqc_test_wlb_recovery_light_flow_leaves_queued_return)
         || !CU_add_test(pSuite, "xqc_test_wlb_single_path_does_not_pin", xqc_test_wlb_single_path_does_not_pin)
         || !CU_add_test(pSuite, "xqc_test_wlb_new_path_detected_without_expire_throttle", xqc_test_wlb_new_path_detected_without_expire_throttle)
         || !CU_add_test(pSuite, "xqc_test_wlb_reinject_bypasses_pin", xqc_test_wlb_reinject_bypasses_pin)
