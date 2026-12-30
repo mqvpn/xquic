@@ -259,6 +259,7 @@ set(
     TRANSPORT_SOURCES
     "src/transport/xqc_engine.c"
     "src/transport/xqc_conn.c"
+    "src/transport/xqc_conn_pmtud.c"
     "src/transport/xqc_client.c"
     "src/transport/xqc_cid.c"
     "src/transport/xqc_packet_parser.c"

@@ -1981,6 +1981,22 @@ main(int argc, char *argv[])
                         xqc_test_pmtud_ack_spill_losses_make_path_suspect)
         || !CU_add_test(pSuite, "xqc_test_pmtud_smaller_spill_ack_keeps_larger_loss",
                         xqc_test_pmtud_smaller_spill_ack_keeps_larger_loss)
+        || !CU_add_test(pSuite,
+                        "xqc_test_pmtud_blackhole_inflight_probe_and_dgram",
+                        xqc_test_pmtud_blackhole_inflight_probe_and_dgram)
+        || !CU_add_test(pSuite, "xqc_test_pmtud_blackhole_inflight_stream",
+                        xqc_test_pmtud_blackhole_inflight_stream)
+        || !CU_add_test(pSuite, "xqc_test_pmtud_loss_mixed_before_first_rtt",
+                        xqc_test_pmtud_loss_mixed_before_first_rtt)
+        || !CU_add_test(pSuite, "xqc_test_pmtud_loss_blackhole_cancels_retry",
+                        xqc_test_pmtud_loss_blackhole_cancels_retry)
+        || !CU_add_test(pSuite, "xqc_test_pmtud_loss_outage_keeps_retry",
+                        xqc_test_pmtud_loss_outage_keeps_retry)
+        || !CU_add_test(pSuite,
+                        "xqc_test_pmtud_loss_disabled_with_probe_outstanding",
+                        xqc_test_pmtud_loss_disabled_with_probe_outstanding)
+        || !CU_add_test(pSuite, "xqc_test_pmtud_loss_suspect_during_scan",
+                        xqc_test_pmtud_loss_suspect_during_scan)
         || !CU_add_test(pSuite, "xqc_test_quiet_standby_rule",
                         xqc_test_quiet_standby_rule)
         || !CU_add_test(pSuite, "xqc_test_two_backups_not_quiet_without_primary",
