@@ -17,18 +17,18 @@
 #include <winsock2.h>
 #include <ws2tcpip.h>
 #else
-#  include <sys/socket.h>
-#  include <arpa/inet.h>
+#include <sys/socket.h>
+#include <arpa/inet.h>
 #endif
 
 #if defined(__SSE2__)
 // SSE2
-#  include <emmintrin.h>
-#  define XQC_ON_x86
+#include <emmintrin.h>
+#define XQC_ON_x86
 #elif defined(__ARM_NEON__) || defined(__ARM_NEON)
 // NEON
-#  include <arm_neon.h>
-#  define XQC_ON_ARM
+#include <arm_neon.h>
+#define XQC_ON_ARM
 #endif
 
 #ifdef __cplusplus
@@ -39,7 +39,10 @@ extern "C" {
 /**
  * @brief engine type definition
  */
-typedef enum { XQC_ENGINE_SERVER = 0, XQC_ENGINE_CLIENT = 1 } xqc_engine_type_t;
+typedef enum {
+    XQC_ENGINE_SERVER   = 0,
+    XQC_ENGINE_CLIENT   = 1
+} xqc_engine_type_t;
 
 
 /**
@@ -47,22 +50,22 @@ typedef enum { XQC_ENGINE_SERVER = 0, XQC_ENGINE_CLIENT = 1 } xqc_engine_type_t;
  */
 typedef enum xqc_proto_version_s {
     /** placeholder */
-    XQC_IDRAFT_INIT_VER = 0,
+    XQC_IDRAFT_INIT_VER         = 0,
 
     /** former version of QUIC RFC 9000 */
-    XQC_VERSION_V1 = 1,
+    XQC_VERSION_V1              = 1,
 
     /** IETF Draft-29 */
-    XQC_IDRAFT_VER_29 = 2,
+    XQC_IDRAFT_VER_29           = 2,
 
     /** Special version for version negotiation. */
-    XQC_IDRAFT_VER_NEGOTIATION = 3,
+    XQC_IDRAFT_VER_NEGOTIATION  = 3,
 
     /** max value of proto value. */
-    XQC_VERSION_MAX = 4
+    XQC_VERSION_MAX             = 4
 } xqc_proto_version_t;
 
-#define XQC_SUPPORT_VERSION_MAX 64
+#define XQC_SUPPORT_VERSION_MAX         64
 
 
 #define XQC_TLS_CIPHERS \
@@ -70,24 +73,24 @@ typedef enum xqc_proto_version_s {
 #define XQC_TLS_GROUPS "P-256:X25519:P-384:P-521"
 
 
-#define XQC_RESET_TOKEN_MAX_KEY_LEN 256
+#define XQC_RESET_TOKEN_MAX_KEY_LEN     256
 
-#define XQC_TOKEN_MAX_KEY_VERSION 4
-#define XQC_TOKEN_VERSION_MASK    3
-#define XQC_TOKEN_MAX_KEY_LEN     256
+#define XQC_TOKEN_MAX_KEY_VERSION       4
+#define XQC_TOKEN_VERSION_MASK          3
+#define XQC_TOKEN_MAX_KEY_LEN           256
 /**
  * the max message count of iovec in sendmmsg
  */
-#define XQC_MAX_SEND_MSG_ONCE 32
+#define XQC_MAX_SEND_MSG_ONCE           32
 
-#define XQC_INITIAL_PATH_ID 0
+#define XQC_INITIAL_PATH_ID             0
 
-#define XQC_DGRAM_RETX_ASKED_BY_APP 1
+#define XQC_DGRAM_RETX_ASKED_BY_APP     1
 
-#define XQC_CO_MAX_NUM     16
-#define XQC_CO_STR_MAX_LEN (5 * XQC_CO_MAX_NUM)
+#define XQC_CO_MAX_NUM                  16
+#define XQC_CO_STR_MAX_LEN              (5 * XQC_CO_MAX_NUM)
 
-#define XQC_FEC_MAX_SCHEME_NUM 5
+#define XQC_FEC_MAX_SCHEME_NUM          5
 
 
 /**
@@ -119,7 +122,7 @@ typedef void (*xqc_set_event_timer_pt)(xqc_usec_t wake_after, void *engine_user_
  * cid_buf with random bytes
  */
 typedef ssize_t (*xqc_cid_generate_pt)(const xqc_cid_t *ori_cid, uint8_t *cid_buf,
-                                       size_t cid_buflen, void *engine_user_data);
+    size_t cid_buflen, void *engine_user_data);
 
 /**
  * @brief engine secret log callback. will only be effective when build with
@@ -129,8 +132,7 @@ typedef ssize_t (*xqc_cid_generate_pt)(const xqc_cid_t *ori_cid, uint8_t *cid_bu
  * triggered multiple times during handshake. keylog could be used in wireshark to parse
  * QUIC packets
  */
-typedef void (*xqc_eng_keylog_pt)(const xqc_cid_t *scid, const char *line,
-                                  void *engine_user_data);
+typedef void (*xqc_eng_keylog_pt)(const xqc_cid_t *scid, const char *line, void *engine_user_data);
 
 /**
  * @brief tls secret log callback. will only be effective when build with XQC_PRINT_SECRET
@@ -154,8 +156,7 @@ typedef struct xqc_log_callbacks_s {
      * EVENT_IMPORTANCE_SELECTED importance is set, some event log will output log by
      * xqc_log_write_err callback.
      */
-    void (*xqc_log_write_err)(xqc_log_level_t lvl, const void *buf, size_t size,
-                              void *engine_user_data);
+    void (*xqc_log_write_err)(xqc_log_level_t lvl, const void *buf, size_t size, void *engine_user_data);
 
     /**
      * statistic log callback function
@@ -163,8 +164,7 @@ typedef struct xqc_log_callbacks_s {
      * this function will be triggered when write XQC_LOG_REPORT or XQC_LOG_STATS level
      * logs. mainly when connection close, stream close.
      */
-    void (*xqc_log_write_stat)(xqc_log_level_t lvl, const void *buf, size_t size,
-                               void *engine_user_data);
+    void (*xqc_log_write_stat)(xqc_log_level_t lvl, const void *buf, size_t size, void *engine_user_data);
 
     /**
      * qlog event callback function
@@ -176,8 +176,7 @@ typedef struct xqc_log_callbacks_s {
      * EVENT_IMPORTANCE_REMOVED exits, because the last qlog draft remove some qlog event,
      * but the current qvis tool still need them.
      */
-    void (*xqc_qlog_event_write)(qlog_event_importance_t imp, const void *buf,
-                                 size_t size, void *engine_user_data);
+    void (*xqc_qlog_event_write)(qlog_event_importance_t imp, const void *buf, size_t size, void *engine_user_data);
 
 } xqc_log_callbacks_t;
 
@@ -193,7 +192,7 @@ typedef struct xqc_log_callbacks_s {
  * @return negative for refuse connection. 0 for accept
  */
 typedef int (*xqc_server_accept_pt)(xqc_engine_t *engine, xqc_connection_t *conn,
-                                    const xqc_cid_t *cid, void *user_data);
+    const xqc_cid_t *cid, void *user_data);
 
 /**
  * @brief connection refused callback. corresponding to xqc_server_accept_pt callback
@@ -204,7 +203,7 @@ typedef int (*xqc_server_accept_pt)(xqc_engine_t *engine, xqc_connection_t *conn
  * @param user_data the user_data parameter of connection
  */
 typedef void (*xqc_server_refuse_pt)(xqc_engine_t *engine, xqc_connection_t *conn,
-                                     const xqc_cid_t *cid, void *user_data);
+    const xqc_cid_t *cid, void *user_data);
 
 /**
  * @brief engine can't find connection related to input udp packet, and return a
@@ -216,10 +215,9 @@ typedef void (*xqc_server_refuse_pt)(xqc_engine_t *engine, xqc_connection_t *con
  * parameter of xqc_engine_packet_process
  */
 typedef ssize_t (*xqc_stateless_reset_pt)(const unsigned char *buf, size_t size,
-                                          const struct sockaddr *peer_addr,
-                                          socklen_t peer_addrlen,
-                                          const struct sockaddr *local_addr,
-                                          socklen_t local_addrlen, void *user_data);
+    const struct sockaddr *peer_addr, socklen_t peer_addrlen,
+    const struct sockaddr *local_addr, socklen_t local_addrlen,
+    void *user_data);
 
 /**
  * @brief connection closing notify callback function.
@@ -237,20 +235,19 @@ typedef ssize_t (*xqc_stateless_reset_pt)(const unsigned char *buf, size_t size,
  * between xquic transport connection and application
  */
 typedef xqc_int_t (*xqc_conn_closing_notify_pt)(xqc_connection_t *conn,
-                                                const xqc_cid_t *cid, xqc_int_t err_code,
-                                                void *conn_user_data);
+    const xqc_cid_t *cid, xqc_int_t err_code, void *conn_user_data);
 
 
 /**
  * @brief general callback function definition for connection create and close
- *
+ * 
  * @param conn_user_data the user_data which will be used in callback functions
  * between xquic transport connection and application
  * @param conn_proto_data the user_data which will be used in callback functions
  * between xquic transport connection and application-layer-protocol
  */
 typedef int (*xqc_conn_notify_pt)(xqc_connection_t *conn, const xqc_cid_t *cid,
-                                  void *conn_user_data, void *conn_proto_data);
+    void *conn_user_data, void *conn_proto_data);
 
 /**
  * @brief QUIC connection token callback. REQUIRED for client.
@@ -264,13 +261,12 @@ typedef int (*xqc_conn_notify_pt)(xqc_connection_t *conn, const xqc_cid_t *cid,
  * the key
  */
 typedef void (*xqc_save_token_pt)(const unsigned char *token, uint32_t token_len,
-                                  void *conn_user_data);
+    void *conn_user_data);
 
 /**
  * @brief general type of session ticket and transport parameter callback function
  */
-typedef void (*xqc_save_string_pt)(const char *data, size_t data_len,
-                                   void *conn_user_data);
+typedef void (*xqc_save_string_pt)(const char *data, size_t data_len, void *conn_user_data);
 
 /**
  * @brief session ticket callback function
@@ -300,7 +296,7 @@ typedef xqc_save_string_pt xqc_save_trans_param_pt;
  * TLS stack has both sent a Finished message and verified the peer's Finished message
  */
 typedef void (*xqc_handshake_finished_pt)(xqc_connection_t *conn, void *conn_user_data,
-                                          void *conn_proto_data);
+    void *conn_proto_data);
 
 /**
  * @brief PING acked callback function.
@@ -311,8 +307,7 @@ typedef void (*xqc_handshake_finished_pt)(xqc_connection_t *conn, void *conn_use
  * is lost. xquic might send PING frames  will not trigger this callback
  */
 typedef void (*xqc_conn_ping_ack_notify_pt)(xqc_connection_t *conn, const xqc_cid_t *cid,
-                                            void *ping_user_data, void *conn_user_data,
-                                            void *conn_proto_data);
+    void *ping_user_data, void *conn_user_data, void *conn_proto_data);
 
 /**
  * @brief cid update callback function.
@@ -327,10 +322,8 @@ typedef void (*xqc_conn_ping_ack_notify_pt)(xqc_connection_t *conn, const xqc_ci
  * @param new_cid cid that would be used
  * @param conn_user_data connection level user_data
  */
-typedef void (*xqc_conn_update_cid_notify_pt)(xqc_connection_t *conn,
-                                              const xqc_cid_t *retire_cid,
-                                              const xqc_cid_t *new_cid,
-                                              void *conn_user_data);
+typedef void (*xqc_conn_update_cid_notify_pt)(xqc_connection_t *conn, const xqc_cid_t *retire_cid,
+    const xqc_cid_t *new_cid, void *conn_user_data);
 
 /**
  * @brief client certificate verify callback
@@ -340,7 +333,7 @@ typedef void (*xqc_conn_update_cid_notify_pt)(xqc_connection_t *conn,
  * @return 0 for success, -1 for verify failed and xquic will close the connection
  */
 typedef int (*xqc_cert_verify_pt)(const unsigned char *certs[], const size_t cert_len[],
-                                  size_t certs_len, void *conn_user_data);
+    size_t certs_len, void *conn_user_data);
 
 /**
  * @brief client certificate rejected notify, for the library-side verification
@@ -365,8 +358,7 @@ typedef void (*xqc_cert_verify_failed_notify_pt)(int x509_err,
  * @param conn connection handler
  * @param conn_user_data connection level user_data
  */
-typedef void (*xqc_conn_peer_addr_changed_nofity_pt)(xqc_connection_t *conn,
-                                                     void *conn_user_data);
+typedef void (*xqc_conn_peer_addr_changed_nofity_pt)(xqc_connection_t *conn, void *conn_user_data);
 
 
 /**
@@ -378,16 +370,14 @@ typedef void (*xqc_conn_peer_addr_changed_nofity_pt)(xqc_connection_t *conn,
  * @param path_id id of path
  * @param conn_user_data connection level user_data
  */
-typedef void (*xqc_path_peer_addr_changed_nofity_pt)(xqc_connection_t *conn,
-                                                     uint64_t path_id,
-                                                     void *conn_user_data);
+typedef void (*xqc_path_peer_addr_changed_nofity_pt)(xqc_connection_t *conn, uint64_t path_id, void *conn_user_data);
 
 
 /**
  * @brief return value of xqc_socket_write_pt and xqc_send_mmsg_pt callback function
  */
-#define XQC_SOCKET_ERROR  -1
-#define XQC_SOCKET_EAGAIN -2
+#define XQC_SOCKET_ERROR                -1
+#define XQC_SOCKET_EAGAIN               -2
 
 /**
  * @brief writing data callback function
@@ -403,8 +393,7 @@ typedef void (*xqc_path_peer_addr_changed_nofity_pt)(xqc_connection_t *conn,
  * xqc_conn_continue_send function when socket write event is ready
  */
 typedef ssize_t (*xqc_socket_write_pt)(const unsigned char *buf, size_t size,
-                                       const struct sockaddr *peer_addr,
-                                       socklen_t peer_addrlen, void *conn_user_data);
+    const struct sockaddr *peer_addr, socklen_t peer_addrlen, void *conn_user_data);
 
 /**
  * @brief sendmmsg callback function. the implementation of this shall send data with
@@ -423,8 +412,7 @@ typedef ssize_t (*xqc_socket_write_pt)(const unsigned char *buf, size_t size,
  * packet, as xquic can't find a connection
  */
 typedef ssize_t (*xqc_send_mmsg_pt)(const struct iovec *msg_iov, unsigned int vlen,
-                                    const struct sockaddr *peer_addr,
-                                    socklen_t peer_addrlen, void *conn_user_data);
+    const struct sockaddr *peer_addr, socklen_t peer_addrlen, void *conn_user_data);
 
 
 /**
@@ -438,10 +426,9 @@ typedef ssize_t (*xqc_send_mmsg_pt)(const struct iovec *msg_iov, unsigned int vl
  * @param peer_addrlen peer address length
  * @param cb_user_data user_data of xqc_conn_pkt_filter_callback_pt
  */
-typedef ssize_t (*xqc_conn_pkt_filter_callback_pt)(const unsigned char *buf, size_t size,
-                                                   const struct sockaddr *peer_addr,
-                                                   socklen_t peer_addrlen,
-                                                   void *cb_user_data);
+typedef ssize_t (*xqc_conn_pkt_filter_callback_pt)(const unsigned char *buf,
+    size_t size, const struct sockaddr *peer_addr, socklen_t peer_addrlen,
+    void *cb_user_data);
 
 
 /**
@@ -454,16 +441,16 @@ typedef ssize_t (*xqc_conn_pkt_filter_callback_pt)(const unsigned char *buf, siz
  * @param conn_user_data user_data of connection
  */
 typedef void (*xqc_conn_ready_to_create_path_notify_pt)(const xqc_cid_t *scid,
-                                                        void *conn_user_data);
+    void *conn_user_data);
 
 /**
  * @brief get chain certs and key by sin
  */
-typedef xqc_int_t (*xqc_conn_cert_cb_pt)(const char *sni, void **chain, void **crt,
-                                         void **key, void *user_data);
+typedef xqc_int_t (*xqc_conn_cert_cb_pt)(const char *sni,
+    void **chain, void **crt, void **key, void *user_data);
 
-typedef void (*xqc_conn_ssl_msg_cb_pt)(int msg_type, const void *msg, size_t msg_len,
-                                       void *user_data);
+typedef void (*xqc_conn_ssl_msg_cb_pt)(int msg_type, 
+    const void *msg, size_t msg_len, void *user_data);
 
 /**
  * @brief to determine whether to send a retry packet
@@ -472,7 +459,7 @@ typedef void (*xqc_conn_ssl_msg_cb_pt)(int msg_type, const void *msg, size_t msg
  * while judging the condition
  */
 typedef int (*xqc_conn_retry_packet_pt)(xqc_engine_t *engine, xqc_connection_t *conn,
-                                        const xqc_cid_t *cid, void *user_data);
+    const xqc_cid_t *cid, void *user_data);
 
 /**
  * @brief multi-path create callback function
@@ -482,8 +469,8 @@ typedef int (*xqc_conn_retry_packet_pt)(xqc_engine_t *engine, xqc_connection_t *
  * @param path_id id of path
  * @param conn_user_data user_data of connection
  */
-typedef int (*xqc_path_created_notify_pt)(xqc_connection_t *conn, const xqc_cid_t *scid,
-                                          uint64_t path_id, void *conn_user_data);
+typedef int (*xqc_path_created_notify_pt)(xqc_connection_t *conn,
+    const xqc_cid_t *scid, uint64_t path_id, void *conn_user_data);
 
 /**
  * @brief multi-path remove path callback function.
@@ -496,11 +483,11 @@ typedef int (*xqc_path_created_notify_pt)(xqc_connection_t *conn, const xqc_cid_
  * @param conn_user_data user_data of connection
  */
 typedef void (*xqc_path_removed_notify_pt)(const xqc_cid_t *scid, uint64_t path_id,
-                                           void *conn_user_data);
+    void *conn_user_data);
 
 typedef enum {
-    XQC_PATH_DEGRADE = 0,
-    XQC_PATH_RECOVERY = 1,
+    XQC_PATH_DEGRADE     = 0,
+    XQC_PATH_RECOVERY    = 1,
 } xqc_path_status_change_type_t;
 
 
@@ -520,9 +507,10 @@ typedef enum {
  * ready to write Warning: server's user_data is what passed in xqc_engine_packet_process
  * when send a reset packet
  */
-typedef ssize_t (*xqc_socket_write_ex_pt)(uint64_t path_id, const unsigned char *buf,
-                                          size_t size, const struct sockaddr *peer_addr,
-                                          socklen_t peer_addrlen, void *conn_user_data);
+typedef ssize_t (*xqc_socket_write_ex_pt)(uint64_t path_id,
+    const unsigned char *buf, size_t size,
+    const struct sockaddr *peer_addr, socklen_t peer_addrlen,
+    void *conn_user_data);
 
 /**
  * @brief multi-path write socket callback function with sendmmsg
@@ -540,10 +528,10 @@ typedef ssize_t (*xqc_socket_write_ex_pt)(uint64_t path_id, const unsigned char 
  * ready to write Warning: server's user_data is what passed in xqc_engine_packet_process
  * when send a reset packet
  */
-typedef ssize_t (*xqc_send_mmsg_ex_pt)(uint64_t path_id, const struct iovec *msg_iov,
-                                       unsigned int vlen,
-                                       const struct sockaddr *peer_addr,
-                                       socklen_t peer_addrlen, void *conn_user_data);
+typedef ssize_t (*xqc_send_mmsg_ex_pt)(uint64_t path_id,
+    const struct iovec *msg_iov, unsigned int vlen,
+    const struct sockaddr *peer_addr, socklen_t peer_addrlen,
+    void *conn_user_data);
 
 
 /**
@@ -555,7 +543,8 @@ typedef ssize_t (*xqc_send_mmsg_ex_pt)(uint64_t path_id, const struct iovec *msg
  * server
  * @return 0 for success, -1 for failure
  */
-typedef xqc_int_t (*xqc_stream_notify_pt)(xqc_stream_t *stream, void *strm_user_data);
+typedef xqc_int_t (*xqc_stream_notify_pt)(xqc_stream_t *stream,
+    void *strm_user_data);
 
 /**
  * @brief stream closing callback function, this will be triggered when some
@@ -568,8 +557,8 @@ typedef xqc_int_t (*xqc_stream_notify_pt)(xqc_stream_t *stream, void *strm_user_
  * server
  * @return 0 for success, -1 for failure
  */
-typedef void (*xqc_stream_closing_notify_pt)(xqc_stream_t *stream, xqc_int_t err_code,
-                                             void *strm_user_data);
+typedef void (*xqc_stream_closing_notify_pt)(xqc_stream_t *stream,
+    xqc_int_t err_code, void *strm_user_data);
 
 /**
  * Report a received STOP_SENDING error. Retransmissions can repeat this
@@ -588,9 +577,8 @@ typedef void (*xqc_stream_stop_sending_notify_pt)(xqc_stream_t *stream,
  * @param data_len the length of the delivered data
  * @param dgram_recv_ts the unix timestamp when the datagram is received from socket
  */
-typedef void (*xqc_datagram_read_notify_pt)(xqc_connection_t *conn, void *user_data,
-                                            const void *data, size_t data_len,
-                                            uint64_t unix_ts);
+typedef void (*xqc_datagram_read_notify_pt)(xqc_connection_t *conn,
+    void *user_data, const void *data, size_t data_len, uint64_t unix_ts);
 
 /**
  * @brief the callback API to notify application that datagrams can be sent
@@ -598,51 +586,52 @@ typedef void (*xqc_datagram_read_notify_pt)(xqc_connection_t *conn, void *user_d
  * @param conn the connection handle
  * @param user_data the dgram_data set by xqc_datagram_set_user_data
  */
-typedef void (*xqc_datagram_write_notify_pt)(xqc_connection_t *conn, void *user_data);
+typedef void (*xqc_datagram_write_notify_pt)(xqc_connection_t *conn,
+    void *user_data);
 
 /**
  * @brief the callback API to notify application that a datagram is declared lost.
- *
+ * 
  * However, the datagram could also be acknowledged later, as the underlying
  * loss detection is not fully accurate. Applications should handle this type of
- * spurious loss. The return value indicates how this lost datagram is
- * handled by the QUIC stack. NOTE, if the QUIC stack replicates the datagram
- * (e.g. reinjection or retransmission), this callback can be triggered
- * multiple times for a dgram_id.
- *
+ * spurious loss. The return value indicates how this lost datagram is 
+ * handled by the QUIC stack. NOTE, if the QUIC stack replicates the datagram 
+ * (e.g. reinjection or retransmission), this callback can be triggered 
+ * multiple times for a dgram_id. 
+ * 
  * @param conn the connection handle
  * @param user_data the dgram_data set by xqc_datagram_set_user_data
  * @param dgram_id the id of the lost datagram
- * @return 0: the stack will not retransmit the packet;
+ * @return 0: the stack will not retransmit the packet; 
  *         XQC_DGRAM_RETX_ASKED_BY_APP (1): the stack will retransmit the packet;
  *         others are ignored by the QUIC stack.
  */
 typedef xqc_int_t (*xqc_datagram_lost_notify_pt)(xqc_connection_t *conn,
-                                                 uint64_t dgram_id, void *user_data);
+    uint64_t dgram_id, void *user_data);
 
 /**
  * @brief the callback API to notify application that a datagram is acked. Note,
  * for every unique dgram_id, this callback will be only called once.
- *
+ * 
  * @param conn the connection handle
  * @param user_data the dgram_data set by xqc_datagram_set_user_data
  * @param dgram_id the id of the acked datagram
  */
-typedef void (*xqc_datagram_acked_notify_pt)(xqc_connection_t *conn, uint64_t dgram_id,
-                                             void *user_data);
+typedef void (*xqc_datagram_acked_notify_pt)(xqc_connection_t *conn,
+    uint64_t dgram_id, void *user_data);
 
 
 /**
- * @brief the callback to notify application the MSS of QUIC datagrams. Note,
- * the MSS of QUIC datagrams will never shrink. If the MSS is zero, it
+ * @brief the callback to notify application the MSS of QUIC datagrams. Note, 
+ * the MSS of QUIC datagrams will never shrink. If the MSS is zero, it 
  * means this connection does not support sending QUIC datagrams.
- *
+ * 
  * @param conn the connection handle
  * @param user_data the dgram_data set by xqc_datagram_set_user_data
  * @param mss the MSS of QUIC datagrams
  */
-typedef void (*xqc_datagram_mss_updated_notify_pt)(xqc_connection_t *conn, size_t mss,
-                                                   void *user_data);
+typedef void (*xqc_datagram_mss_updated_notify_pt)(xqc_connection_t *conn,
+    size_t mss, void *user_data);
 
 
 /**
@@ -682,61 +671,61 @@ typedef struct xqc_transport_callbacks_s {
      * NOTICE: this is the headmost callback trigger by xquic, the user_data of
      * server_accept is what was passed into xqc_engine_packet_process
      */
-    xqc_server_accept_pt server_accept;
+    xqc_server_accept_pt            server_accept;
 
     /**
      * connection refused by xquic. REQUIRED only for server
      */
-    xqc_server_refuse_pt server_refuse;
+    xqc_server_refuse_pt            server_refuse;
 
     /** stateless reset callback */
-    xqc_stateless_reset_pt stateless_reset;
+    xqc_stateless_reset_pt          stateless_reset;
 
     /**
      * write socket callback, ALTERNATIVE with write_mmsg
      */
-    xqc_socket_write_pt write_socket;
+    xqc_socket_write_pt             write_socket;
 
     /**
      * write socket with send_mmsg callback, ALTERNATIVE with write_socket
      */
-    xqc_send_mmsg_pt write_mmsg;
+    xqc_send_mmsg_pt                write_mmsg;
 
     /**
      * write socket callback, ALTERNATIVE with write_mmsg
      */
-    xqc_socket_write_ex_pt write_socket_ex;
+    xqc_socket_write_ex_pt          write_socket_ex;
 
     /**
      * write socket with send_mmsg callback, ALTERNATIVE with write_socket
      */
-    xqc_send_mmsg_ex_pt write_mmsg_ex;
+    xqc_send_mmsg_ex_pt             write_mmsg_ex;
 
     /**
      * QUIC connection cid update callback, REQUIRED for both server and client
      */
-    xqc_conn_update_cid_notify_pt conn_update_cid_notify;
+    xqc_conn_update_cid_notify_pt   conn_update_cid_notify;
 
     /**
      * QUIC token callback. REQUIRED for client
      */
-    xqc_save_token_pt save_token;
+    xqc_save_token_pt               save_token;
 
     /**
      * tls session ticket callback. REQUIRED for client
      */
-    xqc_save_session_pt save_session_cb;
+    xqc_save_session_pt             save_session_cb;
 
     /**
      * QUIC transport parameter callback. REQUIRED for client
      */
-    xqc_save_trans_param_pt save_tp_cb;
+    xqc_save_trans_param_pt         save_tp_cb;
 
     /**
      * tls certificate verify callback. OPTIONAL for client. Without it, a
      * certificate chain that fails verification is always rejected
      */
-    xqc_cert_verify_pt cert_verify_cb;
+    xqc_cert_verify_pt              cert_verify_cb;
 
     /**
      * multi-path available callback. REQUIRED for client if multi-path is needed
@@ -746,45 +735,45 @@ typedef struct xqc_transport_callbacks_s {
     /**
      * path create callback function. REQUIRED for server if multi-path is needed
      */
-    xqc_path_created_notify_pt path_created_notify;
+    xqc_path_created_notify_pt      path_created_notify;
 
     /**
      * path remove callback function. REQUIRED both for client and server if multi-path is
      * needed
      */
-    xqc_path_removed_notify_pt path_removed_notify;
+    xqc_path_removed_notify_pt      path_removed_notify;
 
     /**
      * connection closing callback function. OPTIONAL for both client and server
      */
-    xqc_conn_closing_notify_pt conn_closing;
+    xqc_conn_closing_notify_pt      conn_closing;
 
     /**
      * QUIC connection peer addr changed callback, REQUIRED for server.
      */
-    xqc_conn_peer_addr_changed_nofity_pt conn_peer_addr_changed_notify;
+    xqc_conn_peer_addr_changed_nofity_pt    conn_peer_addr_changed_notify;
 
     /**
      * QUIC path peer addr changed callback, REQUIRED for server.
      */
-    xqc_path_peer_addr_changed_nofity_pt path_peer_addr_changed_notify;
+    xqc_path_peer_addr_changed_nofity_pt    path_peer_addr_changed_notify;
 
     /**
      * @brief cert callback
      */
-    xqc_conn_cert_cb_pt conn_cert_cb;
+    xqc_conn_cert_cb_pt                     conn_cert_cb;
 
-    xqc_conn_ssl_msg_cb_pt conn_ssl_msg_cb;
+    xqc_conn_ssl_msg_cb_pt                  conn_ssl_msg_cb;
     /**
      * @brief check the conditions to send retry packet
      */
-    xqc_conn_retry_packet_pt conn_retry_packet_condition_check;
+    xqc_conn_retry_packet_pt                conn_retry_packet_condition_check;
     /**
      * @brief server send packet before server accept the connection.
      * for example, retry packet is sent when the application layer connection has not
      * been established,
      */
-    xqc_socket_write_pt conn_send_packet_before_accept;
+    xqc_socket_write_pt                     conn_send_packet_before_accept;
 
     /**
      * library-side certificate rejection notify. OPTIONAL for client
@@ -807,7 +796,7 @@ typedef struct xqc_conn_callbacks_s {
      * return 0 for success, -1 for failure, e.g. malloc error, on which xquic will close
      * connection
      */
-    xqc_conn_notify_pt conn_create_notify;
+    xqc_conn_notify_pt                  conn_create_notify;
 
     /**
      * connection close notify. REQUIRED for both client and server
@@ -815,23 +804,23 @@ typedef struct xqc_conn_callbacks_s {
      * this function will be invoked after QUIC connection is closed. user can free
      * application level context created in conn_create_notify callback function
      */
-    xqc_conn_notify_pt conn_close_notify;
+    xqc_conn_notify_pt                  conn_close_notify;
 
     /**
      * handshake complete callback. OPTIONAL for client and server
      */
-    xqc_handshake_finished_pt conn_handshake_finished;
+    xqc_handshake_finished_pt           conn_handshake_finished;
 
     /**
      * active PING acked callback. OPTIONAL for both client and server
      */
-    xqc_conn_ping_ack_notify_pt conn_ping_acked;
+    xqc_conn_ping_ack_notify_pt         conn_ping_acked;
 
 } xqc_conn_callbacks_t;
 
 
 /**
- * @brief QUIC layer stream callback functions
+ * @brief QUIC layer stream callback functions 
  */
 typedef struct xqc_stream_callbacks_s {
     /**
@@ -840,7 +829,7 @@ typedef struct xqc_stream_callbacks_s {
      * this will be triggered when QUIC stream data is ready for read. application layer
      * could read data when xqc_stream_recv interface.
      */
-    xqc_stream_notify_pt stream_read_notify;
+    xqc_stream_notify_pt            stream_read_notify;
 
     /**
      * @brief stream write callback function. REQUIRED for both client and server
@@ -849,7 +838,7 @@ typedef struct xqc_stream_callbacks_s {
      * data. if this callback function is triggered, applications can continue to send the
      * rest data.
      */
-    xqc_stream_notify_pt stream_write_notify;
+    xqc_stream_notify_pt            stream_write_notify;
 
     /**
      * @brief stream create callback function. REQUIRED for server, OPTIONAL for client.
@@ -857,7 +846,7 @@ typedef struct xqc_stream_callbacks_s {
      * this will be triggered when QUIC stream is created. applications can create its own
      * stream context in this callback function.
      */
-    xqc_stream_notify_pt stream_create_notify;
+    xqc_stream_notify_pt            stream_create_notify;
 
     /**
      * @brief stream close callback function. REQUIRED for both server and client.
@@ -867,14 +856,14 @@ typedef struct xqc_stream_callbacks_s {
      * connection is closed. Applications can free the context which was created in
      * stream_create_notify here.
      */
-    xqc_stream_notify_pt stream_close_notify;
+    xqc_stream_notify_pt            stream_close_notify;
 
     /**
      * @brief stream reset callback function. OPTIONAL for both server and client
-     *
+     * 
      * this function will be triggered when a RESET_STREAM frame is received.
      */
-    xqc_stream_closing_notify_pt stream_closing_notify;
+    xqc_stream_closing_notify_pt    stream_closing_notify;
 
     /**
      * Report a received STOP_SENDING with its application error. Duplicate
@@ -896,7 +885,7 @@ typedef struct xqc_datagram_callbacks_s {
      * this will be triggered when a QUIC datagram is received. application layer could
      * read data from the arguments of this callback.
      */
-    xqc_datagram_read_notify_pt datagram_read_notify;
+    xqc_datagram_read_notify_pt         datagram_read_notify;
 
     /**
      * @brief datagram write callback function. REQUIRED for both client and server if
@@ -906,23 +895,23 @@ typedef struct xqc_datagram_callbacks_s {
      * be blocked or send part of the data. if this callback function is triggered,
      * applications can continue to send the rest data.
      */
-    xqc_datagram_write_notify_pt datagram_write_notify;
+    xqc_datagram_write_notify_pt        datagram_write_notify;
 
     /**
      * @brief datagram acked callback function. OPTIONAL for server and client.
      *
-     * this will be triggered when a QUIC packet containing a DATAGRAM frame is acked.
+     * this will be triggered when a QUIC packet containing a DATAGRAM frame is acked. 
      */
-    xqc_datagram_acked_notify_pt datagram_acked_notify;
+    xqc_datagram_acked_notify_pt        datagram_acked_notify;
 
     /**
      * @brief datagram lost callback function. OPTIONAL for server and client.
      *
-     * this will be triggered when a QUIC packet containing a DATAGRAM frame is lost.
+     * this will be triggered when a QUIC packet containing a DATAGRAM frame is lost. 
      */
-    xqc_datagram_lost_notify_pt datagram_lost_notify;
+    xqc_datagram_lost_notify_pt         datagram_lost_notify;
 
-    xqc_datagram_mss_updated_notify_pt datagram_mss_updated_notify;
+    xqc_datagram_mss_updated_notify_pt  datagram_mss_updated_notify;
 
 } xqc_datagram_callbacks_t;
 
@@ -932,30 +921,31 @@ typedef struct xqc_datagram_callbacks_s {
  * implement these callback functions and register ALP with xqc_engine_register_alpn
  */
 typedef struct xqc_app_proto_callbacks_s {
-    /**
-     * @brief QUIC connection callback functions for Application-Layer-Protocol
-     */
-    xqc_conn_callbacks_t conn_cbs;
 
     /**
-     * @brief QUIC stream callback functions
+     * @brief QUIC connection callback functions for Application-Layer-Protocol 
      */
-    xqc_stream_callbacks_t stream_cbs;
+    xqc_conn_callbacks_t        conn_cbs;
 
     /**
-     *  @brief QUIC datagram callback functions
+     * @brief QUIC stream callback functions 
      */
-    xqc_datagram_callbacks_t dgram_cbs;
+    xqc_stream_callbacks_t      stream_cbs;
+
+    /**
+     *  @brief QUIC datagram callback functions 
+     */
+    xqc_datagram_callbacks_t    dgram_cbs;
 
 } xqc_app_proto_callbacks_t;
 
 typedef enum {
     XQC_DATA_QOS_HIGHEST = 1,
-    XQC_DATA_QOS_HIGH = 2,
-    XQC_DATA_QOS_MEDIUM = 3,
-    XQC_DATA_QOS_NORMAL = 4,
-    XQC_DATA_QOS_LOW = 5,
-    XQC_DATA_QOS_LOWEST = 6,
+    XQC_DATA_QOS_HIGH	 = 2,
+    XQC_DATA_QOS_MEDIUM  = 3,
+    XQC_DATA_QOS_NORMAL  = 4,
+    XQC_DATA_QOS_LOW     = 5,
+    XQC_DATA_QOS_LOWEST  = 6,
     XQC_DATA_QOS_PROBING = 7,
 } xqc_data_qos_level_t;
 
@@ -963,43 +953,43 @@ typedef enum {
  * @brief congestion control algorithm parameters
  */
 typedef struct xqc_cc_params_s {
-    uint32_t customize_on;
+    uint32_t    customize_on;
     /** BBRv3 uses a fixed initial window of 10 x 1200 bytes. */
-    uint32_t init_cwnd;
-    uint32_t min_cwnd;
-    uint32_t expect_bw;
-    uint32_t max_expect_bw;
-    uint8_t bbr_enable_lt_bw;
-    uint8_t bbr_ignore_app_limit;
-    uint32_t cc_optimization_flags;
+    uint32_t    init_cwnd;
+    uint32_t    min_cwnd;
+    uint32_t    expect_bw;
+    uint32_t    max_expect_bw;
+    uint8_t     bbr_enable_lt_bw;
+    uint8_t     bbr_ignore_app_limit;
+    uint32_t    cc_optimization_flags;
     /** 0 < delta <= delta_max, default 0.05, ->0 = more throughput-oriented */
-    double copa_delta_base;
+    double      copa_delta_base; 
     /** 0 < delta_max <= 1.0, default 0.5 */
-    double copa_delta_max;
-    /**
+    double      copa_delta_max;
+    /** 
      * 1.0 <= delta_ai_unit, default 1.0, greater values mean more aggressive
      * when Copa competes with loss-based CCAs.
      */
-    double copa_delta_ai_unit;
+    double      copa_delta_ai_unit;
 } xqc_cc_params_t;
 
 /**
  * @brief multipath scheduler algorithm parameters
  */
 typedef struct xqc_scheduler_params_u {
-    uint64_t rtt_us_thr_high;
-    uint64_t rtt_us_thr_low;
-    uint64_t bw_Bps_thr;
-    double loss_percent_thr_high;
-    double loss_percent_thr_low;
-    uint32_t pto_cnt_thr;
+    uint64_t    rtt_us_thr_high;
+    uint64_t    rtt_us_thr_low;
+    uint64_t    bw_Bps_thr;
+    double      loss_percent_thr_high;
+    double      loss_percent_thr_low;
+    uint32_t    pto_cnt_thr;
 } xqc_scheduler_params_t;
 
 /**
  * @brief FEC schemes type enum
  */
 typedef enum {
-    XQC_REED_SOLOMON_CODE = 8,
+    XQC_REED_SOLOMON_CODE  = 8,
     XQC_XOR_CODE = 11,
     XQC_PACKET_MASK_CODE = 12,
 } xqc_fec_schemes_e;
@@ -1009,40 +999,43 @@ typedef enum {
     XQC_FEC_MP_USE_STB = 1,
 } xqc_fec_mp_mode_e;
 
-typedef enum { XQC_FEC_RANDOM_TBL = 0, XQC_FEC_BURST_TBL = 1 } xqc_fec_tbl_mode_e;
+typedef enum {
+    XQC_FEC_RANDOM_TBL  = 0,
+    XQC_FEC_BURST_TBL   = 1    
+} xqc_fec_tbl_mode_e;
 
 /**
  * @brief FEC parameters on connection settings
  */
 typedef struct xqc_fec_params_s {
     /** code rate represents the source symbol percents in total symbols */
-    float fec_code_rate;
+    float                   fec_code_rate;
     /** element bit size of current fec finite filed */
-    xqc_int_t fec_ele_bit_size;
+    xqc_int_t               fec_ele_bit_size;
     /** frame type that should be protected by fec */
-    uint64_t fec_protected_frames;
+    uint64_t                fec_protected_frames;
     /** maximum number of block that current host can store */
-    uint64_t fec_max_window_size;
+    uint64_t                fec_max_window_size;
     /** (B) maximum symbol number of each block */
-    uint64_t fec_max_symbol_num_per_block;
+    uint64_t                fec_max_symbol_num_per_block;
     /** fec specific mp mode */
-    xqc_fec_mp_mode_e fec_mp_mode;
+    xqc_fec_mp_mode_e       fec_mp_mode;
 
-    xqc_bool_t fec_log_on;
+    xqc_bool_t              fec_log_on;
 
-    xqc_int_t fec_encoder_schemes_num;
-    xqc_int_t fec_decoder_schemes_num;
+    xqc_int_t               fec_encoder_schemes_num;
+    xqc_int_t               fec_decoder_schemes_num;
     /** fec schemes supported by current host as encoder */
-    xqc_fec_schemes_e fec_encoder_schemes[XQC_FEC_MAX_SCHEME_NUM];
+    xqc_fec_schemes_e       fec_encoder_schemes[XQC_FEC_MAX_SCHEME_NUM];
     /** fec schemes supported by current host as decoder */
-    xqc_fec_schemes_e fec_decoder_schemes[XQC_FEC_MAX_SCHEME_NUM];
+    xqc_fec_schemes_e       fec_decoder_schemes[XQC_FEC_MAX_SCHEME_NUM];
 
     /** final fec scheme as encoder after negotiation */
-    xqc_fec_schemes_e fec_encoder_scheme;
+    xqc_fec_schemes_e       fec_encoder_scheme;
     /** final fec scheme as decoder after negotiation */
-    xqc_fec_schemes_e fec_decoder_scheme;
-    xqc_flag_t fec_blk_log_mod;
-    xqc_fec_tbl_mode_e fec_packet_mask_mode;
+    xqc_fec_schemes_e       fec_decoder_scheme;
+    xqc_flag_t              fec_blk_log_mod;
+    xqc_fec_tbl_mode_e      fec_packet_mask_mode;
 } xqc_fec_params_t;
 
 /**
@@ -1054,8 +1047,7 @@ typedef struct xqc_congestion_control_callback_s {
 
     /** Callback on connection initialization, support for passing in congestion algorithm
      * parameters */
-    void (*xqc_cong_ctl_init)(void *cong_ctl, xqc_send_ctl_t *ctl_ctx,
-                              xqc_cc_params_t cc_params);
+    void (*xqc_cong_ctl_init)(void *cong_ctl, xqc_send_ctl_t *ctl_ctx, xqc_cc_params_t cc_params);
 
     /** Callback when packet loss is detected, reduce congestion window according to
      * algorithm */
@@ -1084,8 +1076,7 @@ typedef struct xqc_congestion_control_callback_s {
     void (*xqc_cong_ctl_on_ack_multiple_pkts)(void *cong_ctl, xqc_sample_t *sampler);
 
     /** initialize bbr */
-    void (*xqc_cong_ctl_init_bbr)(void *cong_ctl, xqc_sample_t *sampler,
-                                  xqc_cc_params_t cc_params);
+    void (*xqc_cong_ctl_init_bbr)(void *cong_ctl, xqc_sample_t *sampler, xqc_cc_params_t cc_params);
 
     /** get pacing rate */
     uint32_t (*xqc_cong_ctl_get_pacing_rate)(void *cong_ctl);
@@ -1130,30 +1121,27 @@ typedef enum xqc_scheduler_path_event_e {
 
 typedef enum xqc_scheduler_conn_event_e {
     XQC_SCHED_EVENT_CONN_ROUND_START = 0,
-    XQC_SCHED_EVENT_CONN_ROUND_FIN = 1,
+    XQC_SCHED_EVENT_CONN_ROUND_FIN   = 1,
 } xqc_scheduler_conn_event_t;
 
 /**
  * @brief multipath scheduler callbacks
  */
 typedef struct xqc_scheduler_callback_s {
+
     size_t (*xqc_scheduler_size)(void);
 
-    void (*xqc_scheduler_init)(void *scheduler, xqc_log_t *log,
-                               xqc_scheduler_params_t *params);
+    void (*xqc_scheduler_init)(void *scheduler, xqc_log_t *log, xqc_scheduler_params_t *params);
 
-    xqc_path_ctx_t *(*xqc_scheduler_get_path)(void *scheduler, xqc_connection_t *conn,
-                                              xqc_packet_out_t *packet_out,
-                                              int check_cwnd, int reinject,
-                                              xqc_bool_t *cc_blocked);
+    xqc_path_ctx_t * (*xqc_scheduler_get_path)(void *scheduler,
+        xqc_connection_t *conn, xqc_packet_out_t *packet_out,
+        int check_cwnd, int reinject, xqc_bool_t *cc_blocked);
 
-    void (*xqc_scheduler_handle_path_event)(void *scheduler, xqc_path_ctx_t *path,
-                                            xqc_scheduler_path_event_t event,
-                                            void *event_arg);
+    void (*xqc_scheduler_handle_path_event)(void *scheduler, 
+        xqc_path_ctx_t *path, xqc_scheduler_path_event_t event, void *event_arg);
 
-    void (*xqc_scheduler_handle_conn_event)(void *scheduler, xqc_connection_t *conn,
-                                            xqc_scheduler_conn_event_t event,
-                                            void *event_arg);
+    void (*xqc_scheduler_handle_conn_event)(void *scheduler, 
+        xqc_connection_t *conn, xqc_scheduler_conn_event_t event, void *event_arg);
 
     /**
      * Optional. Invoked when a packet carrying application payload (STREAM
@@ -1174,8 +1162,7 @@ typedef struct xqc_scheduler_callback_s {
 
 XQC_EXPORT_PUBLIC_API XQC_EXTERN const xqc_scheduler_callback_t xqc_minrtt_scheduler_cb;
 XQC_EXPORT_PUBLIC_API XQC_EXTERN const xqc_scheduler_callback_t xqc_backup_scheduler_cb;
-XQC_EXPORT_PUBLIC_API XQC_EXTERN const xqc_scheduler_callback_t
-    xqc_backup_fec_scheduler_cb;
+XQC_EXPORT_PUBLIC_API XQC_EXTERN const xqc_scheduler_callback_t xqc_backup_fec_scheduler_cb;
 XQC_EXPORT_PUBLIC_API XQC_EXTERN const xqc_scheduler_callback_t xqc_rap_scheduler_cb;
 XQC_EXPORT_PUBLIC_API XQC_EXTERN const xqc_scheduler_callback_t xqc_wlb_scheduler_cb;
 #ifdef XQC_ENABLE_MP_INTEROP
@@ -1214,12 +1201,13 @@ xqc_int_t xqc_conn_reapply_settings(xqc_connection_t *conn,
                                     uint32_t fields);
 
 typedef enum {
-    XQC_REINJ_UNACK_AFTER_SCHED = 1 << 0,
-    XQC_REINJ_UNACK_BEFORE_SCHED = 1 << 1,
-    XQC_REINJ_UNACK_AFTER_SEND = 1 << 2,
+    XQC_REINJ_UNACK_AFTER_SCHED   = 1 << 0,
+    XQC_REINJ_UNACK_BEFORE_SCHED  = 1 << 1,
+    XQC_REINJ_UNACK_AFTER_SEND    = 1 << 2,
 } xqc_reinjection_mode_t;
 
 typedef struct xqc_reinj_ctl_callback_s {
+
     size_t (*xqc_reinj_ctl_size)(void);
 
     void (*xqc_reinj_ctl_init)(void *reinj_ctl, xqc_connection_t *conn);
@@ -1228,8 +1216,7 @@ typedef struct xqc_reinj_ctl_callback_s {
 
     void (*xqc_reinj_ctl_reset)(void *reinj_ctl, void *qoe_info);
 
-    xqc_bool_t (*xqc_reinj_ctl_can_reinject)(void *reinj_ctl, xqc_packet_out_t *po,
-                                             xqc_reinjection_mode_t mode);
+    xqc_bool_t (*xqc_reinj_ctl_can_reinject)(void *reinj_ctl, xqc_packet_out_t *po, xqc_reinjection_mode_t mode);
 
 } xqc_reinj_ctl_callback_t;
 
@@ -1239,14 +1226,10 @@ XQC_EXPORT_PUBLIC_API XQC_EXTERN const xqc_reinj_ctl_callback_t xqc_dgram_reinj_
 
 typedef struct xqc_fec_code_callback_s {
     void (*xqc_fec_init)(xqc_connection_t *conn);
-    xqc_int_t (*xqc_fec_encode)(xqc_connection_t *conn, unsigned char *unit_data,
-                                size_t un_size, unsigned char **outputs,
+    xqc_int_t (*xqc_fec_encode)(xqc_connection_t *conn, unsigned char *unit_data, size_t un_size, unsigned char **outputs,
                                 uint8_t fec_bm_mode);
-    xqc_int_t (*xqc_fec_decode)(xqc_connection_t *conn,
-                                unsigned char **recovered_symbols_buff, size_t *size,
-                                xqc_int_t block_idx);
-    xqc_int_t (*xqc_fec_decode_one)(xqc_connection_t *conn,
-                                    unsigned char *recovered_symbols_buff,
+    xqc_int_t (*xqc_fec_decode)(xqc_connection_t *conn, unsigned char **recovered_symbols_buff, size_t *size, xqc_int_t block_idx);
+    xqc_int_t (*xqc_fec_decode_one)(xqc_connection_t *conn, unsigned char *recovered_symbols_buff,
                                     xqc_int_t block_id, xqc_int_t symbol_idx);
     void (*xqc_fec_init_one)(xqc_connection_t *conn, uint8_t bm_idx);
 } xqc_fec_code_callback_t;
@@ -1264,40 +1247,40 @@ typedef struct xqc_config_s {
     xqc_log_level_t cfg_log_level;
 
     /** enable log based on event or not, non-zero for enable, 0 for not */
-    xqc_flag_t cfg_log_event;
+    xqc_flag_t      cfg_log_event;
 
     /** qlog event importance */
     qlog_event_importance_t cfg_qlog_importance;
 
     /** print timestamp in log or not, non-zero for print, 0 for not */
-    xqc_flag_t cfg_log_timestamp;
+    xqc_flag_t      cfg_log_timestamp;
 
     /** print level name in log or not, non-zero for print, 0 for not */
-    xqc_flag_t cfg_log_level_name;
+    xqc_flag_t      cfg_log_level_name;
 
     /** connection memory pool size, which will be used for congestion control */
-    size_t conn_pool_size;
+    size_t          conn_pool_size;
 
     /** bucket size of stream hash table in xqc_connection_t */
-    size_t streams_hash_bucket_size;
+    size_t          streams_hash_bucket_size;
 
     /** bucket size of connection hash table in engine */
-    size_t conns_hash_bucket_size;
+    size_t          conns_hash_bucket_size;
 
     /** capacity of connection priority queue in engine */
-    size_t conns_active_pq_capacity;
+    size_t          conns_active_pq_capacity;
 
     /** capacity of wakeup connection priority queue in engine */
-    size_t conns_wakeup_pq_capacity;
+    size_t          conns_wakeup_pq_capacity;
 
     /** supported quic version list, actually draft-29 and quic-v1 is supported */
-    uint32_t support_version_list[XQC_SUPPORT_VERSION_MAX];
+    uint32_t        support_version_list[XQC_SUPPORT_VERSION_MAX];
 
     /** supported quic version count */
-    uint32_t support_version_count;
+    uint32_t        support_version_count;
 
     /** default connection id length */
-    uint8_t cid_len;
+    uint8_t         cid_len;
 
     /**
      * only for server, whether server will negotiate cid with client. non-zero for
@@ -1307,11 +1290,11 @@ typedef struct xqc_config_s {
      * NOTICE: if length of client's original DCID is not equal to cid_len, server will
      * always generate its own cid, despite of the enable of cid negotiation.
      */
-    uint8_t cid_negotiate;
+    uint8_t         cid_negotiate;
 
     /** used to generate stateless reset token */
-    char reset_token_key[XQC_RESET_TOKEN_MAX_KEY_LEN];
-    size_t reset_token_keylen;
+    char            reset_token_key[XQC_RESET_TOKEN_MAX_KEY_LEN];
+    size_t          reset_token_keylen;
 
     /**
      * sendmmsg switch. non-zero for enable, 0 for disable.
@@ -1322,28 +1305,28 @@ typedef struct xqc_config_s {
      * creating engine. if write_mmsg is NULL and sendmmsg_on is non-zero,
      * xqc_engine_create will fail
      */
-    int sendmmsg_on;
+    int             sendmmsg_on;
 
     /**
      * @brief enable h3 ext (default: 0)
-     *
+     * 
      */
-    uint8_t enable_h3_ext;
+    uint8_t         enable_h3_ext;
 
     /**
-     * @brief manually call mainlogic after stream/request send
-     *
+     * @brief manually call mainlogic after stream/request send      
+     * 
      */
-    uint8_t manually_triggered_send;
+    uint8_t         manually_triggered_send;
 
     /** for warning when the number of elements in one bucket exceeds the value of
      * hash_conflict_threshold*/
-    uint32_t hash_conflict_threshold;
+    uint32_t        hash_conflict_threshold;
 
     /* used to encrypt token */
-    unsigned char token_key_list[XQC_TOKEN_MAX_KEY_VERSION][XQC_TOKEN_MAX_KEY_LEN];
-    uint16_t tk_len_list[XQC_TOKEN_MAX_KEY_VERSION];
-    uint8_t cur_tk_index; /* current used token key version */
+    unsigned char   token_key_list[XQC_TOKEN_MAX_KEY_VERSION][XQC_TOKEN_MAX_KEY_LEN];
+    uint16_t        tk_len_list[XQC_TOKEN_MAX_KEY_VERSION];
+    uint8_t         cur_tk_index; /* current used token key version */
 } xqc_config_t;
 
 
@@ -1352,24 +1335,24 @@ typedef struct xqc_config_s {
  */
 typedef struct xqc_engine_callback_s {
     /** timer callback for event loop */
-    xqc_set_event_timer_pt set_event_timer;
+    xqc_set_event_timer_pt          set_event_timer;
 
     /** write log file callback, REQUIRED */
-    xqc_log_callbacks_t log_callbacks;
+    xqc_log_callbacks_t             log_callbacks;
 
     /** custom cid generator, OPTIONAL for server */
-    xqc_cid_generate_pt cid_generate_cb;
+    xqc_cid_generate_pt             cid_generate_cb;
 
     /** tls secret callback, OPTIONAL */
-    xqc_eng_keylog_pt keylog_cb;
+    xqc_eng_keylog_pt               keylog_cb;
 
-    /** get realtime timestamp callback function. if not set, xquic will get timestamp
+    /** get realtime timestamp callback function. if not set, xquic will get timestamp with inner
+       function xqc_now, which relies on gettimeofday */
+    xqc_timestamp_pt                realtime_ts;
+
+    /** get monotonic increasing timestamp callback function. if not set, xquic will get timestamp
        with inner function xqc_now, which relies on gettimeofday */
-    xqc_timestamp_pt realtime_ts;
-
-    /** get monotonic increasing timestamp callback function. if not set, xquic will get
-       timestamp with inner function xqc_now, which relies on gettimeofday */
-    xqc_timestamp_pt monotonic_ts;
+    xqc_timestamp_pt                monotonic_ts;
 
 } xqc_engine_callback_t;
 
@@ -1378,25 +1361,25 @@ typedef struct xqc_engine_callback_s {
  */
 typedef struct xqc_engine_ssl_config_s {
     /** private key file for server */
-    char *private_key_file;
+    char       *private_key_file;
     /** certificate file for server */
-    char *cert_file;
-    char *ciphers;
-    char *groups;
+    char       *cert_file;
+    char       *ciphers;
+    char       *groups;
 
     /** session lifetime in second */
-    uint32_t session_timeout;
+    uint32_t    session_timeout;
     /** session ticket key for server */
-    char *session_ticket_key_data;
-    /** session ticket key length for server */
-    size_t session_ticket_key_len;
+    char       *session_ticket_key_data;
+    /** session ticket key length for server */ 
+    size_t      session_ticket_key_len;
 
 } xqc_engine_ssl_config_t;
 
 
 typedef enum {
-    XQC_TLS_CERT_FLAG_NEED_VERIFY = 1 << 0,
-    XQC_TLS_CERT_FLAG_ALLOW_SELF_SIGNED = 1 << 1,
+    XQC_TLS_CERT_FLAG_NEED_VERIFY        = 1 << 0,
+    XQC_TLS_CERT_FLAG_ALLOW_SELF_SIGNED  = 1 << 1,
     /**
      * delegate the whole certificate decision to cert_verify_cb: the callback
      * receives the chain exactly as the peer presented it (leaf first) on
@@ -1411,19 +1394,23 @@ typedef enum {
 } xqc_cert_verify_flag_e;
 
 typedef enum {
-    XQC_RED_NOT_USE = 0,
-    XQC_RED_SET_CLOSE = 1,
+    XQC_RED_NOT_USE             = 0,
+    XQC_RED_SET_CLOSE           = 1,
 } xqc_dgram_red_setting_e;
 
 typedef enum {
-    XQC_PMTUD_DISABLE = 0,
-    XQC_PMTUD_ENABLE_CLIENT = 1 << 0,
-    XQC_PMTUD_ENABLE_SERVER = 1 << 1,
-    XQC_PMTUD_ENABLE_MASK = XQC_PMTUD_ENABLE_CLIENT | XQC_PMTUD_ENABLE_SERVER,
-    XQC_PMTUD_FORCE_ENABLE = 1 << 2,
+    XQC_PMTUD_DISABLE           = 0,
+    XQC_PMTUD_ENABLE_CLIENT     = 1 << 0,
+    XQC_PMTUD_ENABLE_SERVER     = 1 << 1,
+    XQC_PMTUD_ENABLE_MASK       = XQC_PMTUD_ENABLE_CLIENT
+                                  | XQC_PMTUD_ENABLE_SERVER,
+    XQC_PMTUD_FORCE_ENABLE      = 1 << 2,
 } xqc_pmtud_flag_e;
 
-typedef enum { XQC_FEC_CONN_LEVEL = 0, XQC_FEC_STREAM_LEVEL = 1 } xqc_fec_level_e;
+typedef enum {
+    XQC_FEC_CONN_LEVEL      = 0,
+    XQC_FEC_STREAM_LEVEL    = 1
+} xqc_fec_level_e;
 
 /**
  * @brief connection tls config for client
@@ -1435,32 +1422,32 @@ typedef struct xqc_conn_ssl_config_s {
      * session ticket is read from client's local storage, which is from save_session_cb
      * callback and was stored after previous successful connection to a server
      */
-    char *session_ticket_data;
+    char       *session_ticket_data;
 
     /**
      * length of session_ticket_data
      */
-    size_t session_ticket_len;
+    size_t      session_ticket_len;
 
     /**
      * server's transport parameter, derived as well as session_ticket_data
      */
-    char *transport_parameter_data;
+    char       *transport_parameter_data;
 
     /**
      * length of transport_parameter_data
      */
-    size_t transport_parameter_data_len;
+    size_t      transport_parameter_data_len;
 
     /**
      * certificate verify flag. which is a bit-map flag defined in xqc_cert_verify_flag_e
      */
-    uint8_t cert_verify_flag;
+    uint8_t     cert_verify_flag;
 
     /**
      * ssl curve list (groups). If not set, xquic will use the default engine-level value.
      */
-    xqc_tls_group_type_t tls_groups;
+    xqc_tls_group_type_t   tls_groups;
 } xqc_conn_ssl_config_t;
 
 typedef struct xqc_linger_s {
@@ -1474,14 +1461,14 @@ typedef struct xqc_linger_s {
 } xqc_linger_t;
 
 typedef enum {
-    XQC_ERR_MULTIPATH_VERSION = 0x00,
-    XQC_MULTIPATH_10 = 0x0a,
+    XQC_ERR_MULTIPATH_VERSION   = 0x00,
+    XQC_MULTIPATH_10            = 0x0a,
     XQC_MULTIPATH_3E = 0x3e, /* draft-ietf-quic-multipath-21 wire codepoints */
 } xqc_multipath_version_t;
 
 typedef enum {
-    XQC_ERR_FEC_VERSION = 0x00,
-    XQC_FEC_02 = 0x02,
+    XQC_ERR_FEC_VERSION         = 0x00,
+    XQC_FEC_02                  = 0x02,
 } xqc_fec_version_t;
 
 
@@ -1492,20 +1479,20 @@ typedef enum {
  */
 typedef struct xqc_conn_settings_s {
     /** default: 0 */
-    int pacing_on;
+    int                         pacing_on;
     /** client sends PING to keepalive, default:0 */
-    int ping_on;
+    int                         ping_on;
     /** default: xqc_cubic_cb */
-    xqc_cong_ctrl_callback_t cong_ctrl_callback;
-    xqc_cc_params_t cc_params;
+    xqc_cong_ctrl_callback_t    cong_ctrl_callback; 
+    xqc_cc_params_t             cc_params;
     /** socket option SO_SNDBUF, 0 for unlimited */
-    uint32_t so_sndbuf;
-    /**
-     * default: XQC_SNDQ_PACKETS_USED_MAX.
-     * It should be set to buffer 2xBDP packets at least for performance consideration.
-     * The default value is 16000 pkts.
+    uint32_t                    so_sndbuf;
+    /** 
+     * default: XQC_SNDQ_PACKETS_USED_MAX. 
+     * It should be set to buffer 2xBDP packets at least for performance consideration. 
+     * The default value is 16000 pkts. 
      */
-    uint64_t sndq_packets_used_max;
+    uint64_t                    sndq_packets_used_max;
     /**
      * Cap on packets that are framed but not yet sent, checked before a
      * stream write frames more data. 0 (default) = no cap. At the cap,
@@ -1545,25 +1532,25 @@ typedef struct xqc_conn_settings_s {
      * of more retransmissions under heavy cross-path reordering.
      */
     uint64_t max_stream_frame_buffered_cnt;
-    xqc_linger_t linger;
+    xqc_linger_t                linger;
     /** QUIC protocol version */
-    xqc_proto_version_t proto_version;
+    xqc_proto_version_t         proto_version;
     /** initial idle timeout interval, effective before handshake completion */
-    xqc_msec_t init_idle_time_out;
+    xqc_msec_t                  init_idle_time_out; 
     /** idle timeout interval, effective after handshake completion */
-    xqc_msec_t idle_time_out;
-    xqc_usec_t fec_conn_queue_rpr_timeout;
-    int32_t spurious_loss_detect_on;
+    xqc_msec_t                  idle_time_out;
+    xqc_usec_t                  fec_conn_queue_rpr_timeout;
+    int32_t                     spurious_loss_detect_on;
     /** limit of anti-amplification, default 5 */
-    uint32_t anti_amplification_limit;
+    uint32_t                    anti_amplification_limit;
     /**
      * Optional early key-update threshold for one 1-RTT key phase. Zero
      * disables the early trigger; the selected AEAD's mandatory usage limit
      * still applies.
      */
-    uint64_t keyupdate_pkt_threshold;
-    size_t max_pkt_out_size;
-    size_t probing_pkt_out_size;
+    uint64_t                    keyupdate_pkt_threshold; 
+    size_t                      max_pkt_out_size;
+    size_t                      probing_pkt_out_size;
 
     /**
      * RFC 9221 Section 3 DATAGRAM transport parameter.
@@ -1572,30 +1559,30 @@ typedef struct xqc_conn_settings_s {
      * 65535: recommended when any DATAGRAM fitting in a QUIC packet is
      * accepted
      */
-    uint64_t max_datagram_frame_size;
-
-    /**
+    uint64_t                    max_datagram_frame_size;
+    
+    /** 
      * multipath option:
      * https://datatracker.ietf.org/doc/html/draft-ietf-quic-multipath-05#section-3
      * 0: don't support multipath
      * 1: supports multipath (unified solution) - multiple PN spaces
      */
-    uint64_t enable_multipath;
-    xqc_multipath_version_t multipath_version;
-    uint64_t init_max_path_id;
-    uint64_t least_available_cid_count;
+    uint64_t                    enable_multipath;
+    xqc_multipath_version_t     multipath_version;
+    uint64_t                    init_max_path_id;
+    uint64_t                    least_available_cid_count;
 
     /**
      * reinjection option:
      * 0: default, no reinjection
-     * bit0 = 1:
+     * bit0 = 1: 
      *    reinject unacked packets after scheduling packets to paths.
-     * bit1 = 1:
+     * bit1 = 1: 
      *    reinject unacked packets before scheduling packets to paths.
      * bit2 = 1
      *    reinject unacked packets after sending packets.
      */
-    int mp_enable_reinjection;
+    int                         mp_enable_reinjection;
     /**
      * deadline = max(low_bound, min(hard_deadline, srtt * srtt_factor))
      * default values:
@@ -1603,49 +1590,49 @@ typedef struct xqc_conn_settings_s {
      *   hard_deadline = INF
      *   srtt_factor = 2.0
      */
-    double reinj_flexible_deadline_srtt_factor;
-    uint64_t reinj_hard_deadline;
-    uint64_t reinj_deadline_lower_bound;
+    double                      reinj_flexible_deadline_srtt_factor;
+    uint64_t                    reinj_hard_deadline;
+    uint64_t                    reinj_deadline_lower_bound;
 
     /**
-     * By default, XQUIC returns ACK_MPs on the path where the data
-     * is received unless the path is not avaliable anymore.
-     *
+     * By default, XQUIC returns ACK_MPs on the path where the data 
+     * is received unless the path is not avaliable anymore. 
+     * 
      * Setting mp_ack_on_any_path to 1 can enable XQUIC to return ACK_MPs on any
      * paths according to the scheduler.
      */
-    uint8_t mp_ack_on_any_path;
+    uint8_t                     mp_ack_on_any_path;
 
     /**
-     * When sending a ping packet for connection keep-alive, we replicate the
+     * When sending a ping packet for connection keep-alive, we replicate the 
      * the packet on all acitve paths to keep all paths alive (disable:0, enable:1).
      * The default value is 0.
      */
-    uint8_t mp_ping_on;
-
+    uint8_t                     mp_ping_on;
+    
     /** scheduler callback, default: xqc_minrtt_scheduler_cb */
-    xqc_scheduler_callback_t scheduler_callback;
-    xqc_scheduler_params_t scheduler_params;
+    xqc_scheduler_callback_t    scheduler_callback;
+    xqc_scheduler_params_t      scheduler_params;
 
     /** reinj_ctl callback, default: xqc_default_reinj_ctl_cb */
-    xqc_reinj_ctl_callback_t reinj_ctl_callback;
+    xqc_reinj_ctl_callback_t    reinj_ctl_callback;
 
     /** ms */
-    xqc_msec_t standby_path_probe_timeout;
+    xqc_msec_t                  standby_path_probe_timeout;
 
     /** params for performance tuning */
     /** max ack delay: ms */
-    uint32_t max_ack_delay;
+    uint32_t                    max_ack_delay;
     /** generate an ACK if received ack-eliciting pkts >= ack_frequency */
-    uint32_t ack_frequency;
-    uint8_t adaptive_ack_frequency;
-    uint64_t loss_detection_pkt_thresh;
-    double pto_backoff_factor;
+    uint32_t                    ack_frequency; 
+    uint8_t                     adaptive_ack_frequency;
+    uint64_t                    loss_detection_pkt_thresh;
+    double                      pto_backoff_factor;
 
     /** datagram redundancy: 0 disable, 1 enable, 2 only enable multipath redundancy */
-    uint8_t datagram_redundancy;
-    uint8_t datagram_force_retrans_on;
-    uint64_t datagram_redundant_probe;
+    uint8_t                     datagram_redundancy;
+    uint8_t                     datagram_force_retrans_on;
+    uint64_t                    datagram_redundant_probe;
 
     /**
      * PMTUD flags:
@@ -1663,12 +1650,12 @@ typedef struct xqc_conn_settings_s {
      * Values outside XQC_PMTUD_ENABLE_MASK were previously undefined;
      * XQC_PMTUD_FORCE_ENABLE assigns bit 0x4 as a local-only opt-in.
      */
-    uint8_t enable_pmtud;
+    uint8_t                     enable_pmtud;
     /** probing interval (us), default: 500000 */
-    uint64_t pmtud_probing_interval;
+    uint64_t                    pmtud_probing_interval; 
 
     /** enable marking reinjected packets with reserved bits */
-    uint8_t marking_reinjection;
+    uint8_t                     marking_reinjection;
 
     /**
      * The limitation on conn recv rate (only applied to stream data) in bytes per second.
@@ -1680,7 +1667,7 @@ typedef struct xqc_conn_settings_s {
      * large as the spike made it, up to 16 MiB.
      * default: 0 (no limitation).
      */
-    uint64_t recv_rate_bytes_per_sec;
+    uint64_t                    recv_rate_bytes_per_sec;
 
     /**
      * The switch to enable stream-level recv rate throttling. Default: off (0)
@@ -1690,7 +1677,7 @@ typedef struct xqc_conn_settings_s {
      * window is capped at its share of the connection receive window
      * (connection window * stream rate / recv_rate_bytes_per_sec).
      */
-    uint8_t enable_stream_rate_limit;
+    uint8_t                     enable_stream_rate_limit;
 
     /**
      * initial recv window. Default: 0 (use the internal default value)
@@ -1699,56 +1686,56 @@ typedef struct xqc_conn_settings_s {
      * 63000 (the smallest connection window) * stream rate /
      * recv_rate_bytes_per_sec.
      */
-    uint32_t init_recv_window;
+    uint32_t                    init_recv_window;
 
     /**
      * initial flow control value
      */
-    xqc_bool_t is_interop_mode;
+    xqc_bool_t                  is_interop_mode;
 
 #ifdef XQC_PROTECT_POOL_MEM
-    uint8_t protect_pool_mem;
+    uint8_t                     protect_pool_mem;
 #endif
 
-    char conn_option_str[XQC_CO_STR_MAX_LEN];
+    char                        conn_option_str[XQC_CO_STR_MAX_LEN];
 
     /**
      * @brief intial_rtt (us). Default: 0 (use the internal default value -- 250000)
-     *
+     * 
      */
-    xqc_usec_t initial_rtt;
+    xqc_usec_t                  initial_rtt;
     /**
      * @brief initial pto duration (us). Default: 0 (use the internal default value --
      * 3xinitial_rtt)
      *
      */
-    xqc_usec_t initial_pto_duration;
-
-    /**
+    xqc_usec_t                  initial_pto_duration;
+    
+    /** 
      * fec option:
      * 0: don't support fec
-     * 1: supports fec
+     * 1: supports fec 
      */
-    uint64_t enable_encode_fec;
-    uint64_t enable_decode_fec;
-    xqc_fec_params_t fec_params;
-    xqc_fec_code_callback_t fec_callback;
+    uint64_t                    enable_encode_fec;
+    uint64_t                    enable_decode_fec;
+    xqc_fec_params_t            fec_params;
+    xqc_fec_code_callback_t     fec_callback;
 
-    xqc_dgram_red_setting_e close_dgram_redundancy;
+    xqc_dgram_red_setting_e     close_dgram_redundancy;
 
     /**
      * @brief disable batch sending on the connection (default:0, not disable)
      */
-    uint8_t disable_send_mmsg;
+    uint8_t                     disable_send_mmsg;
 
     /**
      * @brief control PTO value
      */
-    uint8_t control_pto_value;
+    uint8_t                     control_pto_value;
 
-    uint64_t max_udp_payload_size;
+    uint64_t                    max_udp_payload_size;
 
-    /**
+    /** 
      * encode fec on connection level or stream level ?
      * 0: (default) connection level
      * 1: stream level, only be applied to MOQ
@@ -1768,8 +1755,8 @@ typedef struct xqc_conn_settings_s {
     /** Requested timestamp granularity in 2^exponent us (0..20). */
     uint64_t                    receive_timestamps_exponent;
 
-    uint8_t disable_pn_skipping;
-
+    uint8_t                     disable_pn_skipping;
+    
     /* The client can specify its own scid or dcid. Default: 0 */
     uint8_t                     specify_client_scid;
     uint8_t                     client_scid[XQC_MAX_CID_LEN];
@@ -1986,11 +1973,11 @@ typedef struct xqc_conn_settings_s {
 
 typedef enum {
     /** without 0-RTT */
-    XQC_0RTT_NONE = 0,
-    /** 0-RTT was accepted */
-    XQC_0RTT_ACCEPT = 1,
+    XQC_0RTT_NONE       = 0,    
+    /** 0-RTT was accepted */  
+    XQC_0RTT_ACCEPT     = 1,   
     /** 0-RTT was rejected */
-    XQC_0RTT_REJECT = 2,
+    XQC_0RTT_REJECT     = 2,   
 } xqc_0rtt_flag_t;
 
 
@@ -2002,25 +1989,25 @@ _Static_assert(XQC_PATH_HARD_CAP >= 64,
 _Static_assert(XQC_PATH_HARD_CAP <= (1ULL << 32) - 1,
                "XQC_PATH_HARD_CAP must not exceed draft-21 §2.1 ceiling of 2^32-1");
 
-#define XQC_CONN_INFO_LEN        400
+#define XQC_CONN_INFO_LEN 400
 #define XQC_EXTERN_CONN_INFO_LEN 128
 
 typedef struct xqc_path_metrics_s {
-    uint64_t path_id;
+    uint64_t            path_id;
 
-    uint64_t path_pkt_recv_count;
-    uint64_t path_pkt_send_count;
+    uint64_t            path_pkt_recv_count;
+    uint64_t            path_pkt_send_count;
 
-    uint64_t path_send_bytes;
-    uint64_t path_send_reinject_bytes;
+    uint64_t            path_send_bytes;
+    uint64_t            path_send_reinject_bytes;
 
-    uint64_t path_recv_bytes;
-    uint64_t path_recv_reinject_bytes;
-    uint64_t path_recv_effective_bytes;
-    uint64_t path_recv_effective_reinject_bytes;
+    uint64_t            path_recv_bytes;
+    uint64_t            path_recv_reinject_bytes;
+    uint64_t            path_recv_effective_bytes;
+    uint64_t            path_recv_effective_reinject_bytes;
 
-    uint64_t path_srtt;
-    uint8_t path_app_status;
+    uint64_t            path_srtt;
+    uint8_t             path_app_status;
 
     /* Extended metrics for multipath scheduling (mpvpn WLB) */
     uint64_t path_min_rtt;         /* minimum RTT (usec) */
@@ -2036,23 +2023,23 @@ typedef struct xqc_path_metrics_s {
  * @brief connection stats
  */
 typedef struct xqc_conn_stats_s {
-    uint32_t send_count;
-    uint32_t lost_count;
-    uint32_t tlp_count;
-    uint32_t spurious_loss_count;
+    uint32_t            send_count;
+    uint32_t            lost_count;
+    uint32_t            tlp_count;
+    uint32_t            spurious_loss_count;
     /** how many datagram frames (pkts) are lost */
-    uint32_t lost_dgram_count;
+    uint32_t            lost_dgram_count; 
     /** smoothed SRTT at present: initial value = 250000 */
-    xqc_usec_t srtt;
+    xqc_usec_t          srtt; 
     /** minimum RTT until now: initial value = 0xFFFFFFFF */
-    xqc_usec_t min_rtt;
+    xqc_usec_t          min_rtt;
     /** initial value = 0 */
-    uint64_t inflight_bytes;
-    xqc_0rtt_flag_t early_data_flag;
-    uint32_t recv_count;
-    int spurious_loss_detect_on;
-    int conn_err;
-    char ack_info[50];
+    uint64_t            inflight_bytes; 
+    xqc_0rtt_flag_t     early_data_flag;
+    uint32_t            recv_count;
+    int                 spurious_loss_detect_on;
+    int                 conn_err;
+    char                ack_info[50];
 
     /**
      * @brief enable_multipath: 表示MP参数协商结果
@@ -2060,7 +2047,7 @@ typedef struct xqc_conn_stats_s {
      * 1: 支持MP, 采用 Single PNS
      * 2: 支持MP, 采用 Multiple PNS
      */
-    int enable_multipath;
+    int                 enable_multipath;
 
     /**
      * @brief 连接级别MP状态
@@ -2069,10 +2056,10 @@ typedef struct xqc_conn_stats_s {
      * 2: 尝试建立过双路，但没有探测成功 (create_path_count > 1 && validated_path_count <=
      * 1)
      */
-    int mp_state;
+    int                 mp_state;
 
-    int total_rebind_count;
-    int total_rebind_valid;
+    int                 total_rebind_count;
+    int                 total_rebind_valid;
 
     /**
      * Active path metrics. Dynamically allocated by xquic.
@@ -2094,32 +2081,32 @@ typedef struct xqc_conn_stats_s {
      */
     xqc_path_metrics_t *paths_info;
     uint32_t paths_info_count;
-    char conn_info[XQC_CONN_INFO_LEN];
+    char                conn_info[XQC_CONN_INFO_LEN];
 
-    char alpn[XQC_MAX_ALPN_BUF_LEN];
+    char                alpn[XQC_MAX_ALPN_BUF_LEN];
 
-    char extern_conn_info[XQC_EXTERN_CONN_INFO_LEN];
+    char                extern_conn_info[XQC_EXTERN_CONN_INFO_LEN];
 
-    uint32_t send_fec_cnt;
+    uint32_t            send_fec_cnt;
 
-    uint8_t enable_fec;
+    uint8_t             enable_fec;
     /** only accounts for stream and datagram packets */
-    uint64_t total_app_bytes;
-    uint64_t standby_path_app_bytes;
+    uint64_t            total_app_bytes;
+    uint64_t            standby_path_app_bytes;
 
-    uint32_t max_acked_mtu;
+    uint32_t            max_acked_mtu;
 
-    uint32_t fec_recover_pkt_cnt;
-    xqc_usec_t avg_close_time;
+    uint32_t            fec_recover_pkt_cnt;
+    xqc_usec_t          avg_close_time;
 } xqc_conn_stats_t;
 
 typedef struct xqc_conn_qos_stats_s {
     /** smoothed SRTT at present: initial value = 250000 */
-    xqc_usec_t srtt;
-    /** minimum RTT until now: initial value = 0xFFFFFFFF */
-    xqc_usec_t min_rtt;
+    xqc_usec_t          srtt; 
+    /** minimum RTT until now: initial value = 0xFFFFFFFF */ 
+    xqc_usec_t          min_rtt;
     /** initial value = 0 */
-    uint64_t inflight_bytes;
+    uint64_t            inflight_bytes;
 } xqc_conn_qos_stats_t;
 
 /*************************************************************
@@ -2139,11 +2126,11 @@ typedef struct xqc_conn_qos_stats_s {
  */
 XQC_EXPORT_PUBLIC_API
 xqc_engine_t *xqc_engine_create(xqc_engine_type_t engine_type,
-                                const xqc_config_t *engine_config,
-                                const xqc_engine_ssl_config_t *ssl_config,
-                                const xqc_engine_callback_t *engine_callback,
-                                const xqc_transport_callbacks_t *transport_cbs,
-                                void *user_data);
+    const xqc_config_t *engine_config,
+    const xqc_engine_ssl_config_t *ssl_config,
+    const xqc_engine_callback_t *engine_callback,
+    const xqc_transport_callbacks_t *transport_cbs,
+    void *user_data);
 
 
 /**
@@ -2174,9 +2161,8 @@ void xqc_engine_destroy(xqc_engine_t *engine);
  * @return XQC_EXPORT_PUBLIC_API
  */
 XQC_EXPORT_PUBLIC_API
-xqc_int_t xqc_engine_register_alpn(xqc_engine_t *engine, const char *alpn,
-                                   size_t alpn_len, xqc_app_proto_callbacks_t *ap_cbs,
-                                   void *alp_ctx);
+xqc_int_t xqc_engine_register_alpn(xqc_engine_t *engine, const char *alpn, size_t alpn_len,
+    xqc_app_proto_callbacks_t *ap_cbs, void *alp_ctx);
 
 
 /**
@@ -2188,35 +2174,34 @@ xqc_int_t xqc_engine_register_alpn(xqc_engine_t *engine, const char *alpn,
  * @return XQC_EXPORT_PUBLIC_API
  */
 XQC_EXPORT_PUBLIC_API
-xqc_int_t xqc_engine_unregister_alpn(xqc_engine_t *engine, const char *alpn,
-                                     size_t alpn_len);
+xqc_int_t xqc_engine_unregister_alpn(xqc_engine_t *engine, const char *alpn, size_t alpn_len);
 
 /**
  * @brief get the context an application layer protocol
- *
+ * 
  * @param engine engine handler
  * @param alpn Application-Layer-Protocol, for example, h3, hq-interop, or self-defined
  * @param alpn_len length of alpn
  * @return the context
  */
 XQC_EXPORT_PUBLIC_API
-void *xqc_engine_get_alpn_ctx(xqc_engine_t *engine, const char *alpn, size_t alpn_len);
+void* xqc_engine_get_alpn_ctx(xqc_engine_t *engine, const char *alpn, size_t alpn_len);
 
 /**
  * @brief get the private context
- *
- * @param engine
- * @return XQC_EXPORT_PUBLIC_API*
+ * 
+ * @param engine 
+ * @return XQC_EXPORT_PUBLIC_API* 
  */
 XQC_EXPORT_PUBLIC_API
-void *xqc_engine_get_priv_ctx(xqc_engine_t *engine);
+void* xqc_engine_get_priv_ctx(xqc_engine_t *engine);
 
 /**
  * @brief save the private context
- *
- * @param engine
- * @param priv_ctx
- * @return XQC_EXPORT_PUBLIC_API
+ * 
+ * @param engine 
+ * @param priv_ctx 
+ * @return XQC_EXPORT_PUBLIC_API 
  */
 XQC_EXPORT_PUBLIC_API
 xqc_int_t xqc_engine_set_priv_ctx(xqc_engine_t *engine, void *priv_ctx);
@@ -2227,11 +2212,11 @@ xqc_int_t xqc_engine_set_priv_ctx(xqc_engine_t *engine, void *priv_ctx);
  * @param user_data   connection user_data, server is NULL
  */
 XQC_EXPORT_PUBLIC_API
-xqc_int_t
-xqc_engine_packet_process(xqc_engine_t *engine, const unsigned char *packet_in_buf,
-                          size_t packet_in_size, const struct sockaddr *local_addr,
-                          socklen_t local_addrlen, const struct sockaddr *peer_addr,
-                          socklen_t peer_addrlen, xqc_usec_t recv_time, void *user_data);
+xqc_int_t xqc_engine_packet_process(xqc_engine_t *engine,
+    const unsigned char *packet_in_buf, size_t packet_in_size,
+    const struct sockaddr *local_addr, socklen_t local_addrlen,
+    const struct sockaddr *peer_addr, socklen_t peer_addrlen,
+    xqc_usec_t recv_time, void *user_data);
 
 
 /**
@@ -2246,8 +2231,7 @@ void xqc_engine_main_logic(xqc_engine_t *engine);
  * @brief get default config of xquic
  */
 XQC_EXPORT_PUBLIC_API
-xqc_int_t xqc_engine_get_default_config(xqc_config_t *config,
-                                        xqc_engine_type_t engine_type);
+xqc_int_t xqc_engine_get_default_config(xqc_config_t *config, xqc_engine_type_t engine_type);
 
 
 /**
@@ -2264,8 +2248,7 @@ xqc_int_t xqc_engine_set_config(xqc_engine_t *engine, const xqc_config_t *engine
  * effect on new created connections
  */
 XQC_EXPORT_PUBLIC_API
-void xqc_server_set_conn_settings(xqc_engine_t *engine,
-                                  const xqc_conn_settings_t *settings);
+void xqc_server_set_conn_settings(xqc_engine_t *engine, const xqc_conn_settings_t *settings);
 
 
 /**
@@ -2279,7 +2262,7 @@ void xqc_engine_set_log_level(xqc_engine_t *engine, xqc_log_level_t log_level);
 
 /**
  * @brief enable/disable the log module of xquic
- * @note  This function is not thread-safe.
+ * @note  This function is not thread-safe. 
  *
  * @param enable XQC_TRUE for disable, XQC_FALSE for enable
  */
@@ -2297,16 +2280,17 @@ void xqc_engine_finish_recv(xqc_engine_t *engine);
 
 /**
  * @brief only useful for manually triggered send mode
- *
- * @param engine
- * @return XQC_EXPORT_PUBLIC_API
+ * 
+ * @param engine 
+ * @return XQC_EXPORT_PUBLIC_API 
  */
 XQC_EXPORT_PUBLIC_API
 void xqc_engine_finish_send(xqc_engine_t *engine);
 
 
 XQC_EXPORT_PUBLIC_API
-xqc_connection_t *xqc_engine_get_conn_by_scid(xqc_engine_t *engine, const xqc_cid_t *cid);
+xqc_connection_t *xqc_engine_get_conn_by_scid(xqc_engine_t *engine,
+    const xqc_cid_t *cid);
 
 /*************************************************************
  *  QUIC layer APIs
@@ -2331,12 +2315,12 @@ xqc_connection_t *xqc_engine_get_conn_by_scid(xqc_engine_t *engine, const xqc_ci
  */
 XQC_EXPORT_PUBLIC_API
 const xqc_cid_t *xqc_connect(xqc_engine_t *engine,
-                             const xqc_conn_settings_t *conn_settings,
-                             const unsigned char *token, unsigned token_len,
-                             const char *server_host, int no_crypto_flag,
-                             const xqc_conn_ssl_config_t *conn_ssl_config,
-                             const struct sockaddr *peer_addr, socklen_t peer_addrlen,
-                             const char *alpn, void *user_data);
+    const xqc_conn_settings_t *conn_settings,
+    const unsigned char *token, unsigned token_len,
+    const char *server_host, int no_crypto_flag,
+    const xqc_conn_ssl_config_t *conn_ssl_config,
+    const struct sockaddr *peer_addr, socklen_t peer_addrlen,
+    const char *alpn, void *user_data);
 
 /**
  * Send CONNECTION_CLOSE to peer, conn_close_notify will callback when connection
@@ -2378,7 +2362,7 @@ void *xqc_conn_get_ssl(xqc_connection_t *conn);
 
 /**
  * @brief get latest rtt sample of the initial path
- *
+ * 
  */
 XQC_EXPORT_PUBLIC_API
 xqc_usec_t xqc_conn_get_lastest_rtt(xqc_engine_t *engine, const xqc_cid_t *cid);
@@ -2404,8 +2388,8 @@ void xqc_conn_set_alp_user_data(xqc_connection_t *conn, void *proto_data);
  * @return XQC_OK for success, others for failure
  */
 XQC_EXPORT_PUBLIC_API
-xqc_int_t xqc_conn_get_peer_addr(xqc_connection_t *conn, struct sockaddr *addr,
-                                 socklen_t addr_cap, socklen_t *peer_addr_len);
+xqc_int_t xqc_conn_get_peer_addr(xqc_connection_t *conn, struct sockaddr *addr, socklen_t addr_cap,
+    socklen_t *peer_addr_len);
 
 /**
  * Server should get local addr when conn_create_notify callbacks
@@ -2413,16 +2397,15 @@ xqc_int_t xqc_conn_get_peer_addr(xqc_connection_t *conn, struct sockaddr *addr,
  * @return XQC_OK for success, others for failure
  */
 XQC_EXPORT_PUBLIC_API
-xqc_int_t xqc_conn_get_local_addr(xqc_connection_t *conn, struct sockaddr *addr,
-                                  socklen_t addr_cap, socklen_t *local_addr_len);
+xqc_int_t xqc_conn_get_local_addr(xqc_connection_t *conn, struct sockaddr *addr, socklen_t addr_cap,
+    socklen_t *local_addr_len);
 
 /**
  * Send PING to peer, if ack received, conn_ping_acked will callback with user_data
  * @return 0 for success, <0 for error
  */
 XQC_EXPORT_PUBLIC_API
-xqc_int_t xqc_conn_send_ping(xqc_engine_t *engine, const xqc_cid_t *cid,
-                             void *ping_user_data);
+xqc_int_t xqc_conn_send_ping(xqc_engine_t *engine, const xqc_cid_t *cid, void *ping_user_data);
 
 /**
  * @return 1 for can send 0rtt, 0 for cannot send 0rtt
@@ -2436,8 +2419,7 @@ xqc_bool_t xqc_conn_is_ready_to_send_early_data(xqc_connection_t *conn);
  */
 XQC_EXPORT_PUBLIC_API
 void xqc_conn_set_pkt_filter_callback(xqc_connection_t *conn,
-                                      xqc_conn_pkt_filter_callback_pt pf_cb,
-                                      void *pf_cb_user_data);
+    xqc_conn_pkt_filter_callback_pt pf_cb, void *pf_cb_user_data);
 
 /**
  * @brief unset the packet filter callback function, and restore write_socket
@@ -2452,7 +2434,7 @@ void xqc_conn_unset_pkt_filter_callback(xqc_connection_t *conn);
  * zero when conn is NULL.
  */
 XQC_EXPORT_PUBLIC_API
-xqc_conn_public_local_trans_settings_t
+xqc_conn_public_local_trans_settings_t 
 xqc_conn_get_public_local_trans_settings(xqc_connection_t *conn);
 
 /**
@@ -2460,22 +2442,22 @@ xqc_conn_get_public_local_trans_settings(xqc_connection_t *conn);
  * is applied.
  */
 XQC_EXPORT_PUBLIC_API
-void xqc_conn_set_public_local_trans_settings(
-    xqc_connection_t *conn, xqc_conn_public_local_trans_settings_t *settings);
+void xqc_conn_set_public_local_trans_settings(xqc_connection_t *conn, 
+    xqc_conn_public_local_trans_settings_t *settings);
 
 /**
  * @brief get public remote transport settings.
  */
 XQC_EXPORT_PUBLIC_API
-xqc_conn_public_remote_trans_settings_t
+xqc_conn_public_remote_trans_settings_t 
 xqc_conn_get_public_remote_trans_settings(xqc_connection_t *conn);
 
 /**
  * @brief set public remote transport settings
  */
 XQC_EXPORT_PUBLIC_API
-void xqc_conn_set_public_remote_trans_settings(
-    xqc_connection_t *conn, xqc_conn_public_remote_trans_settings_t *settings);
+void xqc_conn_set_public_remote_trans_settings(xqc_connection_t *conn, 
+    xqc_conn_public_remote_trans_settings_t *settings);
 
 
 /**
@@ -2483,13 +2465,12 @@ void xqc_conn_set_public_remote_trans_settings(
  * @param user_data  user_data for this stream
  */
 XQC_EXPORT_PUBLIC_API
-xqc_stream_t *xqc_stream_create(xqc_engine_t *engine, const xqc_cid_t *cid,
-                                xqc_stream_settings_t *settings, void *user_data);
+xqc_stream_t *xqc_stream_create(xqc_engine_t *engine, 
+    const xqc_cid_t *cid, xqc_stream_settings_t *settings, void *user_data);
 
 XQC_EXPORT_PUBLIC_API
 xqc_stream_t *xqc_stream_create_with_direction(xqc_connection_t *conn,
-                                               xqc_stream_direction_t dir,
-                                               void *user_data);
+    xqc_stream_direction_t dir, void *user_data);
 
 XQC_EXPORT_PUBLIC_API
 xqc_stream_direction_t xqc_stream_get_direction(xqc_stream_t *strm);
@@ -2502,8 +2483,8 @@ void xqc_stream_set_user_data(xqc_stream_t *stream, void *user_data);
 
 
 XQC_EXPORT_PUBLIC_API
-xqc_int_t xqc_stream_update_settings(xqc_stream_t *stream,
-                                     xqc_stream_settings_t *settings);
+xqc_int_t xqc_stream_update_settings(xqc_stream_t *stream, 
+    xqc_stream_settings_t *settings);
 
 /**
  * Get connection's user_data by stream
@@ -2555,8 +2536,8 @@ xqc_int_t xqc_stream_reset(xqc_stream_t *stream, uint64_t error_code);
  * @return bytes read, -XQC_EAGAIN try next time, <0 for error
  */
 XQC_EXPORT_PUBLIC_API
-ssize_t xqc_stream_recv(xqc_stream_t *stream, unsigned char *recv_buf,
-                        size_t recv_buf_size, uint8_t *fin);
+ssize_t xqc_stream_recv(xqc_stream_t *stream, unsigned char *recv_buf, size_t recv_buf_size,
+    uint8_t *fin);
 
 /**
  * Send data in stream.
@@ -2564,8 +2545,8 @@ ssize_t xqc_stream_recv(xqc_stream_t *stream, unsigned char *recv_buf,
  * @return bytes sent, -XQC_EAGAIN try next time, <0 for error
  */
 XQC_EXPORT_PUBLIC_API
-ssize_t xqc_stream_send(xqc_stream_t *stream, unsigned char *send_data,
-                        size_t send_data_size, uint8_t fin);
+ssize_t xqc_stream_send(xqc_stream_t *stream, unsigned char *send_data, size_t send_data_size,
+    uint8_t fin);
 
 /**
  * @brief the API to get the max length of the data that can be sent
@@ -2622,8 +2603,8 @@ void *xqc_datagram_get_user_data(xqc_connection_t *conn);
  * -XQC_EDGRAM_TOO_LARGE, ...), 0 success
  */
 XQC_EXPORT_PUBLIC_API
-xqc_int_t xqc_datagram_send(xqc_connection_t *conn, void *data, size_t data_len,
-                            uint64_t *dgram_id, xqc_data_qos_level_t qos_level);
+xqc_int_t xqc_datagram_send(xqc_connection_t *conn, void *data, 
+    size_t data_len, uint64_t *dgram_id, xqc_data_qos_level_t qos_level);
 
 /**
  * @brief the API to send a datagram over the QUIC connection
@@ -2639,10 +2620,9 @@ xqc_int_t xqc_datagram_send(xqc_connection_t *conn, void *data, size_t data_len,
  * -XQC_EDGRAM_TOO_LARGE, ...), 0 success
  */
 XQC_EXPORT_PUBLIC_API
-xqc_int_t xqc_datagram_send_multiple(xqc_connection_t *conn, struct iovec *iov,
-                                     uint64_t *dgram_id_list, size_t iov_size,
-                                     size_t *sent_cnt, size_t *sent_bytes,
-                                     xqc_data_qos_level_t qos_level);
+xqc_int_t xqc_datagram_send_multiple(xqc_connection_t *conn, 
+    struct iovec *iov, uint64_t *dgram_id_list, size_t iov_size, 
+    size_t *sent_cnt, size_t *sent_bytes, xqc_data_qos_level_t qos_level);
 
 /**
  * @brief send a datagram pinned to a specific path (multipath QUIC)
@@ -2732,8 +2712,9 @@ xqc_conn_qos_stats_t xqc_conn_get_qos_stats(xqc_engine_t *engine, const xqc_cid_
  * @return XQC_OK (0) when success, <0 for error
  */
 XQC_EXPORT_PUBLIC_API
-xqc_int_t xqc_conn_create_path(xqc_engine_t *engine, const xqc_cid_t *cid,
-                               uint64_t *new_path_id, int path_status);
+xqc_int_t xqc_conn_create_path(xqc_engine_t *engine,
+    const xqc_cid_t *cid, uint64_t *new_path_id,
+    int path_status);
 
 
 /**
@@ -2743,8 +2724,7 @@ xqc_int_t xqc_conn_create_path(xqc_engine_t *engine, const xqc_cid_t *cid,
  * @return XQC_OK (0) when success, <0 for error
  */
 XQC_EXPORT_PUBLIC_API
-xqc_int_t xqc_conn_close_path(xqc_engine_t *engine, const xqc_cid_t *cid,
-                              uint64_t closed_path_id);
+xqc_int_t xqc_conn_close_path(xqc_engine_t *engine, const xqc_cid_t *cid, uint64_t closed_path_id);
 
 
 /**
@@ -2755,8 +2735,7 @@ xqc_int_t xqc_conn_close_path(xqc_engine_t *engine, const xqc_cid_t *cid,
  * @return XQC_OK (0) when success, <0 for error
  */
 XQC_EXPORT_PUBLIC_API
-xqc_int_t xqc_conn_mark_path_standby(xqc_engine_t *engine, const xqc_cid_t *cid,
-                                     uint64_t path_id);
+xqc_int_t xqc_conn_mark_path_standby(xqc_engine_t *engine, const xqc_cid_t *cid, uint64_t path_id);
 
 
 /**
@@ -2767,8 +2746,7 @@ xqc_int_t xqc_conn_mark_path_standby(xqc_engine_t *engine, const xqc_cid_t *cid,
  * @return XQC_OK (0) when success, <0 for error
  */
 XQC_EXPORT_PUBLIC_API
-xqc_int_t xqc_conn_mark_path_available(xqc_engine_t *engine, const xqc_cid_t *cid,
-                                       uint64_t path_id);
+xqc_int_t xqc_conn_mark_path_available(xqc_engine_t *engine, const xqc_cid_t *cid, uint64_t path_id);
 
 /**
  * Mark a path as "frozen", i.e., both peers should not send any traffic on this path.
@@ -2777,8 +2755,7 @@ xqc_int_t xqc_conn_mark_path_available(xqc_engine_t *engine, const xqc_cid_t *ci
  * @return XQC_OK (0) when success, <0 for error
  */
 XQC_EXPORT_PUBLIC_API
-xqc_int_t xqc_conn_mark_path_frozen(xqc_engine_t *engine, const xqc_cid_t *cid,
-                                    uint64_t path_id);
+xqc_int_t xqc_conn_mark_path_frozen(xqc_engine_t *engine, const xqc_cid_t *cid, uint64_t path_id);
 
 
 /**
@@ -2788,8 +2765,7 @@ xqc_int_t xqc_conn_mark_path_frozen(xqc_engine_t *engine, const xqc_cid_t *cid,
  * @param cid scid for connection
  * @return number of available paths when success, <0 for error
  */
-XQC_EXPORT_PUBLIC_API xqc_int_t xqc_conn_available_paths(xqc_engine_t *engine,
-                                                         const xqc_cid_t *cid);
+XQC_EXPORT_PUBLIC_API xqc_int_t xqc_conn_available_paths(xqc_engine_t *engine, const xqc_cid_t *cid);
 
 
 XQC_EXPORT_PUBLIC_API
@@ -2802,8 +2778,7 @@ xqc_conn_type_t xqc_conn_get_type(xqc_connection_t *conn);
  */
 XQC_EXPORT_PUBLIC_API
 xqc_int_t xqc_path_get_peer_addr(xqc_connection_t *conn, uint64_t path_id,
-                                 struct sockaddr *addr, socklen_t addr_cap,
-                                 socklen_t *peer_addr_len);
+    struct sockaddr *addr, socklen_t addr_cap, socklen_t *peer_addr_len);
 
 /**
  * Server should get local addr when path_create_notify callbacks
@@ -2812,8 +2787,7 @@ xqc_int_t xqc_path_get_peer_addr(xqc_connection_t *conn, uint64_t path_id,
  */
 XQC_EXPORT_PUBLIC_API
 xqc_int_t xqc_path_get_local_addr(xqc_connection_t *conn, uint64_t path_id,
-                                  struct sockaddr *addr, socklen_t addr_cap,
-                                  socklen_t *local_addr_len);
+    struct sockaddr *addr, socklen_t addr_cap, socklen_t *local_addr_len);
 
 
 /**
@@ -2834,9 +2808,7 @@ xqc_int_t xqc_path_get_local_addr(xqc_connection_t *conn, uint64_t path_id,
  * should be exactly 16 bytes.
  */
 XQC_EXPORT_PUBLIC_API
-xqc_int_t xqc_lb_cid_encryption(uint8_t *cid_buf, size_t enc_len, uint8_t *out_buf,
-                                size_t out_buf_len, uint8_t *lb_cid_key,
-                                size_t lb_cid_key_len, xqc_engine_t *engine);
+xqc_int_t xqc_lb_cid_encryption(uint8_t *cid_buf, size_t enc_len, uint8_t *out_buf, size_t out_buf_len, uint8_t *lb_cid_key, size_t lb_cid_key_len, xqc_engine_t *engine);
 
 /**
  * @brief client calls this API to check if it should delete 0rtt ticket according to
@@ -2848,14 +2820,13 @@ xqc_bool_t xqc_conn_should_clear_0rtt_ticket(xqc_int_t conn_err);
 
 /**
  * @brief Users call this function to get a template of conn settings, which serves
- *        as the starting point for users who want to refine conn settings according
+ *        as the starting point for users who want to refine conn settings according 
  *        to their needs
  * @param settings_type there are different types of templates in XQUIC
  * @return conn settings
  */
 XQC_EXPORT_PUBLIC_API
-xqc_conn_settings_t
-xqc_conn_get_conn_settings_template(xqc_conn_settings_type_t settings_type);
+xqc_conn_settings_t xqc_conn_get_conn_settings_template(xqc_conn_settings_type_t settings_type);
 
 #ifdef __cplusplus
 }

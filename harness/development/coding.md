@@ -35,6 +35,25 @@ the [Nginx code style](https://nginx.org/en/docs/dev/development_guide.html#code
 - Put one space between `switch` and its condition. Put the opening brace on
   the same line and the closing brace on its own line. Align `case` with `switch`.
 
+## Upstream Layout
+
+This fork merges alibaba/xquic regularly, and a line that differs from
+upstream only in layout conflicts at every merge. In a file that upstream also
+has, leave a line you do not change as upstream has it. Do not run a
+formatter on the whole file. The rules above apply to the lines you add or
+change; where they disagree with upstream's layout of an unchanged line,
+upstream's layout wins. One exception: unchanged code that you move into or
+out of a block is indented for its new depth. Indent it yourself: the script
+keeps the indentation such a line has.
+
+CI checks this. To fix a failure, run the script and commit the result:
+
+```bash
+git remote add upstream https://github.com/alibaba/xquic.git
+git fetch upstream main
+python3 scripts/upstream_layout.py
+```
+
 ## CUnit Naming
 
 Name a CUnit callback `void xqc_test_<module>_<scenario>(void)` with lowercase

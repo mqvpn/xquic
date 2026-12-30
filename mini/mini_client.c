@@ -253,6 +253,17 @@ xqc_mini_cli_free_ctx(xqc_mini_cli_ctx_t *ctx)
         free(ctx->args);
         ctx->args = NULL;
     }
+
+    /* after the events of the connection, which belong to the event base */
+    if (ctx->ev_engine) {
+        event_free(ctx->ev_engine);
+        ctx->ev_engine = NULL;
+    }
+
+    if (ctx->eb) {
+        event_base_free(ctx->eb);
+        ctx->eb = NULL;
+    }
 }
 
 void
@@ -625,6 +636,7 @@ xqc_mini_cli_init_local_addr(struct sockaddr *local_addr)
         printf("get addr info from hostname: %s\n", gai_strerror(rv));
     }
     memcpy(local_addr, result->ai_addr, result->ai_addrlen);
+    freeaddrinfo(result);
 }
 
 xqc_mini_cli_user_conn_t *
@@ -675,13 +687,13 @@ void
 xqc_mini_cli_on_connection_finish(xqc_mini_cli_user_conn_t *user_conn)
 {
     if (user_conn->ev_timeout) {
-        event_del(user_conn->ev_timeout);
+        event_free(user_conn->ev_timeout);
         user_conn->ev_timeout = NULL;
     }
 
     if (user_conn->ev_socket) {
-        event_del(user_conn->ev_socket);
-        user_conn->ev_timeout = NULL;
+        event_free(user_conn->ev_socket);
+        user_conn->ev_socket = NULL;
     }
 
     close(user_conn->fd);   
