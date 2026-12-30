@@ -8,7 +8,8 @@
  * xqc_connect() makes on a client engine, and that a client's first Initial
  * packet makes on a server engine, fails in turn (xqc_alloc_wrap.h). Each
  * sweep ends with a run in which nothing fails and the connection is
- * created.
+ * created, and each run leaves nothing allocated once its engine is
+ * destroyed.
  *
  * A connection that is destroyed must free what it allocated, including
  * the handshake data still queued for its crypto streams: once destroyed,
@@ -22,6 +23,7 @@
 #include <CUnit/CUnit.h>
 #include <string.h>
 #include <arpa/inet.h>
+#include <openssl/err.h>
 #include "xquic/xquic.h"
 #include "xquic/xqc_http3.h"
 #include "src/common/xqc_time.h"
@@ -182,6 +184,17 @@ xqc_test_af_connect(xqc_engine_t *engine)
 
 #ifdef XQC_TEST_ALLOC_SWEEP
 
+/*
+ * BoringSSL keeps the error that a failed allocation queues, with its text,
+ * in a per-thread queue until the next ERR_clear_error(): that queue is not
+ * the engine's, so a run clears it before its count ends.
+ */
+static void
+xqc_test_af_clear_tls_errors(void)
+{
+    ERR_clear_error();
+}
+
 void
 xqc_test_conn_create_alloc_failures(void)
 {
@@ -202,6 +215,7 @@ xqc_test_conn_create_alloc_failures(void)
 
     /* client: every allocation of xqc_connect() in turn */
     for (n = 1; n < 100000; n++) {
+        xqc_test_af_live_begin();
         xqc_engine_t *engine = xqc_test_af_engine(XQC_ENGINE_CLIENT);
         CU_ASSERT_FATAL(engine != NULL);
         xqc_test_alloc_failed = 0;
@@ -210,6 +224,8 @@ xqc_test_conn_create_alloc_failures(void)
         const xqc_cid_t *cid = xqc_test_af_connect(engine);
         xqc_test_alloc_count = -1;
         xqc_engine_destroy(engine);
+        xqc_test_af_clear_tls_errors();
+        CU_ASSERT_EQUAL(xqc_test_af_live_end(), 0);
         if (!xqc_test_alloc_failed) {
             /* nothing failed: the connection was created */
             CU_ASSERT(cid != NULL);
@@ -232,6 +248,7 @@ xqc_test_conn_create_alloc_failures(void)
         unsigned char initial[sizeof(g_initial)];
         memcpy(initial, g_initial, g_initial_len);
 
+        xqc_test_af_live_begin();
         xqc_engine_t *server = xqc_test_af_engine(XQC_ENGINE_SERVER);
         CU_ASSERT_FATAL(server != NULL);
         g_accepted = 0;
@@ -245,6 +262,8 @@ xqc_test_conn_create_alloc_failures(void)
         xqc_engine_main_logic(server);
         xqc_test_alloc_count = -1;
         xqc_engine_destroy(server);
+        xqc_test_af_clear_tls_errors();
+        CU_ASSERT_EQUAL(xqc_test_af_live_end(), 0);
         if (!xqc_test_alloc_failed) {
             /* nothing failed: the connection was created and accepted */
             CU_ASSERT(ret == XQC_OK);

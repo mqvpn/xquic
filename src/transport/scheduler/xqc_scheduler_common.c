@@ -1,5 +1,6 @@
 #include "src/transport/scheduler/xqc_scheduler_common.h"
 #include "src/transport/xqc_multipath.h"
+#include "src/transport/xqc_path_health.h"
 #include "src/transport/xqc_packet_out.h"
 #include "src/transport/xqc_send_ctl.h"
 #include "src/transport/xqc_conn.h"
@@ -32,30 +33,6 @@ xqc_scheduler_probe_fits_cwnd(xqc_path_ctx_t *path)
     probe.po_used_size = path->curr_pkt_out_size;
     return xqc_send_ctl_can_send(path->path_send_ctl, &probe,
                                  path->path_schedule_bytes);
-}
-
-/* Does @path have a packet in flight that xqc_path_move_unack_packets_from_conn
- * sends again or drops? A PTO probe's copy counts: once a PTO fired with no
- * other path working, the copy is the only packet in flight with that data. */
-xqc_bool_t
-xqc_scheduler_path_has_data_to_move(xqc_connection_t *conn, xqc_path_ctx_t *path)
-{
-    xqc_list_head_t *pos;
-    xqc_packet_out_t *po;
-
-    xqc_list_for_each(pos, &conn->conn_send_queue->sndq_unacked_packets[XQC_PNS_APP_DATA]) {
-        po = xqc_list_entry(pos, xqc_packet_out_t, po_list);
-        if (po->po_path_id == path->path_id
-            && (po->po_flag & XQC_POF_IN_FLIGHT)
-            && (XQC_NEED_REPAIR(po->po_frame_types)
-                || (po->po_flag & XQC_POF_NOTIFY)
-                || (po->po_frame_types & XQC_FRAME_BIT_DATAGRAM)))
-        {
-            return XQC_TRUE;
-        }
-    }
-
-    return XQC_FALSE;
 }
 
 /* A dead path that a scheduler skips gets no data, so only its PTO probes
@@ -97,7 +74,7 @@ xqc_scheduler_probe_dead_paths(xqc_connection_t *conn, xqc_usec_t *last_probe)
          * fire, and the data would wait for the path idle timeout. After
          * it, only the PTO probes are in flight, so the PING fits the
          * congestion window too, unless the window says otherwise. */
-        if (path->path_send_ctl->ctl_pto_count < XQC_PATH_REQUEUE_PTO_THRESH
+        if (path->path_send_ctl->ctl_pto_count < XQC_PATH_SILENT_PTO_COUNT
             || !xqc_scheduler_probe_fits_cwnd(path))
         {
             continue;
@@ -116,7 +93,7 @@ xqc_scheduler_probe_dead_paths(xqc_connection_t *conn, xqc_usec_t *last_probe)
          * data now, as the PTO would (draft-ietf-quic-multipath-21 Section
          * 5.7). Not when nothing is to move: the mover also drops an
          * earlier PING still in flight, which a slow path may yet ack. */
-        if (xqc_scheduler_path_has_data_to_move(conn, path)) {
+        if (xqc_path_has_data_to_move(path)) {
             xqc_log(conn->log, XQC_LOG_INFO,
                     "|path:%ui|inflight:%ud|requeue unacked before probe|",
                     path->path_id, path->path_send_ctl->ctl_bytes_in_flight);

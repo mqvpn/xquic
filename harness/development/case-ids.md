@@ -37,14 +37,14 @@ its case is retired so later changes cannot reuse it.
 
 | Range | New-case namespace | Allocated IDs |
 |-------|--------------------|---------------|
-| `[705, 799]` | QUIC Transport core | `705-728`, `735-759`, `764-766`, `799` |
+| `[705, 799]` | QUIC Transport core | `705-729`, `735-759`, `764-766`, `799` |
 | `[800, 899]` | Recovery and congestion control | `800-811` |
 | `[900, 999]` | QUIC-TLS | `900-907`, `909-912`, `947-948`, `999` |
 | `[1000, 1099]` | HTTP/3 framing, streams, and settings | `1000-1021`, `1026-1027`, `1032-1035`, `1094-1099` |
 | `[1100, 1149]` | QPACK | None |
 | `[1150, 1199]` | HTTP priority | None |
 | `[1200, 1299]` | QUIC DATAGRAM | `1200-1205` |
-| `[1300, 1399]` | Multipath QUIC | `1300-1302`, `1305`, `1307-1309`, `1311-1320`, `1386-1387` |
+| `[1300, 1399]` | Multipath QUIC | `1300-1309`, `1311-1322`, `1386-1387` |
 | `[1400, 1499]` | MoQT | `1404-1405` (Track-stream object payload length over/within limit), `1441-1451`, `1453-1456`, `1457-1459` (Native QUIC 0-RTT startup, rejection and flag compatibility), `1466-1484`, `1491-1498` |
 | `[1500, 1599]` | LOC and MSF application protocols | None |
 | `[1600, 1699]` | FEC and experimental transport extensions | None |
