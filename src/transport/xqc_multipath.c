@@ -207,6 +207,7 @@ xqc_try_grant_max_path_id(xqc_connection_t *conn)
     conn->local_max_path_id = new_max;
     if (xqc_conn_update_curr_max_path_id(conn) != XQC_OK) {
         xqc_log(conn->log, XQC_LOG_ERROR, "|add_path_cid_sets_error|");
+        /* sets added before the failure stay; a later update reuses them */
         conn->local_max_path_id = old_max;
         return 0;
     }
