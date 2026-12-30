@@ -2316,6 +2316,14 @@ main(int argc, char *argv[])
         || !CU_add_test(pSuite, "xqc_test_wlb_acked_path_not_evicted", xqc_test_wlb_acked_path_not_evicted)
         || !CU_add_test(pSuite, "xqc_test_wlb_unacked_path_kept_until_third_hidden_pto", xqc_test_wlb_unacked_path_kept_until_third_hidden_pto)
         || !CU_add_test(pSuite, "xqc_test_wlb_all_paths_silent_recover_on_ack", xqc_test_wlb_all_paths_silent_recover_on_ack)
+        || !CU_add_test(pSuite, "xqc_test_wlb_handshake_keeps_its_only_path",
+                        xqc_test_wlb_handshake_keeps_its_only_path)
+        || !CU_add_test(pSuite, "xqc_test_wlb_handshake_waits_for_live_path",
+                        xqc_test_wlb_handshake_waits_for_live_path)
+        || !CU_add_test(pSuite, "xqc_test_wlb_closing_sends_on_evicted_path",
+                        xqc_test_wlb_closing_sends_on_evicted_path)
+        || !CU_add_test(pSuite, "xqc_test_wlb_closing_avoids_evicted_path",
+                        xqc_test_wlb_closing_avoids_evicted_path)
         || !CU_add_test(pSuite, "xqc_test_wlb_routine_path_event_preserves_round", xqc_test_wlb_routine_path_event_preserves_round)
         || !CU_add_test(pSuite, "xqc_test_wlb_measured_goodput_ignores_loss_penalty", xqc_test_wlb_measured_goodput_ignores_loss_penalty)
         || !CU_add_test(pSuite, "xqc_test_wlb_idle_path_goodput_decays", xqc_test_wlb_idle_path_goodput_decays)
