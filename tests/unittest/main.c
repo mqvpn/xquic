@@ -2246,6 +2246,8 @@ main(int argc, char *argv[])
         || !CU_add_test(pSuite, "xqc_test_wlb_all_paths_silent_recover_on_ack", xqc_test_wlb_all_paths_silent_recover_on_ack)
         || !CU_add_test(pSuite, "xqc_test_wlb_handshake_keeps_its_only_path",
                         xqc_test_wlb_handshake_keeps_its_only_path)
+        || !CU_add_test(pSuite, "xqc_test_wlb_handshake_waits_for_live_path",
+                        xqc_test_wlb_handshake_waits_for_live_path)
         || !CU_add_test(pSuite, "xqc_test_wlb_closing_sends_on_evicted_path",
                         xqc_test_wlb_closing_sends_on_evicted_path)
         || !CU_add_test(pSuite, "xqc_test_wlb_closing_avoids_evicted_path",

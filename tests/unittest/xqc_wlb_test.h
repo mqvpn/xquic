@@ -90,6 +90,7 @@ void xqc_test_wlb_acked_path_not_evicted(void);
 void xqc_test_wlb_unacked_path_kept_until_third_hidden_pto(void);
 void xqc_test_wlb_all_paths_silent_recover_on_ack(void);
 void xqc_test_wlb_handshake_keeps_its_only_path(void);
+void xqc_test_wlb_handshake_waits_for_live_path(void);
 void xqc_test_wlb_closing_sends_on_evicted_path(void);
 void xqc_test_wlb_closing_avoids_evicted_path(void);
 void xqc_test_wlb_routine_path_event_preserves_round(void);
