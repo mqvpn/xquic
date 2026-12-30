@@ -248,6 +248,7 @@ modules:
         paths:
           - include/xquic/xquic.h
           - src/transport/xqc_conn.*
+          - src/transport/xqc_conn_pmtud.*
           - src/transport/xqc_frame*
           - src/transport/xqc_packet_out.*
           - src/transport/xqc_send_ctl.*
