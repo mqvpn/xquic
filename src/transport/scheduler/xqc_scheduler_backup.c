@@ -6,7 +6,7 @@
 #include "src/transport/scheduler/xqc_scheduler_backup.h"
 #include "src/transport/scheduler/xqc_scheduler_common.h"
 #include "src/transport/xqc_send_ctl.h"
-
+#include "src/transport/xqc_path_health.h"
 
 typedef struct {
     /* when dead paths were last probed (xqc_scheduler_probe_dead_paths) */

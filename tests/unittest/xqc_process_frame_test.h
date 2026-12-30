@@ -96,6 +96,8 @@ void xqc_test_new_token_frame_saved(void);
 
 void xqc_test_new_token_frame_without_save_token(void);
 
+void xqc_test_path_response_frame_debug_log(void);
+
 void xqc_test_conn_close_reason_truncated(void);
 
 void xqc_test_conn_close_valid_packet_types(void);
