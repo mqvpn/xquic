@@ -221,6 +221,7 @@ xqc_test_destroy_close(xqc_connection_t *conn, const xqc_cid_t *cid, void *data,
     ctx->conn_closes++;
     CU_ASSERT_EQUAL(ctx->stream_closes, ctx->conn_closes);
     CU_ASSERT_STRING_EQUAL(stats.alpn, "-1");
+    free(stats.paths_info);
     xqc_test_destroy_reenter(conn);
     if (conn->engine->eng_flag & XQC_ENG_FLAG_DESTROYING) {
         xqc_engine_finish_send(conn->engine);
@@ -3458,6 +3459,188 @@ xqc_test_conn_closed_path_still_counted(void)
     xqc_engine_destroy(conn->engine);
 }
 
+/*
+ * A 1-RTT packet with @frames, sent on @path at @sent_time and not
+ * acknowledged yet.
+ */
+static xqc_packet_out_t *
+xqc_test_conn_sent_on_path(xqc_connection_t *conn, xqc_path_ctx_t *path,
+                           xqc_packet_number_t pn, uint64_t frames,
+                           uint32_t flags, xqc_usec_t sent_time)
+{
+    xqc_send_queue_t *sq = conn->conn_send_queue;
+    xqc_packet_out_t *po = xqc_packet_out_get(sq);
+
+    if (po == NULL) {
+        return NULL;
+    }
+    po->po_pkt.pkt_type = XQC_PTYPE_SHORT_HEADER;
+    po->po_pkt.pkt_pns = XQC_PNS_APP_DATA;
+    po->po_pkt.pkt_num = pn;
+    po->po_path_id = path->path_id;
+    po->po_frame_types = frames;
+    po->po_flag |= flags;
+    po->po_used_size = 1200;
+    po->po_sent_time = sent_time;
+    xqc_send_ctl_on_packet_sent(path->path_send_ctl, xqc_get_pn_ctl(conn, path),
+                                po, sent_time);
+    xqc_send_queue_insert_unacked(
+        po, &sq->sndq_unacked_packets[XQC_PNS_APP_DATA], sq);
+    return po;
+}
+
+/* An ACK of packets @low to @high of @path, received at @recv_time. */
+static void
+xqc_test_conn_ack_on_path(xqc_connection_t *conn, xqc_path_ctx_t *path,
+                          xqc_packet_number_t low, xqc_packet_number_t high,
+                          xqc_usec_t recv_time)
+{
+    xqc_ack_info_t ack_info;
+
+    memset(&ack_info, 0, sizeof(ack_info));
+    ack_info.pns = XQC_PNS_APP_DATA;
+    ack_info.n_ranges = 1;
+    ack_info.ranges[0].low = low;
+    ack_info.ranges[0].high = high;
+    ack_info.largest_acked = high;
+    CU_ASSERT(xqc_send_ctl_on_ack_received(
+                  path->path_send_ctl, xqc_get_pn_ctl(conn, path),
+                  conn->conn_send_queue, &ack_info, recv_time, XQC_TRUE)
+              == XQC_OK);
+}
+
+/* path_lost_count of @path_id in the connection's statistics */
+static uint32_t
+xqc_test_conn_path_lost_count(xqc_connection_t *conn, uint64_t path_id)
+{
+    xqc_conn_stats_t st
+        = xqc_conn_get_stats(conn->engine, &conn->scid_set.user_scid);
+    uint32_t lost = UINT32_MAX;
+
+    for (uint32_t i = 0; st.paths_info != NULL && i < st.paths_info_count; i++)
+    {
+        if (st.paths_info[i].path_id == path_id) {
+            lost = st.paths_info[i].path_lost_count;
+        }
+    }
+    free(st.paths_info);
+    return lost;
+}
+
+/*
+ * A path of a multipath connection, with packet 1 sent on it with
+ * @frames and @flags, then packets 2 to 4, PING only, which an ACK
+ * acknowledges: packet 1 is declared lost by the packet threshold (RFC
+ * 9002 Section 6.1.1).
+ */
+static xqc_path_ctx_t *
+xqc_test_conn_lose_first_packet(xqc_connection_t *conn, uint64_t frames,
+                                uint32_t flags)
+{
+    xqc_path_ctx_t *path = xqc_test_conn_add_active_path(conn, 1);
+
+    if (path == NULL
+        || xqc_test_conn_sent_on_path(conn, path, 1, frames, flags, 1000)
+               == NULL)
+    {
+        return NULL;
+    }
+    for (xqc_packet_number_t pn = 2; pn <= 4; pn++) {
+        if (xqc_test_conn_sent_on_path(conn, path, pn, XQC_FRAME_BIT_PING, 0,
+                                       1000)
+            == NULL)
+        {
+            return NULL;
+        }
+    }
+    xqc_test_conn_ack_on_path(conn, path, 2, 4, 21000);
+    return path;
+}
+
+/*
+ * A DATAGRAM declared lost is counted on its path, though it is not sent
+ * again: the path's lost count is not only its retransmissions.
+ */
+void
+xqc_test_conn_path_metrics_count_lost_datagram(void)
+{
+    xqc_connection_t *conn = test_engine_connect();
+    CU_ASSERT_FATAL(conn != NULL);
+    conn->enable_multipath = 1;
+
+    xqc_path_ctx_t *path
+        = xqc_test_conn_lose_first_packet(conn, XQC_FRAME_BIT_DATAGRAM, 0);
+    CU_ASSERT_FATAL(path != NULL);
+    CU_ASSERT_EQUAL(path->path_send_ctl->ctl_lost_dgram_cnt, 1);
+
+    CU_ASSERT_EQUAL(xqc_test_conn_path_lost_count(conn, 1), 1);
+    CU_ASSERT_EQUAL(xqc_test_conn_path_lost_count(conn, 0), 0);
+
+    xqc_engine_destroy(conn->engine);
+}
+
+/*
+ * A STREAM packet declared lost is counted once, on the path that lost
+ * it, not on the path its retransmission goes out on.
+ */
+void
+xqc_test_conn_path_metrics_count_loss_on_losing_path(void)
+{
+    xqc_connection_t *conn = test_engine_connect();
+    CU_ASSERT_FATAL(conn != NULL);
+    conn->enable_multipath = 1;
+    xqc_send_queue_t *sq = conn->conn_send_queue;
+    xqc_path_ctx_t   *other = conn->conn_initial_path;
+
+    xqc_path_ctx_t *path
+        = xqc_test_conn_lose_first_packet(conn, XQC_FRAME_BIT_STREAM, 0);
+    CU_ASSERT_FATAL(path != NULL);
+    CU_ASSERT_FATAL(!xqc_list_empty(&sq->sndq_lost_packets));
+    CU_ASSERT_EQUAL(xqc_test_conn_path_lost_count(conn, 1), 1);
+    CU_ASSERT_EQUAL(xqc_test_conn_path_lost_count(conn, 0), 0);
+
+    /* the retransmission, sent on the other path */
+    xqc_packet_out_t *copy
+        = xqc_list_entry(sq->sndq_lost_packets.next, xqc_packet_out_t, po_list);
+    xqc_send_queue_remove_lost(&copy->po_list);
+    copy->po_path_id = other->path_id;
+    copy->po_pkt.pkt_num = 10;
+    copy->po_flag |= XQC_POF_LOST;
+    copy->po_sent_time = 22000;
+    xqc_send_ctl_on_packet_sent(other->path_send_ctl,
+                                xqc_get_pn_ctl(conn, other), copy, 22000);
+    xqc_send_queue_insert_unacked(
+        copy, &sq->sndq_unacked_packets[XQC_PNS_APP_DATA], sq);
+    CU_ASSERT_EQUAL(other->path_send_ctl->ctl_lost_count, 1);
+
+    CU_ASSERT_EQUAL(xqc_test_conn_path_lost_count(conn, 1), 1);
+    CU_ASSERT_EQUAL(xqc_test_conn_path_lost_count(conn, 0), 0);
+
+    xqc_engine_destroy(conn->engine);
+}
+
+/*
+ * A PMTU probe that does not get through is not counted: its loss is no
+ * sign of congestion (RFC 9000 Section 14.4), and loss detection drops it
+ * without declaring it lost.
+ */
+void
+xqc_test_conn_path_metrics_skip_lost_pmtud_probe(void)
+{
+    xqc_connection_t *conn = test_engine_connect();
+    CU_ASSERT_FATAL(conn != NULL);
+    conn->enable_multipath = 1;
+
+    xqc_path_ctx_t *path = xqc_test_conn_lose_first_packet(
+        conn, XQC_FRAME_BIT_PING | XQC_FRAME_BIT_PADDING,
+        XQC_POF_PMTUD_PROBING);
+    CU_ASSERT_FATAL(path != NULL);
+    CU_ASSERT_EQUAL(path->path_send_ctl->ctl_bytes_pmtud_probe_inflight, 0);
+
+    CU_ASSERT_EQUAL(xqc_test_conn_path_lost_count(conn, 1), 0);
+
+    xqc_engine_destroy(conn->engine);
+}
 
 /*
  * RFC 9001 Section 6.1: an endpoint MUST retain old read keys until it has
