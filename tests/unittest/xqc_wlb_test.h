@@ -34,6 +34,8 @@ void xqc_test_wlb_recovery_skips_initial_path_addition(void);
 
 /* A path returning after a loss: pins are kept and rebalanced by weight. */
 void xqc_test_wlb_recovery_narrow_return_takes_its_share(void);
+/* A rebalance pass logs, at debug level, what it weighs for each path. */
+void xqc_test_wlb_recovery_pass_logs_path_weights(void);
 void xqc_test_wlb_recovery_narrow_return_gives_lone_flow_back(void);
 void xqc_test_wlb_recovery_wide_return_takes_lone_flow(void);
 void xqc_test_wlb_recovery_equal_paths_split_again(void);
@@ -43,6 +45,11 @@ void xqc_test_wlb_recovery_lossy_return_gets_no_flow(void);
  * there through the first pass; the path's measured weight decides after. */
 void xqc_test_wlb_recovery_return_keeps_repinned_flow(void);
 void xqc_test_wlb_recovery_queued_return_sheds_flow(void);
+
+/* A light flow takes longer than the gap between two passes to end a round
+ * of weights: each pass weighs the paths afresh. */
+void xqc_test_wlb_recovery_light_flow_keeps_drained_return(void);
+void xqc_test_wlb_recovery_light_flow_leaves_queued_return(void);
 
 /* rev6: the n_paths==1 single-path fast path must NOT pin the flow.
  * Otherwise when a secondary path appears later, early flows stay

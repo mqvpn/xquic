@@ -224,6 +224,7 @@ modules:
       multipath:
         paths:
           - src/transport/xqc_multipath*
+          - src/transport/xqc_path_health*
           - src/transport/scheduler/*
           - src/transport/reinjection_control/*
         validation:
@@ -248,6 +249,7 @@ modules:
         paths:
           - include/xquic/xquic.h
           - src/transport/xqc_conn.*
+          - src/transport/xqc_conn_pmtud.*
           - src/transport/xqc_frame*
           - src/transport/xqc_packet_out.*
           - src/transport/xqc_send_ctl.*
@@ -747,6 +749,26 @@ modules:
         validation:
           level: harness
           command: bash harness/scripts/xqc_harness_check.sh
+      upstream_layout:
+        paths:
+          - .github/workflows/upstream-layout.yml
+          - scripts/upstream_layout.py
+          - scripts/upstream_layout_test.py
+        read: [harness/development/coding.md]
+        validation:
+          level: harness
+          command: python3 scripts/upstream_layout.py --check
+      simulation:
+        paths:
+          - .github/workflows/simulation.yml
+          - tests/sim/*
+        read: [tests/sim/README.md]
+        update_when:
+          known_violations_or_options_changed:
+            - tests/sim/README.md
+        validation:
+          level: targeted
+          hints: [simulation, xqc_sim]
 
   harness:
     paths:
@@ -767,6 +789,7 @@ modules:
           - harness/scripts/c_source.rb
           - harness/scripts/c_record_layout.rb
           - harness/scripts/c_unit_registrations.rb
+          - harness/scripts/check_log_format.rb
         read: [harness/development/coding.md]
         update_when:
           style_check_changed: [harness/development/coding.md]

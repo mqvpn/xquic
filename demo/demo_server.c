@@ -497,6 +497,7 @@ xqc_demo_svr_hq_conn_close_notify(xqc_hq_conn_t *conn, const xqc_cid_t *cid, voi
 
     xqc_demo_svr_user_conn_t *user_conn = (xqc_demo_svr_user_conn_t*)conn_user_data;
     xqc_conn_stats_t stats = xqc_conn_get_stats(user_conn->ctx->engine, cid);
+    free(stats.paths_info); /* caller-owned, unused here */
     printf("send_count:%u, lost_count:%u, tlp_count:%u, recv_count:%u, srtt:%"PRIu64" "
             "early_data_flag:%d, conn_err:%d, ack_info:%s, path_info:%s\n", stats.send_count,
             stats.lost_count, stats.tlp_count, stats.recv_count, stats.srtt,
@@ -547,6 +548,9 @@ xqc_demo_svr_hq_req_close_notify(xqc_hq_request_t *hqr, void *req_user_data)
 {
     DEBUG;
     xqc_demo_svr_user_stream_t *user_stream = (xqc_demo_svr_user_stream_t*)req_user_data;
+    /* the file and buffer of a response that the close cut short */
+    xqc_demo_svr_close_user_stream_resource(user_stream);
+    free(user_stream->recv_buf);
     free(user_stream);
     return 0;
 }
@@ -756,6 +760,7 @@ xqc_demo_svr_h3_conn_close_notify(xqc_h3_conn_t *h3_conn, const xqc_cid_t *cid,
     DEBUG;
     xqc_demo_svr_user_conn_t *user_conn = (xqc_demo_svr_user_conn_t*)conn_user_data;
     xqc_conn_stats_t stats = xqc_conn_get_stats(user_conn->ctx->engine, cid);
+    free(stats.paths_info); /* caller-owned, unused here */
     printf("send_count:%u, lost_count:%u, tlp_count:%u, recv_count:%u, srtt:%"PRIu64" "
             "early_data_flag:%d, conn_err:%d, ack_info:%s, path_info:%s\n", stats.send_count,
             stats.lost_count, stats.tlp_count, stats.recv_count, stats.srtt,
@@ -773,6 +778,7 @@ xqc_demo_svr_h3_conn_handshake_finished(xqc_h3_conn_t *h3_conn, void *conn_user_
     DEBUG;
     xqc_demo_svr_user_conn_t *user_conn = (xqc_demo_svr_user_conn_t *)conn_user_data;
     xqc_conn_stats_t stats = xqc_conn_get_stats(user_conn->ctx->engine, &user_conn->cid);
+    free(stats.paths_info); /* caller-owned, unused here */
 }
 
 
@@ -805,6 +811,7 @@ xqc_demo_svr_h3_request_close_notify(xqc_h3_request_t *h3_request, void *strm_us
 
     xqc_demo_svr_user_stream_t *user_stream = (xqc_demo_svr_user_stream_t*)strm_user_data;
     xqc_demo_svr_close_user_stream_resource(user_stream);
+    free(user_stream->recv_buf);
     free(user_stream);
 
     return 0;

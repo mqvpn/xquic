@@ -27,5 +27,7 @@ void xqc_test_keepalive_skips_quiet_standby(void);
 void xqc_test_idle_timer_keeps_quiet_standby(void);
 void xqc_test_idle_timer_keeps_waking_standby(void);
 void xqc_test_woken_standby_gets_idle_period(void);
+void xqc_test_path_health_states(void);
+void xqc_test_path_has_live_peer(void);
 
 #endif /* XQC_PATH_REQUEUE_TEST_H_INCLUDED */
