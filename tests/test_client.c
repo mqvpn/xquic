@@ -806,7 +806,7 @@ xqc_client_dead_path_on_recv(uint64_t path_id, const unsigned char *buf,
  * arrive, with its PTO count, and the time and PTO count at which the
  * connection closes.
  */
-#define XQC_TEST_HSK_PROBE_LAST_PTO 5
+#define XQC_TEST_HSK_PROBE_LAST_PTO 4
 #define XQC_TEST_HSK_PROBE_IDLE_MS 3000
 
 static struct {

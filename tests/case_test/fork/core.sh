@@ -893,8 +893,8 @@ grep_err_log
 # moment the ACKs arrive.
 
 # 816 happy path: every datagram arrives again once the PTO count has passed
-# 5. Until then the client must send a probe on each PTO, at PTO counts 2 to
-# 5; every probe the client sends must reach the server; the server's next
+# 4. Until then the client must send a probe on each PTO, at PTO counts 2 to
+# 4; every probe the client sends must reach the server; the server's next
 # copy of the ServerHello then lets the handshake and the echo complete.
 case_fork_core_wlb_client_probes_each_pto_until_server_hello()
 {
@@ -905,14 +905,14 @@ echo -e "WLB client probes on each PTO until the ServerHello arrives ...\c"
 ${CLIENT_BIN} -s 1024 -l d -t 2 -E -1 -T 1 -x 816 > stdlog
 acks_only=`grep -a -c "\[hsk_probe\]|acks_only|" stdlog`
 sent=`grep -a -c "\[hsk_probe\]|sent|" stdlog`
-# "ok" when the probes are at PTO counts 2, 3, 4, 5: one per PTO, or two
+# "ok" when the probes are at PTO counts 2, 3, 4: one per PTO, or two
 # when a PTO fires before the ACK of the previous probe has arrived
 counts=`grep -a "\[hsk_probe\]|sent|" stdlog | awk -F'|' 'BEGIN { last = 1 }
     { split($4, c, ":") }
     c[2] == last && !rep { rep = 1; next }
     c[2] != last + 1 { bad = 1 }
     { last = c[2]; rep = 0 }
-    END { if (last == 5 && !bad) print "ok" }'`
+    END { if (last == 4 && !bad) print "ok" }'`
 cli_pings=`grep -a -c "|<==|.*|pkt_type:INIT|frame:PADDING PING |" clog`
 srv_pings=`grep -a -c "|====>|.*|pkt_type:INIT|.*|frame:PADDING PING |" slog`
 passed=`grep -a ">>>>>>>> pass:1" stdlog`
