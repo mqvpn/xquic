@@ -237,7 +237,7 @@ end:
  * @param conn the connection handle 
  * @return 0 = the peer does not support datagram, >0 = the max length
  */
-size_t
+size_t 
 xqc_datagram_get_mss(xqc_connection_t *conn)
 {
     return conn->dgram_mss;
@@ -286,8 +286,8 @@ xqc_datagram_get_mss_on_path(xqc_connection_t *conn, uint64_t path_id)
 
 /*
  * @brief the API to send a datagram over the QUIC connection
- *
- * @param conn the connection handle
+ * 
+ * @param conn the connection handle 
  * @param data the data to be sent
  * @param data_len the length of the data
  * @param *dgram_id the pointer to return the id the datagram
@@ -539,11 +539,11 @@ xqc_datagram_send_on_path(xqc_connection_t *conn, void *data,
 
 /*
  * @brief the API to send a datagram over the QUIC connection
- *
- * @param conn the connection handle
- * @param iov multiple data buffers need to be sent
- * @param *dgram_id the pointer to return the list of dgram_id
- * @param iov_size the size of iov list
+ * 
+ * @param conn the connection handle 
+ * @param iov multiple data buffers need to be sent 
+ * @param *dgram_id the pointer to return the list of dgram_id 
+ * @param iov_size the size of iov list 
  * @param *sent_cnt the number of successfully sent datagrams
  * @param *sent_bytes the total bytes of successfully sent datagrams
  * @return <0 = error (-XQC_EAGAIN, -XQC_CLOSING, -XQC_EDGRAM_NOT_SUPPORTED, -XQC_EDGRAM_TOO_LARGE, ...), 
@@ -667,8 +667,8 @@ xqc_datagram_send_multiple_internal(xqc_connection_t *conn,
             dgram_id = dgram_id_list[i];
         }
 
-        ret = xqc_write_datagram_frame_to_packet(conn, pkt_type, data, data_len,
-                                                 &dgram_id, use_supplied_dgram_id,
+        ret = xqc_write_datagram_frame_to_packet(conn, pkt_type, data, data_len, 
+                                                 &dgram_id, use_supplied_dgram_id, 
                                                  qos_level, 0, XQC_FALSE);
 
         if (ret < 0) {
