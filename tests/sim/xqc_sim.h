@@ -43,7 +43,6 @@ typedef enum {
 typedef enum {
     XQC_SIM_NEW, /* not known */
     XQC_SIM_COPY_LEAK,
-    XQC_SIM_AMPLIFICATION,
     XQC_SIM_BBR2_PACING,
     XQC_SIM_WLB_STALL,
     XQC_SIM_WLB_RESUME,
@@ -207,7 +206,7 @@ void      xqc_sim_host_send_stream(xqc_sim_side_t side, size_t len);
 
 /* xqc_sim_check.c */
 void xqc_sim_check(xqc_sim_side_t side);
-void xqc_sim_check_amplification(uint64_t path_id, size_t len);
+void xqc_sim_check_amplification(uint64_t path_id);
 void xqc_sim_check_resume(void);
 void xqc_sim_check_connected(void);
 void xqc_sim_check_end(void);

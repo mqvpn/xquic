@@ -9,7 +9,7 @@
 #include "src/transport/xqc_utils.h"
 #include "src/transport/xqc_reinjection.h"
 #include "src/transport/xqc_multipath.h"
-
+#include "src/transport/xqc_path_health.h"
 
 static const char * const timer_type_2_str[XQC_TIMER_N] = {
 
