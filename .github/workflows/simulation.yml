@@ -1,0 +1,119 @@
+name: Simulation
+
+# Runs tests/sim/xqc_sim: two endpoints in one process over simulated links
+# with a virtual clock, with checks on the state of both (tests/sim/README.md).
+# A pull request runs the fixed seeds, and the nightly run takes new ones. Its
+# own file, so that upstream's changes to build.yml do not conflict with it.
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '0 18 * * *'      # 03:00 JST
+  push:
+    branches: [ mqvpn-main, mqvpn-dev ]
+  pull_request:
+    branches: [ mqvpn-main, mqvpn-dev ]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}-${{ github.event_name }}
+  cancel-in-progress: true
+
+jobs:
+
+  simulation:
+
+    name: Simulation (${{ matrix.name }})
+
+    runs-on: ubuntu-24.04
+
+    timeout-minutes: 45
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: plain
+            cc: gcc
+            cflags: ''
+            nightly_seeds: 200
+          - name: ASan and UBSan
+            cc: clang
+            cflags: >-
+              -fno-omit-frame-pointer -fsanitize=address,undefined
+              -fno-sanitize-recover=undefined
+            nightly_seeds: 60
+
+    steps:
+    - name: Checkout repository
+      uses: actions/checkout@v6
+      with:
+        submodules: 'recursive'
+        persist-credentials: false
+
+    - name: Linux Setup
+      timeout-minutes: 5
+      run: |
+        apt_options=(
+          -o Acquire::Retries=3
+          -o Acquire::http::Timeout=30
+          -o Acquire::https::Timeout=30
+          -o DPkg::Lock::Timeout=60
+        )
+        sudo apt-get "${apt_options[@]}" update
+        sudo env DEBIAN_FRONTEND=noninteractive \
+          apt-get "${apt_options[@]}" install -y --no-install-recommends \
+            clang \
+            libevent-dev
+
+    - name: Build BoringSSL
+      run: |
+        cmake -S third_party/boringssl -B third_party/boringssl/build \
+          -DBUILD_SHARED_LIBS=0 \
+          -DCMAKE_BUILD_TYPE=Release \
+          -DCMAKE_C_FLAGS="-fPIC" \
+          -DCMAKE_CXX_FLAGS="-fPIC"
+        cmake --build third_party/boringssl/build --parallel --target ssl crypto
+
+    - name: Build the simulation
+      env:
+        CC: ${{ matrix.cc }}
+        CFLAGS: ${{ matrix.cflags }}
+      run: |
+        SSL_PATH_STR="${PWD}/third_party/boringssl"
+        cmake -S . -B build \
+          -DCMAKE_BUILD_TYPE=Release \
+          -DXQC_ENABLE_TESTING=1 \
+          -DXQC_ENABLE_EVENT_LOG=1 \
+          -DXQC_ENABLE_BBR2=1 \
+          -DXQC_ENABLE_UNLIMITED=1 \
+          -DXQC_ENABLE_FEC=1 \
+          -DXQC_ENABLE_XOR=1 \
+          -DSSL_TYPE=boringssl \
+          -DSSL_PATH="${SSL_PATH_STR}" \
+          -DSSL_INC_PATH="${SSL_PATH_STR}/include" \
+          -DSSL_LIB_PATH="${SSL_PATH_STR}/build/libssl.a;${SSL_PATH_STR}/build/libcrypto.a"
+        cmake --build build --parallel --target xqc_sim
+        openssl req -newkey rsa:2048 -x509 -nodes -days 1 \
+          -keyout build/server.key -out build/server.crt \
+          -subj /CN=test.xquic.com
+
+    - name: Check that each check can fail
+      working-directory: build
+      run: ./tests/xqc_sim --self-test
+
+    - name: Run the fixed seeds
+      working-directory: build
+      env:
+        UBSAN_OPTIONS: print_stacktrace=1
+      run: ./tests/xqc_sim
+
+    - name: Run new seeds
+      if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+      working-directory: build
+      env:
+        SEEDS: ${{ matrix.nightly_seeds }}
+        UBSAN_OPTIONS: print_stacktrace=1
+      run: ./tests/xqc_sim --seed "$((GITHUB_RUN_NUMBER * 1000))" --seeds "$SEEDS"
