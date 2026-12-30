@@ -34,6 +34,8 @@ void xqc_test_wlb_recovery_skips_initial_path_addition(void);
 
 /* A path returning after a loss: pins are kept and rebalanced by weight. */
 void xqc_test_wlb_recovery_narrow_return_takes_its_share(void);
+/* A rebalance pass logs, at debug level, what it weighs for each path. */
+void xqc_test_wlb_recovery_pass_logs_path_weights(void);
 void xqc_test_wlb_recovery_narrow_return_gives_lone_flow_back(void);
 void xqc_test_wlb_recovery_wide_return_takes_lone_flow(void);
 void xqc_test_wlb_recovery_equal_paths_split_again(void);

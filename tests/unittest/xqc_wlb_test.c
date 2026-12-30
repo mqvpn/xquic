@@ -693,6 +693,155 @@ xqc_test_wlb_recovery_narrow_return_takes_its_share(void)
     wlb_test_teardown(&f);
 }
 
+/*
+ * The lines of the scheduler's log that a test keeps: those of the
+ * recovery rebalance passes.
+ */
+#define WLB_TEST_LOG_LINES 64
+#define WLB_TEST_LOG_LINE 512
+
+typedef struct {
+    int  n;
+    char lines[WLB_TEST_LOG_LINES][WLB_TEST_LOG_LINE];
+} wlb_test_log_t;
+
+static void
+wlb_test_log_write(xqc_log_level_t lvl, const void *buf, size_t size,
+                   void *user_data)
+{
+    wlb_test_log_t *log = user_data;
+    char            line[WLB_TEST_LOG_LINE];
+
+    size = size < sizeof(line) - 1 ? size : sizeof(line) - 1;
+    memcpy(line, buf, size);
+    line[size] = '\0';
+    if (strstr(line, "|wlb|rebalance_path|") == NULL
+        && strstr(line, "|wlb|recovery_rebalance|") == NULL)
+    {
+        return;
+    }
+    if (log->n == WLB_TEST_LOG_LINES) {
+        CU_FAIL("more rebalance log lines than the test keeps");
+        return;
+    }
+    memcpy(log->lines[log->n++], line, size + 1);
+}
+
+/* the integer after `field` in line, or -1 */
+static long long
+wlb_test_log_field(const char *line, const char *field)
+{
+    const char *p = strstr(line, field);
+    long long   value;
+
+    if (p == NULL || sscanf(p + strlen(field), "%lld", &value) != 1) {
+        return -1;
+    }
+    return value;
+}
+
+/*
+ * The 4:1 pair of xqc_test_wlb_recovery_narrow_return_takes_its_share,
+ * with the scheduler logging at `level` into `log`.
+ */
+static void
+wlb_test_narrow_return_logged(xqc_log_level_t level, wlb_test_log_t *log)
+{
+    static xqc_log_callbacks_t callbacks = {
+        .xqc_log_write_err = wlb_test_log_write,
+    };
+    wlb_test_fixture_t f;
+    wlb_test_setup(&f);
+
+    memset(log, 0, sizeof(*log));
+    f.log.log_level = level;
+    f.log.log_callbacks = &callbacks;
+    f.log.user_data = log;
+
+    wlb_test_add_link(&f, 0, 10000);
+    wlb_test_add_link(&f, 1, 30000);
+    uint64_t       capacity[WLB_TEST_MAX_PATHS] = {40000, 10000};
+    const uint32_t flows[4] = {0x41000001, 0x41000002, 0x41000003, 0x41000004};
+    uint64_t       pinned[4];
+
+    wlb_test_lose_and_return_path(&f, flows, 4, 1, 20, capacity, pinned);
+    wlb_test_run_flows(&f, flows, 4, 100, capacity, pinned);
+
+    wlb_test_teardown(&f);
+}
+
+/*
+ * Each recovery rebalance pass logs at debug level, before it moves a
+ * flow, what it weighs for each path: the weight and the inputs it comes
+ * from, whether the path is the returned one, its pins, and how far they
+ * exceed its share. In every pass after the narrow path of a 4:1 pair
+ * returns, the pins of the two paths add up to the active flows of the
+ * pass's summary and the weights to the whole quantum (100, mirroring the
+ * scheduler's private WLB_QUANTUM_TOTAL). The first pass sees the returned
+ * path still warming up, with no flow, and every active flow on the wide
+ * path, beyond its share. At info level the passes log only their
+ * summaries.
+ */
+void
+xqc_test_wlb_recovery_pass_logs_path_weights(void)
+{
+    wlb_test_log_t *debug = calloc(1, sizeof(*debug));
+    wlb_test_log_t *info = calloc(1, sizeof(*info));
+    int             passes = 0;
+
+    CU_ASSERT_PTR_NOT_NULL_FATAL(debug);
+    CU_ASSERT_PTR_NOT_NULL_FATAL(info);
+    wlb_test_narrow_return_logged(XQC_LOG_DEBUG, debug);
+    wlb_test_narrow_return_logged(XQC_LOG_INFO, info);
+
+    /* every pass: one line for each of the two paths, then the summary */
+    for (int i = 0; i + 2 < debug->n; i += 3) {
+        const char *a = debug->lines[i], *b = debug->lines[i + 1];
+        const char *summary = debug->lines[i + 2];
+
+        CU_ASSERT_PTR_NOT_NULL(strstr(a, "|wlb|rebalance_path|"));
+        CU_ASSERT_PTR_NOT_NULL(strstr(b, "|wlb|rebalance_path|"));
+        CU_ASSERT_PTR_NOT_NULL(strstr(summary, "|wlb|recovery_rebalance|"));
+        CU_ASSERT_EQUAL(wlb_test_log_field(a, "|pins:")
+                            + wlb_test_log_field(b, "|pins:"),
+                        wlb_test_log_field(summary, "|active:"));
+        CU_ASSERT_EQUAL(wlb_test_log_field(a, "|weight:")
+                            + wlb_test_log_field(b, "|weight:"),
+                        100);
+        /* only the first pass sees the return */
+        CU_ASSERT_EQUAL(wlb_test_log_field(a, "|returned:")
+                            + wlb_test_log_field(b, "|returned:"),
+                        i == 0);
+        passes++;
+    }
+    CU_ASSERT(passes > 0);
+    CU_ASSERT_EQUAL(debug->n, 3 * passes);
+    CU_ASSERT_EQUAL(info->n, passes);
+    for (int i = 0; i < info->n; i++) {
+        CU_ASSERT_PTR_NOT_NULL(
+            strstr(info->lines[i], "|wlb|recovery_rebalance|"));
+    }
+
+    /* the first pass, in the order the scheduler holds the paths */
+    const char *wide = debug->lines[0], *back = debug->lines[1];
+    if (wlb_test_log_field(wide, "|path:") != 0) {
+        wide = debug->lines[1];
+        back = debug->lines[0];
+    }
+    CU_ASSERT_EQUAL(wlb_test_log_field(wide, "|path:"), 0);
+    CU_ASSERT_EQUAL(wlb_test_log_field(back, "|path:"), 2);
+    CU_ASSERT_EQUAL(wlb_test_log_field(back, "|returned:"), 1);
+    CU_ASSERT_EQUAL(wlb_test_log_field(back, "|warmup:"), 1);
+    CU_ASSERT_EQUAL(wlb_test_log_field(back, "|pins:"), 0);
+    CU_ASSERT_EQUAL(wlb_test_log_field(wide, "|pins:"),
+                    wlb_test_log_field(debug->lines[2], "|active:"));
+    CU_ASSERT(wlb_test_log_field(wide, "|over:") > 0);
+    CU_ASSERT(wlb_test_log_field(wide, "|goodput:") > 0);
+
+    free(debug);
+    free(info);
+}
+
 /* One flow on the wide path: the narrow path returns, carries the flow
  * for one pass and gives it back. */
 void

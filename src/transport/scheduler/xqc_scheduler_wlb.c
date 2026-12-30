@@ -1043,6 +1043,18 @@ wlb_recovery_rebalance(xqc_wlb_scheduler_t *s, xqc_connection_t *conn,
         }
     }
 
+    /* what the pass weighs for each path, before it moves any flow */
+    if (conn->log->log_level >= XQC_LOG_DEBUG) {
+        for (int j = 0; j < s->n_paths; j++) {
+            xqc_log(conn->log, XQC_LOG_DEBUG,
+                    "|wlb|rebalance_path|path:%ui|weight:%ui|goodput:%ui|"
+                    "warmup:%d|lossy:%d|returned:%d|pins:%d|over:%L|",
+                    s->paths[j].path_id, s->paths[j].weight,
+                    s->paths[j].goodput_ewma_Bps, (int)s->paths[j].warmup,
+                    (int)lossy[j], j == returned, pins[j], over[j]);
+        }
+    }
+
     for (int i = 0; i < WLB_FLOW_TABLE_SIZE; i++) {
         wlb_flow_entry_t *e = &s->flows[i];
         if (e != sender && !wlb_flow_active(e, now_us)) {
@@ -1455,12 +1467,12 @@ xqc_wlb_scheduler_get_path(void *scheduler,
         wlb_refresh_paths(s, conn);
         wlb_start_round(s);
         xqc_log(conn->log, XQC_LOG_INFO,
-                "|wlb|round_start|n_paths:%d|p0:%ui|d0:%lld|p1:%ui|d1:%lld|",
+                "|wlb|round_start|n_paths:%d|p0:%ud|d0:%L|p1:%ud|d1:%L|",
                 s->n_paths,
                 (unsigned)(s->n_paths > 0 ? s->paths[0].path_id : UINT32_MAX),
-                (long long)(s->n_paths > 0 ? s->paths[0].deficit : -1),
+                (int64_t)(s->n_paths > 0 ? s->paths[0].deficit : -1),
                 (unsigned)(s->n_paths > 1 ? s->paths[1].path_id : UINT32_MAX),
-                (long long)(s->n_paths > 1 ? s->paths[1].deficit : -1));
+                (int64_t)(s->n_paths > 1 ? s->paths[1].deficit : -1));
         s->force_refresh_paths = 0;
     }
 
