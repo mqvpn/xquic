@@ -18,23 +18,25 @@
 #include "src/transport/xqc_stream.h"
 #include "src/transport/xqc_timer.h"
 
-static const unsigned char *xqc_conn_stream_frame_data(xqc_packet_out_t *po,
-    xqc_po_stream_frame_t *f);
-static void xqc_conn_pmtud_dgram_lost(xqc_connection_t *conn,
-    xqc_packet_out_t *po);
+static const unsigned char *
+xqc_conn_stream_frame_data(xqc_packet_out_t *po, xqc_po_stream_frame_t *f);
+static void      xqc_conn_pmtud_dgram_lost(xqc_connection_t *conn,
+                                           xqc_packet_out_t *po);
 static xqc_int_t xqc_conn_pmtud_rest_packet(xqc_connection_t *conn,
-    xqc_packet_out_t *po);
-static void xqc_conn_pmtud_drop_unsent(xqc_connection_t *conn);
-static void xqc_conn_pmtud_drop_inflight(xqc_connection_t *conn,
-    xqc_path_ctx_t *path);
+                                            xqc_packet_out_t *po);
+static void      xqc_conn_pmtud_drop_unsent(xqc_connection_t *conn);
+static void      xqc_conn_pmtud_drop_inflight(xqc_connection_t *conn,
+                                              xqc_path_ctx_t   *path);
 
-/* the data of stream frame @f in @po: skip the type, stream id, offset and
- * length fields */
+/*
+ * the data of stream frame @f in @po: skip the type, stream id, offset and
+ * length fields
+ */
 static const unsigned char *
 xqc_conn_stream_frame_data(xqc_packet_out_t *po, xqc_po_stream_frame_t *f)
 {
     const unsigned char *p = po->po_buf + f->ps_type_offset;
-    unsigned char type = *p++;
+    unsigned char        type = *p++;
 
     p += xqc_vint_len(*p >> 6);
     if (type & 0x04) {
@@ -68,10 +70,10 @@ xqc_conn_pmtud_dgram_lost(xqc_connection_t *conn, xqc_packet_out_t *po)
 static xqc_int_t
 xqc_conn_pmtud_rest_packet(xqc_connection_t *conn, xqc_packet_out_t *po)
 {
-    xqc_send_queue_t *sq = conn->conn_send_queue;
-    xqc_packet_out_t *rest = xqc_packet_out_get(sq);
+    xqc_send_queue_t      *sq = conn->conn_send_queue;
+    xqc_packet_out_t      *rest = xqc_packet_out_get(sq);
     xqc_po_stream_frame_t *f;
-    int n = 0;
+    int                    n = 0;
 
     if (rest == NULL) {
         return -XQC_EMALLOC;
@@ -134,7 +136,8 @@ xqc_conn_pmtud_rest_packet(xqc_connection_t *conn, xqc_packet_out_t *po)
 
     xqc_send_queue_insert_lost(&rest->po_list, &sq->sndq_lost_packets);
     sq->sndq_packets_used++;
-    xqc_log(conn->log, XQC_LOG_DEBUG, "|PMTUD|lost packet rest|pkt_num:%ui|size:%ud|frame:%s|",
+    xqc_log(conn->log, XQC_LOG_DEBUG,
+            "|PMTUD|lost packet rest|pkt_num:%ui|size:%ud|frame:%s|",
             po->po_pkt.pkt_num, rest->po_used_size,
             xqc_frame_type_2_str(conn->engine, rest->po_frame_types));
     return XQC_OK;
@@ -152,13 +155,13 @@ xqc_conn_pmtud_rest_packet(xqc_connection_t *conn, xqc_packet_out_t *po)
 xqc_int_t
 xqc_conn_pmtud_split_lost(xqc_connection_t *conn, xqc_packet_out_t *po)
 {
-    xqc_packet_out_t *origin = po->po_origin ? po->po_origin : po;
+    xqc_packet_out_t    *origin = po->po_origin ? po->po_origin : po;
     xqc_frame_type_bit_t allowed = XQC_FRAME_BIT_STREAM | XQC_FRAME_BIT_ACK
-        | XQC_FRAME_BIT_ACK_MP | XQC_FRAME_BIT_PING | XQC_FRAME_BIT_PADDING;
+                                   | XQC_FRAME_BIT_ACK_MP | XQC_FRAME_BIT_PING
+                                   | XQC_FRAME_BIT_PADDING;
 
     /* built at a larger size (po_buf_size), and does not fit the current one */
-    if (!conn->enable_pmtud
-        || po->po_buf_size <= conn->pkt_out_size
+    if (!conn->enable_pmtud || po->po_buf_size <= conn->pkt_out_size
         || po->po_used_size <= conn->pkt_out_size
         || po->po_pkt.pkt_type != XQC_PTYPE_SHORT_HEADER
         || (po->po_frame_types & XQC_FRAME_BIT_DATAGRAM)
@@ -176,9 +179,9 @@ xqc_conn_pmtud_split_lost(xqc_connection_t *conn, xqc_packet_out_t *po)
 
     for (int i = 0; i < XQC_MAX_STREAM_FRAME_IN_PO; i++) {
         xqc_po_stream_frame_t *f = &po->po_stream_frames[i];
-        const unsigned char *data;
-        uint64_t offset;
-        size_t left, written;
+        const unsigned char   *data;
+        uint64_t               offset;
+        size_t                 left, written;
 
         if (!f->ps_is_used) {
             break;
@@ -187,7 +190,8 @@ xqc_conn_pmtud_split_lost(xqc_connection_t *conn, xqc_packet_out_t *po)
         if (f->ps_is_reset) {
             continue;
         }
-        if (xqc_find_stream_by_id(f->ps_stream_id, conn->streams_hash) == NULL) {
+        if (xqc_find_stream_by_id(f->ps_stream_id, conn->streams_hash) == NULL)
+        {
             continue; /* the stream is gone, its data with it */
         }
 
@@ -195,14 +199,15 @@ xqc_conn_pmtud_split_lost(xqc_connection_t *conn, xqc_packet_out_t *po)
         offset = f->ps_offset;
         left = f->ps_length;
         do {
-            xqc_packet_out_t *npo = xqc_write_new_packet(conn, XQC_PTYPE_SHORT_HEADER);
+            xqc_packet_out_t *npo
+                = xqc_write_new_packet(conn, XQC_PTYPE_SHORT_HEADER);
             int n;
 
             if (npo == NULL) {
                 return -XQC_EWRITE_PKT;
             }
-            n = xqc_gen_stream_frame(npo, f->ps_stream_id, offset, f->ps_has_fin,
-                                     data, left, &written);
+            n = xqc_gen_stream_frame(npo, f->ps_stream_id, offset,
+                                     f->ps_has_fin, data, left, &written);
             if (n < 0) {
                 xqc_maybe_recycle_packet_out(npo, conn);
                 return n;
@@ -214,8 +219,8 @@ xqc_conn_pmtud_split_lost(xqc_connection_t *conn, xqc_packet_out_t *po)
 
             /* sent ahead of new data, as a retransmission */
             xqc_send_queue_remove_send(&npo->po_list);
-            xqc_send_queue_insert_lost(&npo->po_list,
-                                       &conn->conn_send_queue->sndq_lost_packets);
+            xqc_send_queue_insert_lost(
+                &npo->po_list, &conn->conn_send_queue->sndq_lost_packets);
 
             data += written;
             offset += written;
@@ -225,7 +230,8 @@ xqc_conn_pmtud_split_lost(xqc_connection_t *conn, xqc_packet_out_t *po)
 
     xqc_conn_decrease_unacked_stream_ref(conn, po);
     origin->po_acked = 1;
-    xqc_log(conn->log, XQC_LOG_DEBUG, "|PMTUD|split lost packet|pkt_num:%ui|size:%uz|to:%uz|",
+    xqc_log(conn->log, XQC_LOG_DEBUG,
+            "|PMTUD|split lost packet|pkt_num:%ui|size:%uz|to:%uz|",
             po->po_pkt.pkt_num, po->po_buf_size, conn->pkt_out_size);
     return XQC_OK;
 }
@@ -241,10 +247,9 @@ xqc_bool_t
 xqc_conn_pmtud_drop_oversize(xqc_connection_t *conn, xqc_packet_out_t *po)
 {
     xqc_frame_type_bit_t dgram = XQC_PMTUD_DGRAM_ONLY;
-    xqc_path_ctx_t *path;
+    xqc_path_ctx_t      *path;
 
-    if (!conn->enable_pmtud
-        || po->po_buf_size <= conn->pkt_out_size
+    if (!conn->enable_pmtud || po->po_buf_size <= conn->pkt_out_size
         || po->po_used_size <= conn->pkt_out_size
         || (po->po_flag & XQC_POF_PMTUD_PROBING)
         || po->po_pkt.pkt_type != XQC_PTYPE_SHORT_HEADER)
@@ -264,9 +269,11 @@ xqc_conn_pmtud_drop_oversize(xqc_connection_t *conn, xqc_packet_out_t *po)
         return XQC_FALSE;
     }
 
-    xqc_log(conn->log, XQC_LOG_DEBUG, "|PMTUD|oversize packet not sent|pn:%ui|copy:%d|refs:%ud|flag:%ud|inbuf:%d|size:%uz|used:%ud|to:%uz|frame:%s|",
-            po->po_pkt.pkt_num, po->po_origin != NULL, po->po_origin_ref_cnt, po->po_flag,
-            !!(po->po_flag & XQC_POF_IN_PATH_BUF_LIST),
+    xqc_log(conn->log, XQC_LOG_DEBUG,
+            "|PMTUD|oversize packet not sent|pn:%ui|copy:%d|refs:%ud|"
+            "flag:%ud|inbuf:%d|size:%uz|used:%ud|to:%uz|frame:%s|",
+            po->po_pkt.pkt_num, po->po_origin != NULL, po->po_origin_ref_cnt,
+            po->po_flag, !!(po->po_flag & XQC_POF_IN_PATH_BUF_LIST),
             po->po_buf_size, po->po_used_size, conn->pkt_out_size,
             xqc_frame_type_2_str(conn->engine, po->po_frame_types));
     path = xqc_conn_find_path_by_path_id(conn, po->po_path_id);
@@ -285,24 +292,29 @@ static void
 xqc_conn_pmtud_drop_unsent(xqc_connection_t *conn)
 {
     xqc_send_queue_t *sq = conn->conn_send_queue;
-    xqc_list_head_t *lists[] = {
-        &sq->sndq_send_packets, &sq->sndq_send_packets_high_pri, &sq->sndq_lost_packets,
+    xqc_list_head_t  *lists[] = {
+        &sq->sndq_send_packets,
+        &sq->sndq_send_packets_high_pri,
+        &sq->sndq_lost_packets,
     };
-    xqc_list_head_t *pos, *next, *ppos, *pnext;
-    xqc_path_ctx_t *path;
+    xqc_list_head_t  *pos, *next, *ppos, *pnext;
+    xqc_path_ctx_t   *path;
     xqc_packet_out_t *po;
 
     for (size_t i = 0; i < sizeof(lists) / sizeof(lists[0]); i++) {
-        xqc_list_for_each_safe(pos, next, lists[i]) {
+        xqc_list_for_each_safe(pos, next, lists[i])
+        {
             po = xqc_list_entry(pos, xqc_packet_out_t, po_list);
             xqc_conn_pmtud_drop_oversize(conn, po);
         }
     }
 
-    xqc_list_for_each_safe(ppos, pnext, &conn->conn_paths_list) {
+    xqc_list_for_each_safe(ppos, pnext, &conn->conn_paths_list)
+    {
         path = xqc_list_entry(ppos, xqc_path_ctx_t, path_list);
         for (int t = 0; t < XQC_SEND_TYPE_N; t++) {
-            xqc_list_for_each_safe(pos, next, &path->path_schedule_buf[t]) {
+            xqc_list_for_each_safe(pos, next, &path->path_schedule_buf[t])
+            {
                 po = xqc_list_entry(pos, xqc_packet_out_t, po_list);
                 xqc_conn_pmtud_drop_oversize(conn, po);
             }
@@ -322,16 +334,18 @@ static void
 xqc_conn_pmtud_drop_inflight(xqc_connection_t *conn, xqc_path_ctx_t *path)
 {
     xqc_send_queue_t *sq = conn->conn_send_queue;
-    xqc_list_head_t *pos, *next;
+    xqc_list_head_t  *pos, *next;
     xqc_packet_out_t *po;
 
-    xqc_list_for_each_safe(pos, next, &sq->sndq_unacked_packets[XQC_PNS_APP_DATA]) {
+    xqc_list_for_each_safe(pos, next,
+                           &sq->sndq_unacked_packets[XQC_PNS_APP_DATA])
+    {
         po = xqc_list_entry(pos, xqc_packet_out_t, po_list);
 
         if (po->po_path_id != path->path_id
             || !(po->po_flag & XQC_POF_IN_FLIGHT)
-            || po->po_used_size <= conn->pkt_out_size
-            || po->po_acked || (po->po_origin && po->po_origin->po_acked))
+            || po->po_used_size <= conn->pkt_out_size || po->po_acked
+            || (po->po_origin && po->po_origin->po_acked))
         {
             continue;
         }
@@ -344,8 +358,10 @@ xqc_conn_pmtud_drop_inflight(xqc_connection_t *conn, xqc_path_ctx_t *path)
         } else if ((po->po_frame_types & XQC_FRAME_BIT_DATAGRAM)
                    && !(po->po_frame_types & ~XQC_PMTUD_DGRAM_ONLY))
         {
-            /* a packet with only a DATAGRAM (and ACK, PING, PADDING):
-             * nothing in it is resent, report it lost */
+            /*
+             * a packet with only a DATAGRAM (and ACK, PING, PADDING):
+             * nothing in it is resent, report it lost
+             */
             xqc_conn_pmtud_dgram_lost(conn, po);
             xqc_send_queue_maybe_remove_unacked(po, sq, NULL);
 
@@ -371,12 +387,14 @@ xqc_conn_pmtud_on_new_path(xqc_connection_t *conn, xqc_path_ctx_t *path)
         return;
     }
 
-    xqc_log(conn->log, XQC_LOG_INFO, "|PMTUD|new path|path:%ui|size:%uz|was:%uz|",
-            path->path_id, path->curr_pkt_out_size, conn->pkt_out_size);
+    xqc_log(conn->log, XQC_LOG_INFO,
+            "|PMTUD|new path|path:%ui|size:%uz|was:%uz|", path->path_id,
+            path->curr_pkt_out_size, conn->pkt_out_size);
 
     conn->pkt_out_size = path->curr_pkt_out_size;
     conn->max_pkt_out_size = conn->conn_settings.probing_pkt_out_size;
-    conn->probing_pkt_out_size = (conn->pkt_out_size + conn->max_pkt_out_size) >> 1;
+    conn->probing_pkt_out_size
+        = (conn->pkt_out_size + conn->max_pkt_out_size) >> 1;
     conn->probing_cnt = 0;
     conn->conn_flag |= XQC_CONN_FLAG_PMTUD_PROBING;
     xqc_timer_unset(&conn->conn_timer_manager, XQC_TIMER_PMTUD_PROBING);
@@ -391,13 +409,13 @@ xqc_conn_pmtud_on_new_path(xqc_connection_t *conn, xqc_path_ctx_t *path)
  */
 void
 xqc_conn_pmtud_on_blackhole(xqc_connection_t *conn, xqc_path_ctx_t *path,
-    const char *reason)
+                            const char *reason)
 {
-    xqc_path_ctx_t *p;
+    xqc_path_ctx_t  *p;
     xqc_list_head_t *pos, *next;
-    size_t failed = path->curr_pkt_out_size;
-    size_t back_to = xqc_pmtud_big_size(conn, failed);
-    size_t min_pkt_out_size = 0;
+    size_t           failed = path->curr_pkt_out_size;
+    size_t           back_to = xqc_pmtud_big_size(conn, failed);
+    size_t           min_pkt_out_size = 0;
 
     if (failed <= back_to) {
         /* already at the floor: nothing lower to go to */
@@ -405,18 +423,21 @@ xqc_conn_pmtud_on_blackhole(xqc_connection_t *conn, xqc_path_ctx_t *path,
         return;
     }
 
-    xqc_log(conn->log, XQC_LOG_WARN, "|PMTUD black hole|path:%ui|size:%uz|back to:%uz|"
+    xqc_log(conn->log, XQC_LOG_WARN,
+            "|PMTUD black hole|path:%ui|size:%uz|back to:%uz|"
             "reason:%s|big_lost:%ud|probes:%ud/%ud|pto:%ud|srtt:%ui|",
             path->path_id, failed, back_to, reason,
-            path->path_send_ctl->ctl_big_lost_cnt, path->path_send_ctl->ctl_bh_probes_lost,
-            path->path_send_ctl->ctl_bh_probes_sent, path->path_send_ctl->ctl_pto_count,
-            path->path_send_ctl->ctl_srtt);
+            path->path_send_ctl->ctl_big_lost_cnt,
+            path->path_send_ctl->ctl_bh_probes_lost,
+            path->path_send_ctl->ctl_bh_probes_sent,
+            path->path_send_ctl->ctl_pto_count, path->path_send_ctl->ctl_srtt);
 
     path->curr_pkt_out_size = back_to;
     xqc_send_ctl_pmtud_bh_reset(path->path_send_ctl);
     conn->pmtud_blackhole_time = xqc_monotonic_timestamp();
 
-    xqc_list_for_each_safe(pos, next, &conn->conn_paths_list) {
+    xqc_list_for_each_safe(pos, next, &conn->conn_paths_list)
+    {
         p = xqc_list_entry(pos, xqc_path_ctx_t, path_list);
         if (p->path_state >= XQC_PATH_STATE_CLOSING) {
             continue;
@@ -426,15 +447,17 @@ xqc_conn_pmtud_on_blackhole(xqc_connection_t *conn, xqc_path_ctx_t *path,
         }
     }
     if (min_pkt_out_size == 0 || min_pkt_out_size >= conn->pkt_out_size) {
-        /* another path is smaller still: the connection already sends at
-         * that size, keep the search below what failed here */
+        /*
+         * another path is smaller still: the connection already sends at
+         * that size, keep the search below what failed here
+         */
         if (failed - 1 < conn->max_pkt_out_size) {
             conn->max_pkt_out_size = xqc_max(failed - 1, conn->pkt_out_size);
         }
         /* and no probe above the new upper bound */
         if (conn->probing_pkt_out_size > conn->max_pkt_out_size) {
-            conn->probing_pkt_out_size =
-                (conn->pkt_out_size + conn->max_pkt_out_size) >> 1;
+            conn->probing_pkt_out_size
+                = (conn->pkt_out_size + conn->max_pkt_out_size) >> 1;
             conn->probing_cnt = 0;
         }
         return;
@@ -442,7 +465,8 @@ xqc_conn_pmtud_on_blackhole(xqc_connection_t *conn, xqc_path_ctx_t *path,
 
     conn->pkt_out_size = min_pkt_out_size;
     conn->max_pkt_out_size = failed - 1;
-    conn->probing_pkt_out_size = (conn->pkt_out_size + conn->max_pkt_out_size) >> 1;
+    conn->probing_pkt_out_size
+        = (conn->pkt_out_size + conn->max_pkt_out_size) >> 1;
     conn->probing_cnt = 0;
     conn->conn_flag |= XQC_CONN_FLAG_PMTUD_PROBING;
     xqc_timer_unset(&conn->conn_timer_manager, XQC_TIMER_PMTUD_PROBING);
@@ -453,7 +477,8 @@ xqc_conn_pmtud_on_blackhole(xqc_connection_t *conn, xqc_path_ctx_t *path,
 
     /* a small ack-eliciting packet, so ACKs flow again on this path */
     if (xqc_path_send_ping_to_probe(path, XQC_PNS_APP_DATA,
-                                    XQC_PATH_SPECIFIED_BY_PTMUD) != XQC_OK)
+                                    XQC_PATH_SPECIFIED_BY_PTMUD)
+        != XQC_OK)
     {
         xqc_log(conn->log, XQC_LOG_ERROR, "|PMTUD black hole|ping failed|");
     }
