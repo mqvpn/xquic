@@ -1622,7 +1622,7 @@ xqc_engine_free_alpn_list(xqc_engine_t *engine)
             if (alpn_reg->alp_ctx) {
                 xqc_free(alpn_reg->alp_ctx);
             }
-
+            
             if (alpn_reg->alpn) {
                 xqc_free(alpn_reg->alpn);
             }
@@ -1712,7 +1712,6 @@ xqc_engine_add_active_queue(xqc_engine_t *engine, xqc_connection_t *conn)
             xqc_log(conn->log, XQC_LOG_DEBUG, "|last_ticked_time:%ui|", conn->last_ticked_time);
             conn->conn_flag |= XQC_CONN_FLAG_TICKING;
             ret = XQC_OK;
-
         } else {
             /*
              * The active queue could not grow. Callers take the connection

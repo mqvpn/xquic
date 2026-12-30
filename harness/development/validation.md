@@ -155,6 +155,17 @@ runner. A change that moves a count by more than the tolerance (1% by default)
 records the new counts with `--update` from such a build in the same pull
 request.
 
+### Simulation
+
+`xqc_sim`
+
+Runs a client and a server in one process on simulated links with a virtual
+clock, and checks the state of both connections while it runs. Run it for
+changes to recovery, multipath, scheduling, or packet ownership, from a
+directory that holds `server.key` and `server.crt`. The
+[simulation guide](../../tests/sim/README.md) describes the options and the
+registered known violations.
+
 ## Mandatory Local Pre-PR Gate
 
 Before creating or moving a production code pull request to review:
@@ -196,7 +207,10 @@ BoringSSL and BabaSSL jobs with CUnit and selected parallel endpoints.
 Both jobs use the shared CUnit count gate.
 The Android job builds the shared library for arm64 with the runner's NDK
 and links a client to it.
-The macOS job builds. QUIC and WebTransport interoperability have their own
+The macOS job builds. The
+[Simulation workflow](../../.github/workflows/simulation.yml) runs the fixed
+seeds on pull requests and new seeds every night, in a plain build and under
+ASan and UBSan. QUIC and WebTransport interoperability have their own
 [workflows](../../.github/workflows/).
 The BoringSSL job runs the static harness check before dependency setup,
 compilation, and product tests. After setup it runs the Harness regression
