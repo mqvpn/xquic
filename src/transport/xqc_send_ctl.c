@@ -1355,6 +1355,7 @@ xqc_send_ctl_on_dgram_received(xqc_send_ctl_t *send_ctl, size_t dgram_size)
 
     send_ctl->ctl_bytes_recv += dgram_size;
     send_ctl->ctl_recv_count++;
+    send_ctl->ctl_aal_blocked = XQC_FALSE;
 
     /*
      * If this datagram unblocks the server's anti-amplification limit,
@@ -2652,11 +2653,60 @@ xqc_send_ctl_check_anti_amplification(xqc_send_ctl_t *send_ctl, size_t send_byte
     if (check) {
         limit = (send_ctl->ctl_bytes_send + send_bytes
                 >= conn->conn_settings.anti_amplification_limit * send_ctl->ctl_bytes_recv);
+        limit = limit || send_ctl->ctl_aal_blocked;
     }
 
     return limit;
 }
 
+/*
+ * RFC 9000 Section 8.1: before the server validates the client address, it
+ * sends at most anti_amplification_limit times the bytes it received, the
+ * datagram being sent included. Its first datagram, which answers a client
+ * Initial of at least 1200 bytes (Section 14.1), is not checked, as before,
+ * but the datagrams after it in a burst are.
+ */
+static xqc_bool_t xqc_send_ctl_initial_path_allows(xqc_send_ctl_t   *send_ctl,
+                                                   xqc_packet_out_t *packet_out,
+                                                   size_t            pending);
+
+static xqc_bool_t
+xqc_send_ctl_initial_path_allows(xqc_send_ctl_t   *send_ctl,
+                                 xqc_packet_out_t *packet_out, size_t pending)
+{
+    xqc_connection_t *conn = send_ctl->ctl_conn;
+    uint64_t          budget;
+
+    if ((conn->conn_flag & XQC_CONN_FLAG_ADDR_VALIDATED)
+        || send_ctl->ctl_bytes_send + pending == 0)
+    {
+        return XQC_TRUE;
+    }
+
+    budget = xqc_anti_amplification_budget(
+        send_ctl->ctl_bytes_recv, send_ctl->ctl_bytes_send + pending,
+        conn->conn_settings.anti_amplification_limit);
+    if (xqc_conn_packet_out_wire_size(conn, packet_out) <= budget) {
+        return XQC_TRUE;
+    }
+
+    /*
+     * RFC 9002 Section 6.2.2.1: the probes of a PTO would count against the
+     * limit too, so the PTO timer waits for the next datagram of the client
+     */
+    send_ctl->ctl_aal_blocked = XQC_TRUE;
+    xqc_send_ctl_set_loss_detection_timer(send_ctl);
+    return XQC_FALSE;
+}
+
+void
+xqc_send_ctl_on_short_burst(xqc_send_ctl_t *send_ctl)
+{
+    if (send_ctl->ctl_aal_blocked) {
+        send_ctl->ctl_aal_blocked = XQC_FALSE;
+        xqc_send_ctl_set_loss_detection_timer(send_ctl);
+    }
+}
 
 /*
  * RFC 9000 Sections 8.1, 8.2.1 and 8.2.2: until a server validates the peer
@@ -2665,7 +2715,7 @@ xqc_send_ctl_check_anti_amplification(xqc_send_ctl_t *send_ctl, size_t send_byte
  * it expands a datagram with a PATH_CHALLENGE or a PATH_RESPONSE to 1200
  * bytes only when that stays within the limit, the first time it is sent or
  * again. The initial path keeps its handshake rules
- * (xqc_send_ctl_check_anti_amplification()).
+ * (xqc_send_ctl_initial_path_allows()).
  */
 xqc_bool_t
 xqc_send_ctl_amplification_allows(xqc_send_ctl_t *send_ctl,
@@ -2677,11 +2727,16 @@ xqc_send_ctl_amplification_allows(xqc_send_ctl_t *send_ctl,
     size_t              size;
     xqc_bool_t          expand;
 
-    if (conn->conn_type != XQC_CONN_TYPE_SERVER
-        || xqc_path_is_initial_path(path)
-        || path->path_state >= XQC_PATH_STATE_ACTIVE)
-    {
-        return !xqc_send_ctl_check_anti_amplification(send_ctl, pending);
+    if (conn->conn_type != XQC_CONN_TYPE_SERVER) {
+        return XQC_TRUE;
+    }
+
+    if (xqc_path_is_initial_path(path)) {
+        return xqc_send_ctl_initial_path_allows(send_ctl, packet_out, pending);
+    }
+
+    if (path->path_state >= XQC_PATH_STATE_ACTIVE) {
+        return XQC_TRUE;
     }
 
     budget = xqc_anti_amplification_budget(send_ctl->ctl_bytes_recv,
