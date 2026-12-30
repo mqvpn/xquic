@@ -1178,8 +1178,9 @@ xqc_h3_stream_process_request(xqc_h3_stream_t *h3s, unsigned char *data, size_t 
                 /*
                  * RFC 9114 Section 4.1: DATA before the initial HEADERS
                  * frame is an invalid frame sequence, and so is DATA after
-                 * the trailing HEADERS frame. The content comes after the
-                 * header section, the common case, tested first.
+                 * an interim response, which has no content, and after the
+                 * trailing HEADERS frame. The content comes after the header
+                 * section, the common case, tested first.
                  */
                 if (h3s->h3r->completed_header_count != 1
                     && (h3s->h3r->completed_header_count == 0
@@ -1187,7 +1188,9 @@ xqc_h3_stream_process_request(xqc_h3_stream_t *h3s, unsigned char *data, size_t 
                 {
                     xqc_log(h3s->log, XQC_LOG_ERROR, "|DATA %s|stream_id:%ui|",
                             h3s->h3r->trailer_recvd ? "after trailer section"
-                                                    : "before initial HEADERS",
+                            : h3s->h3r->header_is_interim
+                                ? "before final response"
+                                : "before initial HEADERS",
                             h3s->stream_id);
                     xqc_h3_frm_reset_pctx(pctx);
                     XQC_H3_CONN_ERR(h3s->h3c, H3_FRAME_UNEXPECTED,

@@ -35,6 +35,8 @@ typedef struct xqc_h3_request_s {
     uint8_t                         completed_header_count;
     /* the trailer section, which ends the message, was received */
     xqc_bool_t                      trailer_recvd;
+    /* the header section holds an interim response */
+    xqc_bool_t                      header_is_interim;
 
     /* received body buf list and statistic information */
     xqc_list_head_t                 body_buf;
