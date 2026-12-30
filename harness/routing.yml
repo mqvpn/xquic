@@ -756,6 +756,17 @@ modules:
         validation:
           level: harness
           command: python3 scripts/upstream_layout.py --check
+      simulation:
+        paths:
+          - .github/workflows/simulation.yml
+          - tests/sim/*
+        read: [tests/sim/README.md]
+        update_when:
+          known_violations_or_options_changed:
+            - tests/sim/README.md
+        validation:
+          level: targeted
+          hints: [simulation, xqc_sim]
 
   harness:
     paths:

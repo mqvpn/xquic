@@ -131,6 +131,18 @@ if(NOT CMAKE_SYSTEM_NAME MATCHES "Windows")
         m dl stdc++ pthread)
 endif()
 
+### deterministic simulation of two endpoints, see tests/sim/README.md ###
+if(NOT CMAKE_SYSTEM_NAME MATCHES "Windows")
+    add_executable(xqc_sim
+        sim/xqc_sim_main.c
+        sim/xqc_sim_scenario.c
+        sim/xqc_sim_host.c
+        sim/xqc_sim_net.c
+        sim/xqc_sim_check.c)
+    target_link_libraries(xqc_sim xquic-static ${SSL_LIB_PATH}
+        m dl stdc++ pthread)
+endif()
+
 
 # build run_tests
 if(HAVE_CUNIT)
