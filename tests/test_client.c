@@ -309,7 +309,7 @@ typedef struct {
 static xqc_key_update_stale_test_t xqc_key_update_stale_test;
 
 #define XQC_DEMO_INTERFACE_MAX_LEN 64
-#define XQC_DEMO_MAX_PATH_COUNT    8
+#define XQC_DEMO_MAX_PATH_COUNT 16
 #define MAX_HEADER_KEY_LEN 128
 #define MAX_HEADER_VALUE_LEN 4096
 
@@ -6178,6 +6178,18 @@ xqc_client_socket_read_handler(user_conn_t *user_conn, int fd)
             }
         }
 
+        /*
+         * case 729: the first datagram of the server, its Initial with the
+         * ServerHello, is lost, and its Handshake packets arrive first
+         */
+        if (g_test_case == 729) {
+            static int initial_lost = 0;
+            if (!initial_lost) {
+                initial_lost = 1;
+                continue;
+            }
+        }
+
         if (g_test_case == 904 && xqc_key_update_retention_test.started
             && !xqc_key_update_retention_test.replayed)
         {
@@ -7794,6 +7806,16 @@ int main(int argc, char *argv[]) {
 
     if (g_test_case == 455) {
         conn_settings.simulate_ecn = 0;
+    }
+
+    /* cases 1303/1304/1306: PATHS_BLOCKED is a draft-21 frame */
+    if (g_test_case == 1303 || g_test_case == 1304 || g_test_case == 1306) {
+        conn_settings.multipath_version = XQC_MULTIPATH_3E;
+    }
+
+    /* case 1306: a limit of 16, as high as what the server grants */
+    if (g_test_case == 1306) {
+        conn_settings.init_max_path_id = 16;
     }
 
     conn_settings.pacing_on = pacing_on;

@@ -42,7 +42,6 @@ const char *const xqc_sim_check_name[XQC_SIM_CHECK_N] = {
 const char *const xqc_sim_defect_name[XQC_SIM_DEFECT_N] = {
     [XQC_SIM_NEW] = "new",
     [XQC_SIM_COPY_LEAK] = "copy-leak",
-    [XQC_SIM_AMPLIFICATION] = "amplification",
     [XQC_SIM_BBR2_PACING] = "bbr2-pacing",
     [XQC_SIM_WLB_RESUME] = "wlb-resume",
     [XQC_SIM_WLB_ACK_BEHIND] = "wlb-ack-behind",
@@ -507,21 +506,16 @@ xqc_sim_check(xqc_sim_side_t side)
  * Called with each datagram that the server sends, once it is counted.
  */
 void
-xqc_sim_check_amplification(uint64_t path_id, size_t len)
+xqc_sim_check_amplification(uint64_t path_id)
 {
-    xqc_sim_addr_t  *addr = &g_sim.addr[path_id];
-    uint64_t         limit = 3 * addr->recv;
-    xqc_sim_defect_t defect = XQC_SIM_NEW;
+    xqc_sim_addr_t *addr = &g_sim.addr[path_id];
+    uint64_t        limit = 3 * addr->recv;
 
     if (addr->validated || addr->sent <= limit) {
         return;
     }
 
-    /* amplification: only the datagram that crosses the limit is not held */
-    if (path_id == XQC_INITIAL_PATH_ID && addr->sent - len < limit) {
-        defect = XQC_SIM_AMPLIFICATION;
-    }
-    xqc_sim_violation(XQC_SIM_AMPLIFY, defect, XQC_SIM_SERVER, path_id,
+    xqc_sim_violation(XQC_SIM_AMPLIFY, XQC_SIM_NEW, XQC_SIM_SERVER, path_id,
                       addr->sent, limit);
 }
 
