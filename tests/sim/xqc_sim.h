@@ -44,7 +44,6 @@ typedef enum {
     XQC_SIM_NEW, /* not known */
     XQC_SIM_COPY_LEAK,
     XQC_SIM_BBR2_PACING,
-    XQC_SIM_WLB_STALL,
     XQC_SIM_WLB_RESUME,
     XQC_SIM_WLB_ACK_BEHIND,
     XQC_SIM_BACKUP_FEC_DEAD_PATH,

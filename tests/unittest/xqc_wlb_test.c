@@ -1709,6 +1709,157 @@ xqc_test_wlb_all_paths_silent_recover_on_ack(void)
     wlb_test_teardown(&f);
 }
 
+/*
+ * One packet without a flow hash, as handshake, control and close packets
+ * are: the path_id selected, or UINT64_MAX, with *blocked set when the
+ * packet waits for a cwnd.
+ */
+static uint64_t
+wlb_test_invoke_frames(wlb_test_fixture_t *f, xqc_frame_type_bit_t types,
+                       xqc_bool_t *blocked)
+{
+    xqc_packet_out_t po;
+    wlb_test_make_packet_out(&po, 0);
+    po.po_frame_types = types;
+    *blocked = XQC_FALSE;
+    xqc_path_ctx_t *p = xqc_wlb_scheduler_cb.xqc_scheduler_get_path(
+        f->scheduler, &f->conn, &po,
+        /* check_cwnd */ 1, /* reinject */ 0, blocked);
+    return p ? p->path_id : UINT64_MAX;
+}
+
+/*
+ * During the handshake a client's PTO count only grows until the server has
+ * acknowledged a Handshake packet (RFC 9002 Appendices A.7 and A.8). Past
+ * XQC_PATH_SILENT_PTO_COUNT, its only path still takes the handshake and its
+ * ACKs, within its cwnd, instead of holding them until a backed-off PTO.
+ */
+void
+xqc_test_wlb_handshake_keeps_its_only_path(void)
+{
+    wlb_test_fixture_t f;
+    xqc_bool_t         blocked;
+    uint64_t           sel;
+    wlb_test_setup(&f);
+
+    xqc_path_ctx_t *initial = wlb_test_add_path(&f, 0, 25000, 64 * 1024, 0);
+    CU_ASSERT_PTR_NOT_NULL_FATAL(initial);
+    f.conn.conn_state = XQC_CONN_STATE_CLIENT_INITIAL_RECVD;
+    /* XQC_PATH_SILENT_PTO_COUNT. */
+    initial->path_send_ctl->ctl_pto_count = 3;
+
+    sel = wlb_test_invoke_frames(&f, XQC_FRAME_BIT_CRYPTO, &blocked);
+    CU_ASSERT_EQUAL(sel, 0);
+    CU_ASSERT_FALSE(blocked);
+    sel = wlb_test_invoke_frames(&f, XQC_FRAME_BIT_ACK, &blocked);
+    CU_ASSERT_EQUAL(sel, 0);
+    CU_ASSERT_FALSE(blocked);
+
+    initial->path_send_ctl->ctl_bytes_in_flight = 64 * 1024;
+    sel = wlb_test_invoke_frames(&f, XQC_FRAME_BIT_CRYPTO, &blocked);
+    CU_ASSERT_EQUAL(sel, UINT64_MAX);
+    CU_ASSERT_TRUE(blocked);
+
+    wlb_test_teardown(&f);
+}
+
+/*
+ * Before the handshake is confirmed, a path below the threshold keeps the
+ * handshake and STREAM data off a blackholed path also while its cwnd is
+ * full: they wait for that window instead of taking the blackholed path,
+ * which has room and the lower srtt.
+ */
+void
+xqc_test_wlb_handshake_waits_for_live_path(void)
+{
+    wlb_test_fixture_t f;
+    xqc_bool_t         blocked;
+    uint64_t           sel;
+    wlb_test_setup(&f);
+
+    xqc_path_ctx_t *dead = wlb_test_add_path(&f, 0, 10000, 64 * 1024, 0);
+    xqc_path_ctx_t *live = wlb_test_add_path(&f, 1, 50000, 64 * 1024, 0);
+    CU_ASSERT_PTR_NOT_NULL_FATAL(dead);
+    CU_ASSERT_PTR_NOT_NULL_FATAL(live);
+    f.conn.conn_state = XQC_CONN_STATE_CLIENT_INITIAL_RECVD;
+    dead->path_send_ctl->ctl_pto_count = 3;
+    live->path_send_ctl->ctl_bytes_in_flight = 64 * 1024;
+
+    sel = wlb_test_invoke_frames(&f, XQC_FRAME_BIT_CRYPTO, &blocked);
+    CU_ASSERT_EQUAL(sel, UINT64_MAX);
+    CU_ASSERT_TRUE(blocked);
+    sel = wlb_test_invoke_frames(&f, XQC_FRAME_BIT_STREAM, &blocked);
+    CU_ASSERT_EQUAL(sel, UINT64_MAX);
+    CU_ASSERT_TRUE(blocked);
+
+    live->path_send_ctl->ctl_bytes_in_flight = 0;
+    sel = wlb_test_invoke_frames(&f, XQC_FRAME_BIT_CRYPTO, &blocked);
+    CU_ASSERT_EQUAL(sel, 1);
+    CU_ASSERT_FALSE(blocked);
+    sel = wlb_test_invoke_frames(&f, XQC_FRAME_BIT_STREAM, &blocked);
+    CU_ASSERT_EQUAL(sel, 1);
+    CU_ASSERT_FALSE(blocked);
+
+    wlb_test_teardown(&f);
+}
+
+/*
+ * A closing connection has stopped its loss detection timers, so nothing
+ * probes a blackholed path back: with every path blackholed, its
+ * CONNECTION_CLOSE still goes out, on the path MinRTT prefers, instead of
+ * waiting for the idle timeout.
+ */
+void
+xqc_test_wlb_closing_sends_on_evicted_path(void)
+{
+    wlb_test_fixture_t f;
+    xqc_bool_t         blocked;
+    uint64_t           sel;
+    wlb_test_setup(&f);
+
+    xqc_path_ctx_t *slow = wlb_test_add_path(&f, 0, 50000, 64 * 1024, 0);
+    xqc_path_ctx_t *fast = wlb_test_add_path(&f, 1, 10000, 64 * 1024, 0);
+    CU_ASSERT_PTR_NOT_NULL_FATAL(slow);
+    CU_ASSERT_PTR_NOT_NULL_FATAL(fast);
+    f.conn.conn_flag |= XQC_CONN_FLAG_HANDSHAKE_CONFIRMED;
+    f.conn.conn_state = XQC_CONN_STATE_CLOSING;
+    slow->path_send_ctl->ctl_pto_count = 3;
+    fast->path_send_ctl->ctl_pto_count = 3;
+
+    sel = wlb_test_invoke_frames(&f, XQC_FRAME_BIT_CONNECTION_CLOSE, &blocked);
+    CU_ASSERT_EQUAL(sel, 1);
+    CU_ASSERT_FALSE(blocked);
+
+    wlb_test_teardown(&f);
+}
+
+/*
+ * While closing, a path below the threshold still keeps the CONNECTION_CLOSE
+ * off a blackholed path, even one with a lower srtt.
+ */
+void
+xqc_test_wlb_closing_avoids_evicted_path(void)
+{
+    wlb_test_fixture_t f;
+    xqc_bool_t         blocked;
+    uint64_t           sel;
+    wlb_test_setup(&f);
+
+    xqc_path_ctx_t *dead = wlb_test_add_path(&f, 0, 10000, 64 * 1024, 0);
+    xqc_path_ctx_t *live = wlb_test_add_path(&f, 1, 50000, 64 * 1024, 0);
+    CU_ASSERT_PTR_NOT_NULL_FATAL(dead);
+    CU_ASSERT_PTR_NOT_NULL_FATAL(live);
+    f.conn.conn_flag |= XQC_CONN_FLAG_HANDSHAKE_CONFIRMED;
+    f.conn.conn_state = XQC_CONN_STATE_CLOSING;
+    dead->path_send_ctl->ctl_pto_count = 3;
+
+    sel = wlb_test_invoke_frames(&f, XQC_FRAME_BIT_CONNECTION_CLOSE, &blocked);
+    CU_ASSERT_EQUAL(sel, 1);
+    CU_ASSERT_FALSE(blocked);
+
+    wlb_test_teardown(&f);
+}
+
 void
 xqc_test_wlb_routine_path_event_preserves_round(void)
 {
