@@ -225,19 +225,22 @@ jobs:
         ./scripts/validate.sh test --feature bbr3
         python3 scripts/bbr3_oracle.py "$XQC_BUILD_DIR/tests/run_tests"
 
-    - name: Experimental BBRv3 ASan and UBSan event tests
+    - name: Unit tests under ASan and UBSan, experimental BBRv3 included
       env:
         CC: clang
         CXX: clang++
         CFLAGS: -Werror -Wno-unknown-warning-option -fsanitize=address,undefined -fno-omit-frame-pointer
         UBSAN_OPTIONS: halt_on_error=1
       run: |
+        set -o pipefail
         export XQC_BUILD_DIR="$RUNNER_TEMP/bbr3-san"
         ./scripts/validate.sh build --feature bbr3
         cd "$XQC_BUILD_DIR"
-        for name in xqc_test_bbr3 xqc_test_bbr3_loss xqc_test_bbr3_trace xqc_test_bbr3_events xqc_test_bbr3_mp; do
-          ./tests/run_tests "$name"
-        done
+        # The whole suite, the BBRv3 event tests among it: a sanitizer
+        # report, a leak at exit included, fails the step even when every
+        # test passed.
+        ./tests/run_tests 2>&1 | tee "$RUNNER_TEMP/unit-san.log"
+        bash "$GITHUB_WORKSPACE/scripts/check_cunit_summary.sh" "$RUNNER_TEMP/unit-san.log"
 
   build-macos:
 

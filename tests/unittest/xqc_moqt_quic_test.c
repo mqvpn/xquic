@@ -104,6 +104,7 @@ xqc_test_moqt_connect(void)
     xqc_conn_ssl_config_t ssl = {0};
     const xqc_cid_t       *cid;
     xqc_connection_t      *conn;
+    xqc_conn_stats_t       stats;
 
     CU_ASSERT_PTR_NOT_NULL_FATAL(engine);
     CU_ASSERT_EQUAL(xqc_moqt_init_alpn(engine, &config, &cbs), XQC_OK);
@@ -169,8 +170,9 @@ xqc_test_moqt_connect(void)
     CU_ASSERT_PTR_NOT_NULL_FATAL(cid);
     conn = xqc_engine_conns_hash_find(engine, cid, 's');
     CU_ASSERT_PTR_NOT_NULL_FATAL(conn);
-    CU_ASSERT_EQUAL(xqc_conn_get_stats(engine, cid).early_data_flag,
-                    XQC_0RTT_NONE);
+    stats = xqc_conn_get_stats(engine, cid);
+    free(stats.paths_info); /* caller-owned, unused here */
+    CU_ASSERT_EQUAL(stats.early_data_flag, XQC_0RTT_NONE);
     CU_ASSERT_STRING_EQUAL(ssl.session_ticket_data, "bad-ticket");
     CU_ASSERT_STRING_EQUAL(ssl.transport_parameter_data, "bad-tp");
     ssl.session_ticket_data = NULL;

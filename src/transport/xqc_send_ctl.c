@@ -1138,7 +1138,6 @@ xqc_send_ctl_on_ack_received(xqc_send_ctl_t *send_ctl, xqc_pn_ctl_t *pn_ctl, xqc
             if (XQC_IS_ACK_ELICITING(packet_out->po_frame_types)) {
                 has_ack_eliciting = 1;
             }
-
         } else {
             /* RFC 9002 7.6.2: the largest packet number acknowledged below
              * it, before this ACK or in a range that this walk passed */
@@ -1826,9 +1825,9 @@ xqc_send_ctl_detect_lost(xqc_send_ctl_t *send_ctl, xqc_send_queue_t *send_queue,
                     }
                 }
 
-                if (XQC_NEED_REPAIR(po->po_frame_types)
+                if (XQC_NEED_REPAIR(po->po_frame_types) 
                     || (po->po_flag & XQC_POF_NOTIFY)
-                    || repair_dgram == XQC_DGRAM_RETX_ASKED_BY_APP)
+                    || repair_dgram == XQC_DGRAM_RETX_ASKED_BY_APP) 
                 {
                     /* G-F9 / G-F19 (draft-21 §4.3 ¶12 / §4.6 ¶8, Rev 3
                      * R4): skip copy_to_lost when the carried PATH_STATUS
@@ -1914,9 +1913,7 @@ xqc_send_ctl_detect_lost(xqc_send_ctl_t *send_ctl, xqc_send_queue_t *send_queue,
              * has passed the end of the previous recovery epoch.
              * enter loss recovery here
              */
-            xqc_log(conn->log, XQC_LOG_DEBUG,
-                    "|OnLostDetection|largest_lost sent time: %lu|",
-                    largest_lost->po_sent_time);
+            xqc_log(conn->log, XQC_LOG_DEBUG, "|OnLostDetection|largest_lost sent time: %lu|", largest_lost->po_sent_time);
             xqc_send_ctl_congestion_event(send_ctl, largest_lost->po_sent_time);
         }
 
@@ -1947,7 +1944,8 @@ xqc_send_ctl_detect_lost(xqc_send_ctl_t *send_ctl, xqc_send_queue_t *send_queue,
                     "|OnLostDetection|persistent_congestion|reset_rtt"
                     "|period:%ui|old_srtt:%ui|old_rttvar:%ui|old_minrtt:%ui|"
                     "path:%ui|",
-                    pc_period, send_ctl->ctl_srtt, send_ctl->ctl_rttvar,
+                    pc_period,
+                    send_ctl->ctl_srtt, send_ctl->ctl_rttvar,
                     send_ctl->ctl_minrtt, send_ctl->ctl_path->path_id);
             send_ctl->ctl_minrtt = XQC_MAX_UINT32_VALUE;
             send_ctl->ctl_srtt = send_ctl->ctl_conn->conn_settings.initial_rtt;
@@ -2109,8 +2107,7 @@ xqc_send_ctl_pmtud_bh_probe(xqc_send_ctl_t *send_ctl, xqc_usec_t now)
     if (send_ctl->ctl_bh_probes_sent >= XQC_PMTUD_BLACKHOLE_PROBES) {
         return;
     }
-    if (xqc_write_pmtud_bh_probe(path, path->curr_pkt_out_size) == XQC_OK)
-    {
+    if (xqc_write_pmtud_bh_probe(path, path->curr_pkt_out_size) == XQC_OK) {
         send_ctl->ctl_bh_probes_sent++;
         xqc_path_send_ping_to_probe(path, XQC_PNS_APP_DATA, XQC_PATH_SPECIFIED_BY_PTMUD);
     }
@@ -2158,7 +2155,7 @@ xqc_send_ctl_on_pmtud_ping_acked(xqc_send_ctl_t *send_ctl,
     if (po->po_sent_time < conn->pmtud_blackhole_time) {
         return;
     }
-
+    
     if (po->po_buf_size > path->curr_pkt_out_size) {
         /* update path MTU */
         path->curr_pkt_out_size = po->po_buf_size;
@@ -2314,6 +2311,7 @@ xqc_send_ctl_on_packet_acked(xqc_send_ctl_t *send_ctl,
         if (packet_out->po_frame_types & (XQC_FRAME_BIT_NEW_CONNECTION_ID | XQC_FRAME_BIT_MP_NEW_CONNECTION_ID)) {
             xqc_cid_set_on_cid_acked(&conn->scid_set, packet_out->po_new_cid_path, packet_out->po_new_cid_seq);
         }
+        
 
         if (packet_out->po_frame_types & XQC_FRAME_BIT_PATH_CHALLENGE) {
             path = xqc_conn_find_path_by_path_id(conn, packet_out->po_path_id);
