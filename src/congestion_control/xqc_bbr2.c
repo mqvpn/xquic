@@ -103,7 +103,7 @@ static void xqc_bbr2_save_cwnd(xqc_bbr2_t *bbr2);
 static bool xqc_bbr2_is_probing_bandwidth(xqc_bbr2_t *bbr2);
 
 size_t
-xqc_bbr2_size()
+xqc_bbr2_size(void)
 {
     return sizeof(xqc_bbr2_t);
 }
@@ -312,7 +312,7 @@ xqc_bbr2_probe_inflight_hi_upward(xqc_bbr2_t *bbr2, xqc_sample_t *sampler)
 
     xqc_log(sampler->send_ctl->ctl_conn->log, XQC_LOG_DEBUG, 
             "|increase_inflight_hi|probe_up_acks:%ud|newlyacked:%ud"
-            "|probe_up_cnt:%udinflight_hi:%uddelta:%udprobe_up_rounds:%u|",
+            "|probe_up_cnt:%ud|inflight_hi:%ud|delta:%ud|probe_up_rounds:%ud|",
             bbr2->bw_probe_up_acks, sampler->acked, bbr2->bw_probe_up_cnt, 
             bbr2->inflight_hi, delta, bbr2->bw_probe_up_rounds);
 
@@ -721,7 +721,8 @@ xqc_bbr2_update_cycle_phase(xqc_bbr2_t *bbr2, xqc_sample_t *sampler)
         xqc_log(sampler->send_ctl->ctl_conn->log, XQC_LOG_DEBUG, 
                 "|PROBE_UP_GO|inflight:%ud|target:%ud|queuing:%ud|bw:%ud|",
                 inflight, 
-                xqc_bbr2_inflight(bbr2, bw, xqc_bbr2_bw_probe_up_gain), bw);
+                xqc_bbr2_inflight(bbr2, bw, xqc_bbr2_bw_probe_up_gain),
+                is_queuing, bw);
         if (is_risky || is_queuing) {
             bbr2->prev_probe_too_high = 0;            /* no loss/ECN (yet) */
             xqc_bbr2_enter_probe_down(bbr2, sampler); /* restart w/ down */
@@ -1115,7 +1116,7 @@ xqc_bbr2_compensate_cwnd_for_rttvar(xqc_bbr2_t *bbr2, xqc_sample_t *sampler)
                                        xqc_bbr2_rtt_compensation_cwnd_factor;
 
         } else {
-            xqc_log(sampler->send_ctl->ctl_conn->log, XQC_LOG_DEBUG, 
+            xqc_log(sampler->send_ctl->ctl_conn->log, XQC_LOG_DEBUG,
                     "|cwnd compensation: weird things happened|"
                     "|srtt %ui <= min_rtt %ui|", 
                     srtt, bbr2->min_rtt);

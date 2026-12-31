@@ -81,7 +81,7 @@ _Static_assert(TRA_PATH_UNSTABLE_OR_POOR == 0x3e76ULL,
  * See docs/audit-notes/pr4-l5a-audit-findings.md row G-F6. */
 
 
-#define TRA_CRYPTO_ERROR_BASE 0x100
+#define TRA_CRYPTO_ERROR_BASE   0x100
 
 /**
  * @brief QUIC Http/3 Protocol error codes
@@ -120,12 +120,12 @@ typedef enum {
 } xqc_qpack_err_code_t;
 
 
-#define XQC_OK    0
-#define XQC_ERROR -1
+#define XQC_OK      0
+#define XQC_ERROR   -1
 
 
 /**
- * @brief xquic transport internal error codes: 6xx
+ * @brief xquic transport internal error codes: 6xx 
  */
 typedef enum {
     XQC_ENOBUF                          = 600,      /**< not enough buf space */
@@ -175,32 +175,32 @@ typedef enum {
     /** RFC 9001 Section 6.6: AEAD confidentiality or integrity limit */
     XQC_EAEAD_LIMIT                     = 644,
 
-    XQC_EMP_NOT_SUPPORT_MP = 650,   /**< Multipath - don't support multipath */
-    XQC_EMP_NO_AVAIL_PATH_ID = 651, /**< Multipath - no available path id */
-    XQC_EMP_CREATE_PATH = 652,      /**< Multipath - create path error */
-    XQC_EMP_PATH_NOT_FOUND = 653,   /**< Multipath - can't find path in paths_list */
-    XQC_EMP_PATH_STATE_ERROR = 654, /**< Multipath - abnormal path status */
-    XQC_EMP_SCHEDULE_PATH = 655,    /**< Multipath - fail to schedule path for sending */
-    XQC_EMP_NO_ACTIVE_PATH = 656,   /**< Multipath - no another active path */
-    XQC_EMP_INVALID_MP_VERTION =
-        657, /**< Multipath - the multipath version value is invalid */
-    XQC_EMP_NO_AVAILABLE_CID_FOR_PATH =
-        658, /**< Multipath - there's no available unused cid for this path */
+    XQC_EEXPIRED                        = 645,      /**< delivery expired */
 
-    XQC_EFEC_NOT_SUPPORT_FEC = 660, /**< FEC - fec not supported */
-    XQC_EFEC_SCHEME_ERROR = 661,    /**< FEC - no available scheme */
-    XQC_EFEC_SYMBOL_ERROR = 662,    /**< FEC - symbol value error */
-    XQC_EFEC_TOLERABLE_ERROR = 663, /**< FEC - tolerable error */
+    XQC_EMP_NOT_SUPPORT_MP              = 650,      /**< Multipath - don't support multipath */
+    XQC_EMP_NO_AVAIL_PATH_ID            = 651,      /**< Multipath - no available path id */
+    XQC_EMP_CREATE_PATH                 = 652,      /**< Multipath - create path error */
+    XQC_EMP_PATH_NOT_FOUND              = 653,      /**< Multipath - can't find path in paths_list */
+    XQC_EMP_PATH_STATE_ERROR            = 654,      /**< Multipath - abnormal path status */
+    XQC_EMP_SCHEDULE_PATH               = 655,      /**< Multipath - fail to schedule path for sending */
+    XQC_EMP_NO_ACTIVE_PATH              = 656,      /**< Multipath - no another active path */
+    XQC_EMP_INVALID_MP_VERTION          = 657,      /**< Multipath - the multipath version value is invalid */
+    XQC_EMP_NO_AVAILABLE_CID_FOR_PATH   = 658,      /**< Multipath - there's no available unused cid for this path */
 
-    XQC_EENCRYPT_LB_CID = 670,      /**< load balance connection ID encryption error */
-    XQC_EENCRYPT_AES_128_ECB = 671, /**< aes_128_ecb algorithm error */
+    XQC_EFEC_NOT_SUPPORT_FEC            = 660,      /**< FEC - fec not supported */
+    XQC_EFEC_SCHEME_ERROR               = 661,      /**< FEC - no available scheme */
+    XQC_EFEC_SYMBOL_ERROR               = 662,      /**< FEC - symbol value error */
+    XQC_EFEC_TOLERABLE_ERROR            = 663,      /**< FEC - tolerable error */
+    
+    XQC_EENCRYPT_LB_CID                 = 670,      /**< load balance connection ID encryption error */
+    XQC_EENCRYPT_AES_128_ECB            = 671,      /**< aes_128_ecb algorithm error */
 
-    XQC_EDGRAM_NOT_SUPPORTED = 680, /**< Datagram - not supported */
-    XQC_EDGRAM_TOO_LARGE = 681,     /**< Datagram - payload size too large */
+    XQC_EDGRAM_NOT_SUPPORTED            = 680,      /**< Datagram - not supported */
+    XQC_EDGRAM_TOO_LARGE                = 681,      /**< Datagram - payload size too large */
 
-    XQC_EPMTUD_PROBING_SIZE = 682, /**< PMTUD - probing size error */
+    XQC_EPMTUD_PROBING_SIZE             = 682,      /**< PMTUD - probing size error */
 
-    XQC_EACK_EXT_ABN_VAL = 690, /**< ACK Extension - abnormal value */
+    XQC_EACK_EXT_ABN_VAL                = 690,      /**< ACK Extension - abnormal value */
 
     XQC_E_MAX,
 } xqc_transport_error_t;
@@ -210,55 +210,55 @@ static const int TRANS_ERR_CNT = XQC_E_MAX - TRANS_ERR_START;
 
 
 /**
- * @brief xquic TLS internal error codes: 7xx
+ * @brief xquic TLS internal error codes: 7xx 
  */
 typedef enum {
-    XQC_TLS_INVALID_ARGUMENT = 700,
-    XQC_TLS_UNKNOWN_PKT_TYPE = 701,
-    XQC_TLS_NOBUF = 702,
-    XQC_TLS_PROTO = 703,
-    XQC_TLS_INVALID_STATE = 704,
-    XQC_TLS_ACK_FRAME = 705,
-    XQC_TLS_STREAM_ID_BLOCKED = 706,
-    XQC_TLS_STREAM_IN_USE = 707,
-    XQC_TLS_STREAM_DATA_BLOCKED = 708,
-    XQC_TLS_FLOW_CONTROL = 709,
-    XQC_TLS_STREAM_LIMIT = 710,
-    XQC_TLS_FINAL_OFFSET = 711,
-    XQC_TLS_CRYPTO = 712,
-    XQC_TLS_PKT_NUM_EXHAUSTED = 713,
-    XQC_TLS_REQUIRED_TRANSPORT_PARAM = 714,
-    XQC_TLS_MALFORMED_TRANSPORT_PARAM = 715,
-    XQC_TLS_FRAME_ENCODING = 716,
-    XQC_TLS_DECRYPT = 717,
-    XQC_TLS_STREAM_SHUT_WR = 718,
-    XQC_TLS_STREAM_NOT_FOUND = 719,
-    XQC_TLS_VERSION_NEGOTIATION = 720,
-    XQC_TLS_STREAM_STATE = 721,
-    XQC_TLS_NOKEY = 722,
-    XQC_TLS_EARLY_DATA_REJECTED = 723,
-    XQC_TLS_RECV_VERSION_NEGOTIATION = 724,
-    XQC_TLS_CLOSING = 725,
-    XQC_TLS_DRAINING = 726,
-    XQC_TLS_TRANSPORT_PARAM = 727,
-    XQC_TLS_DISCARD_PKT = 728,
-    XQC_TLS_FATAL = 729,
-    XQC_TLS_NOMEM = 730,
-    XQC_TLS_CALLBACK_FAILURE = 731,
-    XQC_TLS_INTERNAL = 732,
-    XQC_TLS_DATA_REJECT = 733,
-    XQC_TLS_CLIENT_INITIAL_ERROR = 734,
-    XQC_TLS_CLIENT_REINTIAL_ERROR = 735,
-    XQC_TLS_ENCRYPT_DATA_ERROR = 736,
-    XQC_TLS_DECRYPT_DATA_ERROR = 737,
-    XQC_TLS_CRYPTO_CTX_NEGOTIATED_ERROR = 738,
-    XQC_TLS_SET_TRANSPORT_PARAM_ERROR = 739,
-    XQC_TLS_SET_CIPHER_SUITES_ERROR = 740,
-    XQC_TLS_DERIVE_KEY_ERROR = 741,
-    XQC_TLS_DO_HANDSHAKE_ERROR = 742,
-    XQC_TLS_POST_HANDSHAKE_ERROR = 743,
-    XQC_TLS_UPDATE_KEY_ERROR = 744,
-    XQC_TLS_DECRYPT_WHEN_KU_ERROR = 745,
+    XQC_TLS_INVALID_ARGUMENT            = 700,
+    XQC_TLS_UNKNOWN_PKT_TYPE            = 701,
+    XQC_TLS_NOBUF                       = 702,
+    XQC_TLS_PROTO                       = 703,
+    XQC_TLS_INVALID_STATE               = 704,
+    XQC_TLS_ACK_FRAME                   = 705,
+    XQC_TLS_STREAM_ID_BLOCKED           = 706,
+    XQC_TLS_STREAM_IN_USE               = 707,
+    XQC_TLS_STREAM_DATA_BLOCKED         = 708,
+    XQC_TLS_FLOW_CONTROL                = 709,
+    XQC_TLS_STREAM_LIMIT                = 710,
+    XQC_TLS_FINAL_OFFSET                = 711,
+    XQC_TLS_CRYPTO                      = 712,
+    XQC_TLS_PKT_NUM_EXHAUSTED           = 713,
+    XQC_TLS_REQUIRED_TRANSPORT_PARAM    = 714,
+    XQC_TLS_MALFORMED_TRANSPORT_PARAM   = 715,
+    XQC_TLS_FRAME_ENCODING              = 716,
+    XQC_TLS_DECRYPT                     = 717,
+    XQC_TLS_STREAM_SHUT_WR              = 718,
+    XQC_TLS_STREAM_NOT_FOUND            = 719,
+    XQC_TLS_VERSION_NEGOTIATION         = 720,
+    XQC_TLS_STREAM_STATE                = 721,
+    XQC_TLS_NOKEY                       = 722,
+    XQC_TLS_EARLY_DATA_REJECTED         = 723,
+    XQC_TLS_RECV_VERSION_NEGOTIATION    = 724,
+    XQC_TLS_CLOSING                     = 725,
+    XQC_TLS_DRAINING                    = 726,
+    XQC_TLS_TRANSPORT_PARAM             = 727,
+    XQC_TLS_DISCARD_PKT                 = 728,
+    XQC_TLS_FATAL                       = 729,
+    XQC_TLS_NOMEM                       = 730,
+    XQC_TLS_CALLBACK_FAILURE            = 731,
+    XQC_TLS_INTERNAL                    = 732,
+    XQC_TLS_DATA_REJECT                 = 733,
+    XQC_TLS_CLIENT_INITIAL_ERROR        = 734,
+    XQC_TLS_CLIENT_REINTIAL_ERROR       = 735,
+    XQC_TLS_ENCRYPT_DATA_ERROR          = 736,
+    XQC_TLS_DECRYPT_DATA_ERROR          = 737,
+    XQC_TLS_CRYPTO_CTX_NEGOTIATED_ERROR = 738, 
+    XQC_TLS_SET_TRANSPORT_PARAM_ERROR   = 739,
+    XQC_TLS_SET_CIPHER_SUITES_ERROR     = 740,
+    XQC_TLS_DERIVE_KEY_ERROR            = 741,
+    XQC_TLS_DO_HANDSHAKE_ERROR          = 742,
+    XQC_TLS_POST_HANDSHAKE_ERROR        = 743,
+    XQC_TLS_UPDATE_KEY_ERROR            = 744,
+    XQC_TLS_DECRYPT_WHEN_KU_ERROR       = 745,
 
     XQC_TLS_ERR_MAX,
 } xqc_tls_error_t;
@@ -268,7 +268,7 @@ static const int TLS_ERR_CNT = XQC_TLS_ERR_MAX - TLS_ERR_START;
 
 
 /**
- * @brief xquic HTTP3/QPACK application error codes: 8xx
+ * @brief xquic HTTP3/QPACK application error codes: 8xx 
  */
 typedef enum {
     XQC_H3_EMALLOC                      = 800,  /**< malloc failure */

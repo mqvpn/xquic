@@ -13,8 +13,10 @@
 #include "src/transport/xqc_send_ctl.h"
 #include "src/transport/xqc_send_queue.h"
 #include "src/transport/xqc_multipath.h"
+#include "src/transport/xqc_path_health.h"
 #include "src/transport/scheduler/xqc_scheduler_minrtt.h"
 #include "src/transport/scheduler/xqc_scheduler_backup.h"
+#include "src/transport/scheduler/xqc_scheduler_backup_fec.h"
 #include "src/transport/scheduler/xqc_scheduler_wlb.h"
 
 /*
@@ -149,7 +151,8 @@ xqc_test_path_requeue_needs_a_working_path(void)
     requeue_test_t t;
     CU_ASSERT_FATAL(requeue_test_setup(&t) == 0);
     /* the other path is silent too */
-    CU_ASSERT_FATAL(requeue_test_add_path(&t, XQC_PATH_REQUEUE_PTO_THRESH) != NULL);
+    CU_ASSERT_FATAL(requeue_test_add_path(&t, XQC_PATH_SILENT_PTO_COUNT)
+                    != NULL);
     xqc_send_queue_t *sq = t.conn->conn_send_queue;
 
     CU_ASSERT_FATAL(requeue_test_stream_in_flight(&t, t.dead, 1) != NULL);
@@ -193,7 +196,7 @@ xqc_test_minrtt_skips_dead_path(void)
 
     t.dead->path_send_ctl->ctl_srtt = 10000;
     alive->path_send_ctl->ctl_srtt = 40000;
-    t.dead->path_send_ctl->ctl_pto_count = XQC_PATH_REQUEUE_PTO_THRESH;
+    t.dead->path_send_ctl->ctl_pto_count = XQC_PATH_SILENT_PTO_COUNT;
 
     /* the working path has room: it is used */
     CU_ASSERT_EQUAL(requeue_test_minrtt_pick(&t, po, &cc_blocked), alive);
@@ -219,14 +222,15 @@ xqc_test_minrtt_keeps_path_without_alternative(void)
     requeue_test_t t;
     xqc_bool_t cc_blocked = XQC_FALSE;
     CU_ASSERT_FATAL(requeue_test_setup(&t) == 0);
-    xqc_path_ctx_t *other = requeue_test_add_path(&t, XQC_PATH_REQUEUE_PTO_THRESH);
+    xqc_path_ctx_t *other
+        = requeue_test_add_path(&t, XQC_PATH_SILENT_PTO_COUNT);
     CU_ASSERT_FATAL(other != NULL);
     xqc_packet_out_t *po = requeue_test_stream_in_flight(&t, other, 1);
     CU_ASSERT_FATAL(po != NULL);
 
     t.dead->path_send_ctl->ctl_srtt = 10000;
     other->path_send_ctl->ctl_srtt = 40000;
-    t.dead->path_send_ctl->ctl_pto_count = XQC_PATH_REQUEUE_PTO_THRESH;
+    t.dead->path_send_ctl->ctl_pto_count = XQC_PATH_SILENT_PTO_COUNT;
 
     CU_ASSERT_EQUAL(requeue_test_minrtt_pick(&t, po, &cc_blocked), t.dead);
 
@@ -265,7 +269,7 @@ xqc_test_minrtt_probes_dead_path(void)
     CU_ASSERT_FATAL(requeue_test_setup(&t) == 0);
     xqc_path_ctx_t *alive = requeue_test_add_path(&t, 0);
     CU_ASSERT_FATAL(alive != NULL);
-    t.dead->path_send_ctl->ctl_pto_count = XQC_PATH_REQUEUE_PTO_THRESH;
+    t.dead->path_send_ctl->ctl_pto_count = XQC_PATH_SILENT_PTO_COUNT;
 
     xqc_minrtt_scheduler_cb.xqc_scheduler_handle_conn_event(state, t.conn,
         XQC_SCHED_EVENT_CONN_ROUND_START, NULL);
@@ -282,8 +286,9 @@ xqc_test_minrtt_probes_dead_path(void)
     /* no working alternative: the path is not skipped, so not probed */
     char state2[64] = {0};
     CU_ASSERT_FATAL(requeue_test_setup(&t) == 0);
-    CU_ASSERT_FATAL(requeue_test_add_path(&t, XQC_PATH_REQUEUE_PTO_THRESH) != NULL);
-    t.dead->path_send_ctl->ctl_pto_count = XQC_PATH_REQUEUE_PTO_THRESH;
+    CU_ASSERT_FATAL(requeue_test_add_path(&t, XQC_PATH_SILENT_PTO_COUNT)
+                    != NULL);
+    t.dead->path_send_ctl->ctl_pto_count = XQC_PATH_SILENT_PTO_COUNT;
     xqc_minrtt_scheduler_cb.xqc_scheduler_handle_conn_event(state2, t.conn,
         XQC_SCHED_EVENT_CONN_ROUND_START, NULL);
     CU_ASSERT_EQUAL(requeue_test_probe_pings(&t, t.dead), 0);
@@ -335,19 +340,18 @@ xqc_test_backup_failover(void)
 }
 
 /* A dead primary gets no data while the backup works, so the backup
- * scheduler PINGs it, once per interval, like minrtt does. */
-void
-xqc_test_backup_probes_dead_path(void)
+ * schedulers PING it, once per interval, like minrtt does. */
+static void
+requeue_test_backup_probes_dead_path(const xqc_scheduler_callback_t *cb)
 {
     requeue_test_t t;
     char state[64] = {0};
-    const xqc_scheduler_callback_t *cb = &xqc_backup_scheduler_cb;
     CU_ASSERT_FATAL(cb->xqc_scheduler_size() <= sizeof(state));
     CU_ASSERT_FATAL(requeue_test_setup(&t) == 0);
     xqc_path_ctx_t *backup = requeue_test_add_path(&t, 0);
     CU_ASSERT_FATAL(backup != NULL);
     backup->app_path_status = XQC_APP_PATH_STATUS_STANDBY;
-    t.dead->path_send_ctl->ctl_pto_count = XQC_PATH_REQUEUE_PTO_THRESH;
+    t.dead->path_send_ctl->ctl_pto_count = XQC_PATH_SILENT_PTO_COUNT;
 
     cb->xqc_scheduler_handle_conn_event(state, t.conn,
                                         XQC_SCHED_EVENT_CONN_ROUND_START, NULL);
@@ -361,16 +365,22 @@ xqc_test_backup_probes_dead_path(void)
     requeue_test_teardown(&t);
 }
 
+void
+xqc_test_backup_probes_dead_path(void)
+{
+    requeue_test_backup_probes_dead_path(&xqc_backup_scheduler_cb);
+    requeue_test_backup_probes_dead_path(&xqc_backup_fec_scheduler_cb);
+}
+
 /* The primary is dead and its data went to the backup, which is now
- * blocked by its cwnd. The backup scheduler goes down its classes and
+ * blocked by its cwnd. A backup scheduler goes down its classes and
  * would reach the primary (AVAILABLE, low class) next: it must wait for
  * the backup instead, or the data goes back into the outage. */
-void
-xqc_test_backup_skips_dead_primary(void)
+static void
+requeue_test_backup_skips_dead_primary(const xqc_scheduler_callback_t *cb)
 {
     requeue_test_t t;
     xqc_bool_t cc_blocked = XQC_FALSE;
-    const xqc_scheduler_callback_t *cb = &xqc_backup_scheduler_cb;
     CU_ASSERT_FATAL(requeue_test_setup(&t) == 0);
     xqc_path_ctx_t *primary = t.dead;
     xqc_path_ctx_t *backup = requeue_test_add_path(&t, 0);
@@ -380,7 +390,7 @@ xqc_test_backup_skips_dead_primary(void)
     CU_ASSERT_FATAL(po != NULL);
     primary->path_send_ctl->ctl_srtt = 10000;
     backup->path_send_ctl->ctl_srtt = 40000;
-    primary->path_send_ctl->ctl_pto_count = XQC_PATH_REQUEUE_PTO_THRESH;
+    primary->path_send_ctl->ctl_pto_count = XQC_PATH_SILENT_PTO_COUNT;
 
     CU_ASSERT_EQUAL(cb->xqc_scheduler_get_path(NULL, t.conn, po, 1, 0, &cc_blocked),
                     backup);
@@ -392,6 +402,13 @@ xqc_test_backup_skips_dead_primary(void)
     backup->path_schedule_bytes = 0;
 
     requeue_test_teardown(&t);
+}
+
+void
+xqc_test_backup_skips_dead_primary(void)
+{
+    requeue_test_backup_skips_dead_primary(&xqc_backup_scheduler_cb);
+    requeue_test_backup_skips_dead_primary(&xqc_backup_fec_scheduler_cb);
 }
 
 /* a congestion window of @packets packets on @path, from its controller */
@@ -536,7 +553,7 @@ xqc_test_quiet_standby_rule(void)
     CU_ASSERT_FALSE(xqc_path_is_quiet_standby(backup));
     t.conn->conn_settings.standby_path_probe_timeout = 0;
 
-    primary->path_send_ctl->ctl_pto_count = XQC_PATH_REQUEUE_PTO_THRESH;
+    primary->path_send_ctl->ctl_pto_count = XQC_PATH_SILENT_PTO_COUNT;
     CU_ASSERT_FALSE(xqc_path_is_quiet_standby(backup));
 
     requeue_test_teardown(&t);
@@ -561,7 +578,7 @@ xqc_test_keepalive_skips_quiet_standby(void)
     CU_ASSERT_EQUAL(requeue_test_keepalive_pings(&t, backup), 0);
 
     /* the primary is dead: the backup is pinged again */
-    primary->path_send_ctl->ctl_pto_count = XQC_PATH_REQUEUE_PTO_THRESH;
+    primary->path_send_ctl->ctl_pto_count = XQC_PATH_SILENT_PTO_COUNT;
     CU_ASSERT_EQUAL(xqc_conn_send_ping_internal(t.conn, NULL, XQC_FALSE), XQC_OK);
     CU_ASSERT_EQUAL(requeue_test_keepalive_pings(&t, backup), 1);
 
@@ -594,7 +611,7 @@ xqc_test_two_backups_not_quiet_without_primary(void)
     CU_ASSERT_EQUAL(requeue_test_keepalive_pings(&t, b2), 0);
 
     /* the primary is dead: neither backup is quiet, both are pinged */
-    primary->path_send_ctl->ctl_pto_count = XQC_PATH_REQUEUE_PTO_THRESH;
+    primary->path_send_ctl->ctl_pto_count = XQC_PATH_SILENT_PTO_COUNT;
     CU_ASSERT_FALSE(xqc_path_is_quiet_standby(b1));
     CU_ASSERT_FALSE(xqc_path_is_quiet_standby(b2));
     CU_ASSERT_EQUAL(xqc_conn_send_ping_internal(t.conn, NULL, XQC_FALSE), XQC_OK);
@@ -625,7 +642,7 @@ xqc_test_quiet_standby_woken_once(void)
     CU_ASSERT_EQUAL(requeue_test_probe_pings(&t, b2), 0);
 
     /* the primary goes silent: each backup is pinged once */
-    primary->path_send_ctl->ctl_pto_count = XQC_PATH_REQUEUE_PTO_THRESH;
+    primary->path_send_ctl->ctl_pto_count = XQC_PATH_SILENT_PTO_COUNT;
     for (int i = 0; i < 3; i++) {
         xqc_conn_wake_quiet_standby(t.conn);
     }
@@ -677,7 +694,7 @@ xqc_test_idle_timer_keeps_waking_standby(void)
     /* a send round while the backup is quiet */
     xqc_conn_wake_quiet_standby(t.conn);
 
-    t.dead->path_send_ctl->ctl_pto_count = XQC_PATH_REQUEUE_PTO_THRESH;
+    t.dead->path_send_ctl->ctl_pto_count = XQC_PATH_SILENT_PTO_COUNT;
     CU_ASSERT_FATAL(!xqc_path_is_quiet_standby(backup));
     xqc_timer_path_idle_timeout(XQC_TIMER_PATH_IDLE, xqc_monotonic_timestamp(),
                                 backup->path_send_ctl);
@@ -710,7 +727,7 @@ xqc_test_woken_standby_gets_idle_period(void)
 
     /* its idle timer runs out in 1 ms, and the primary goes silent */
     xqc_timer_set(tm, XQC_TIMER_PATH_IDLE, xqc_monotonic_timestamp(), 1000);
-    t.dead->path_send_ctl->ctl_pto_count = XQC_PATH_REQUEUE_PTO_THRESH;
+    t.dead->path_send_ctl->ctl_pto_count = XQC_PATH_SILENT_PTO_COUNT;
     xqc_usec_t now = xqc_monotonic_timestamp();
     xqc_conn_wake_quiet_standby(t.conn);
     CU_ASSERT_EQUAL(requeue_test_probe_pings(&t, backup), 1);
@@ -753,9 +770,9 @@ requeue_test_dead_probe_waits(const xqc_scheduler_callback_t *cb,
     CU_ASSERT_EQUAL(requeue_test_probe_pings(&t, t.dead), 0);
 
     /* the third PTO fired and moved the data: the path is probed */
-    ctl->ctl_pto_count = XQC_PATH_REQUEUE_PTO_THRESH - 1;
+    ctl->ctl_pto_count = XQC_PATH_SILENT_PTO_COUNT - 1;
     xqc_path_requeue_unacked_on_pto(t.dead);
-    ctl->ctl_pto_count = XQC_PATH_REQUEUE_PTO_THRESH;
+    ctl->ctl_pto_count = XQC_PATH_SILENT_PTO_COUNT;
     CU_ASSERT_EQUAL(APP_INFLIGHT(t.dead), 0);
     cb->xqc_scheduler_handle_conn_event(state, t.conn,
                                         XQC_SCHED_EVENT_CONN_ROUND_START, NULL);
@@ -769,7 +786,7 @@ requeue_test_dead_probe_waits(const xqc_scheduler_callback_t *cb,
     CU_ASSERT_FATAL(alt != NULL);
     alt->app_path_status = alt_status;
     ctl = t.dead->path_send_ctl;
-    ctl->ctl_pto_count = XQC_PATH_REQUEUE_PTO_THRESH;
+    ctl->ctl_pto_count = XQC_PATH_SILENT_PTO_COUNT;
     ctl->ctl_bytes_in_flight =
         ctl->ctl_cong_callback->xqc_cong_ctl_get_cwnd(ctl->ctl_cong);
     CU_ASSERT_FATAL(xqc_path_is_dead_with_alternative(t.dead));
@@ -803,8 +820,8 @@ requeue_test_dead_probe_without_alternative(const xqc_scheduler_callback_t *cb,
     char state[64] = {0};
     CU_ASSERT_FATAL(cb->xqc_scheduler_size() <= sizeof(state));
     CU_ASSERT_FATAL(requeue_test_setup(&t) == 0);
-    xqc_path_ctx_t *alt = requeue_test_add_path(
-        &t, alt_frozen ? 0 : XQC_PATH_REQUEUE_PTO_THRESH);
+    xqc_path_ctx_t *alt
+        = requeue_test_add_path(&t, alt_frozen ? 0 : XQC_PATH_SILENT_PTO_COUNT);
     CU_ASSERT_FATAL(alt != NULL);
     alt->app_path_status = alt_frozen ? XQC_APP_PATH_STATUS_FROZEN : alt_status;
     xqc_send_queue_t *sq = t.conn->conn_send_queue;
@@ -812,9 +829,9 @@ requeue_test_dead_probe_without_alternative(const xqc_scheduler_callback_t *cb,
     CU_ASSERT_FATAL(requeue_test_stream_in_flight(&t, t.dead, 1) != NULL);
 
     /* the third PTO, with no working path: nothing moves */
-    ctl->ctl_pto_count = XQC_PATH_REQUEUE_PTO_THRESH - 1;
+    ctl->ctl_pto_count = XQC_PATH_SILENT_PTO_COUNT - 1;
     xqc_path_requeue_unacked_on_pto(t.dead);
-    ctl->ctl_pto_count = XQC_PATH_REQUEUE_PTO_THRESH;
+    ctl->ctl_pto_count = XQC_PATH_SILENT_PTO_COUNT;
     CU_ASSERT_EQUAL(APP_INFLIGHT(t.dead), 1200);
 
     /* the other path works: the data moves, then the dead path is probed */
@@ -862,9 +879,9 @@ requeue_test_dead_probe_after_new_data(const xqc_scheduler_callback_t *cb,
     CU_ASSERT_FATAL(requeue_test_stream_in_flight(&t, t.dead, 1) != NULL);
 
     /* the third PTO moves the data to the other path */
-    ctl->ctl_pto_count = XQC_PATH_REQUEUE_PTO_THRESH - 1;
+    ctl->ctl_pto_count = XQC_PATH_SILENT_PTO_COUNT - 1;
     xqc_path_requeue_unacked_on_pto(t.dead);
-    ctl->ctl_pto_count = XQC_PATH_REQUEUE_PTO_THRESH;
+    ctl->ctl_pto_count = XQC_PATH_SILENT_PTO_COUNT;
     CU_ASSERT_EQUAL(requeue_test_list_len(&sq->sndq_lost_packets), 1);
     CU_ASSERT_EQUAL(APP_INFLIGHT(t.dead), 0);
 
@@ -872,7 +889,7 @@ requeue_test_dead_probe_after_new_data(const xqc_scheduler_callback_t *cb,
     if (alt_frozen) {
         alt->app_path_status = XQC_APP_PATH_STATUS_FROZEN;
     } else {
-        alt->path_send_ctl->ctl_pto_count = XQC_PATH_REQUEUE_PTO_THRESH;
+        alt->path_send_ctl->ctl_pto_count = XQC_PATH_SILENT_PTO_COUNT;
     }
     CU_ASSERT_FATAL(!xqc_path_is_dead_with_alternative(t.dead));
     CU_ASSERT_FATAL(requeue_test_stream_in_flight(&t, t.dead, 2) != NULL);
@@ -915,8 +932,8 @@ requeue_test_dead_probe_after_pto_probes(const xqc_scheduler_callback_t *cb,
     char state[64] = {0};
     CU_ASSERT_FATAL(cb->xqc_scheduler_size() <= sizeof(state));
     CU_ASSERT_FATAL(requeue_test_setup(&t) == 0);
-    xqc_path_ctx_t *alt = requeue_test_add_path(
-        &t, alt_frozen ? 0 : XQC_PATH_REQUEUE_PTO_THRESH);
+    xqc_path_ctx_t *alt
+        = requeue_test_add_path(&t, alt_frozen ? 0 : XQC_PATH_SILENT_PTO_COUNT);
     CU_ASSERT_FATAL(alt != NULL);
     alt->app_path_status = alt_frozen ? XQC_APP_PATH_STATUS_FROZEN : alt_status;
     xqc_send_queue_t *sq = t.conn->conn_send_queue;
@@ -925,10 +942,10 @@ requeue_test_dead_probe_after_pto_probes(const xqc_scheduler_callback_t *cb,
 
     /* the third PTO, with no working path: nothing moves, and the PTO
      * probes are copies of the STREAM packet, which leaves flight */
-    ctl->ctl_pto_count = XQC_PATH_REQUEUE_PTO_THRESH - 1;
+    ctl->ctl_pto_count = XQC_PATH_SILENT_PTO_COUNT - 1;
     xqc_path_requeue_unacked_on_pto(t.dead);
     xqc_path_send_one_or_two_ack_elicit_pkts(t.dead, XQC_PNS_APP_DATA);
-    ctl->ctl_pto_count = XQC_PATH_REQUEUE_PTO_THRESH;
+    ctl->ctl_pto_count = XQC_PATH_SILENT_PTO_COUNT;
     CU_ASSERT_EQUAL(APP_INFLIGHT(t.dead), 0);
 
     /* the copies are sent: off the probe list, in flight on the dead path */
@@ -1000,7 +1017,7 @@ xqc_test_dead_probe_waits_for_moved_packets(void)
         CU_ASSERT_FATAL(requeue_test_setup(&t) == 0);
         CU_ASSERT_FATAL(requeue_test_add_path(&t, 0) != NULL);
         t.conn->conn_settings.datagram_force_retrans_on = cases[i].force_retrans;
-        t.dead->path_send_ctl->ctl_pto_count = XQC_PATH_REQUEUE_PTO_THRESH;
+        t.dead->path_send_ctl->ctl_pto_count = XQC_PATH_SILENT_PTO_COUNT;
         xqc_packet_out_t *po = requeue_test_stream_in_flight(&t, t.dead, 1);
         CU_ASSERT_FATAL(po != NULL);
         po->po_frame_types = cases[i].types;
@@ -1041,7 +1058,7 @@ xqc_test_wlb_probe_moves_data_after_all_paths_silent(void)
     CU_ASSERT_FATAL(state != NULL);
     CU_ASSERT_FATAL(requeue_test_setup(&t) == 0);
     xqc_wlb_scheduler_cb.xqc_scheduler_init(state, t.conn->log, NULL);
-    xqc_path_ctx_t *alt = requeue_test_add_path(&t, XQC_PATH_REQUEUE_PTO_THRESH);
+    xqc_path_ctx_t *alt = requeue_test_add_path(&t, XQC_PATH_SILENT_PTO_COUNT);
     CU_ASSERT_FATAL(alt != NULL);
     xqc_send_queue_t *sq = t.conn->conn_send_queue;
     xqc_send_ctl_t *ctl = t.dead->path_send_ctl;
@@ -1055,9 +1072,9 @@ xqc_test_wlb_probe_moves_data_after_all_paths_silent(void)
     }
 
     /* its third PTO, with the other path silent too: nothing moves */
-    ctl->ctl_pto_count = XQC_PATH_REQUEUE_PTO_THRESH - 1;
+    ctl->ctl_pto_count = XQC_PATH_SILENT_PTO_COUNT - 1;
     xqc_path_requeue_unacked_on_pto(t.dead);
-    ctl->ctl_pto_count = XQC_PATH_REQUEUE_PTO_THRESH;
+    ctl->ctl_pto_count = XQC_PATH_SILENT_PTO_COUNT;
     CU_ASSERT_EQUAL(APP_INFLIGHT(t.dead), (uint64_t)n * 1200);
 
     requeue_test_wlb_now = 1000000;
@@ -1075,7 +1092,7 @@ xqc_test_wlb_probe_moves_data_after_all_paths_silent(void)
 
     /* the second path is acknowledged again */
     alt->path_send_ctl->ctl_pto_count = 0;
-    CU_ASSERT_FATAL(xqc_path_has_working_alternative(t.dead));
+    CU_ASSERT_FATAL(xqc_path_has_live_peer(t.dead, XQC_FALSE));
 
     /* one interval later: the data moves, then the PING */
     requeue_test_wlb_now += 600000;
@@ -1110,12 +1127,12 @@ xqc_test_wlb_probe_waits_for_fired_ptos(void)
     t.conn->conn_settings.pto_backoff_factor = 2.0;
     xqc_send_ctl_t *ctl = t.dead->path_send_ctl;
     CU_ASSERT_FATAL(requeue_test_stream_in_flight(&t, t.dead, 1) != NULL);
-    ctl->ctl_pto_count = XQC_PATH_REQUEUE_PTO_THRESH - 1;
+    ctl->ctl_pto_count = XQC_PATH_SILENT_PTO_COUNT - 1;
     ctl->ctl_progress_time = 1;
     ctl->ctl_time_of_last_sent_ack_eliciting_packet[XQC_PNS_APP_DATA] =
         ctl->ctl_progress_time + 64 * xqc_send_ctl_calc_pto(ctl);
     CU_ASSERT_FATAL(xqc_send_ctl_get_effective_pto_count(ctl)
-                    >= XQC_PATH_REQUEUE_PTO_THRESH);
+                    >= XQC_PATH_SILENT_PTO_COUNT);
 
     requeue_test_wlb_now = 1000000;
     xqc_monotonic_timestamp = requeue_test_wlb_clock;
@@ -1131,7 +1148,7 @@ xqc_test_wlb_probe_waits_for_fired_ptos(void)
 
     /* the third PTO fires and moves the data: the path is probed */
     xqc_path_requeue_unacked_on_pto(t.dead);
-    ctl->ctl_pto_count = XQC_PATH_REQUEUE_PTO_THRESH;
+    ctl->ctl_pto_count = XQC_PATH_SILENT_PTO_COUNT;
     CU_ASSERT_EQUAL(APP_INFLIGHT(t.dead), 0);
     requeue_test_wlb_now += 600000;
     xqc_wlb_scheduler_cb.xqc_scheduler_handle_conn_event(state, t.conn,
@@ -1141,4 +1158,99 @@ xqc_test_wlb_probe_waits_for_fired_ptos(void)
     xqc_monotonic_timestamp = saved_clock;
     requeue_test_teardown(&t);
     free(state);
+}
+
+/*
+ * A path is OFF when it cannot carry packets at all, however few PTOs it
+ * has; SILENT from the third PTO in a row; LIVE otherwise. STANDBY makes no
+ * difference.
+ */
+void
+xqc_test_path_health_states(void)
+{
+    static const struct {
+        xqc_path_state_t      state;
+        xqc_app_path_status_t status;
+        uint32_t              flag;
+        unsigned              pto_count;
+        xqc_path_health_t     health;
+    } cases[] = {
+        {XQC_PATH_STATE_ACTIVE, XQC_APP_PATH_STATUS_AVAILABLE, 0, 0,
+         XQC_PATH_HEALTH_LIVE},
+        {XQC_PATH_STATE_ACTIVE, XQC_APP_PATH_STATUS_AVAILABLE, 0, 2,
+         XQC_PATH_HEALTH_LIVE},
+        {XQC_PATH_STATE_ACTIVE, XQC_APP_PATH_STATUS_AVAILABLE, 0, 3,
+         XQC_PATH_HEALTH_SILENT},
+        {XQC_PATH_STATE_ACTIVE, XQC_APP_PATH_STATUS_STANDBY, 0, 3,
+         XQC_PATH_HEALTH_SILENT},
+        {XQC_PATH_STATE_ACTIVE, XQC_APP_PATH_STATUS_FROZEN, 0, 0,
+         XQC_PATH_HEALTH_OFF},
+        {XQC_PATH_STATE_ACTIVE, XQC_APP_PATH_STATUS_FROZEN, 0, 3,
+         XQC_PATH_HEALTH_OFF},
+        {XQC_PATH_STATE_ACTIVE, XQC_APP_PATH_STATUS_AVAILABLE,
+         XQC_PATH_FLAG_SOCKET_ERROR, 0, XQC_PATH_HEALTH_OFF},
+        {XQC_PATH_STATE_ACTIVE, XQC_APP_PATH_STATUS_AVAILABLE,
+         XQC_PATH_FLAG_SOCKET_ERROR, 3, XQC_PATH_HEALTH_OFF},
+        {XQC_PATH_STATE_VALIDATING, XQC_APP_PATH_STATUS_AVAILABLE, 0, 0,
+         XQC_PATH_HEALTH_OFF},
+        {XQC_PATH_STATE_CLOSING, XQC_APP_PATH_STATUS_AVAILABLE, 0, 0,
+         XQC_PATH_HEALTH_OFF},
+    };
+    requeue_test_t t;
+    CU_ASSERT_FATAL(requeue_test_setup(&t) == 0);
+    xqc_path_ctx_t *path = requeue_test_add_path(&t, 0);
+    CU_ASSERT_FATAL(path != NULL);
+
+    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        path->path_state = cases[i].state;
+        path->app_path_status = cases[i].status;
+        path->path_flag &= ~XQC_PATH_FLAG_SOCKET_ERROR;
+        path->path_flag |= cases[i].flag;
+        path->path_send_ctl->ctl_pto_count = cases[i].pto_count;
+        CU_ASSERT_EQUAL(xqc_path_health(path), cases[i].health);
+    }
+
+    path->path_state = XQC_PATH_STATE_ACTIVE;
+    requeue_test_teardown(&t);
+}
+
+/*
+ * A live peer is another path that is LIVE; with primary_only, one that is
+ * not STANDBY. The path itself never counts.
+ */
+void
+xqc_test_path_has_live_peer(void)
+{
+    requeue_test_t t;
+    CU_ASSERT_FATAL(requeue_test_setup(&t) == 0);
+
+    /* the only path of the connection */
+    CU_ASSERT_FATAL(xqc_path_health(t.dead) == XQC_PATH_HEALTH_LIVE);
+    CU_ASSERT_FALSE(xqc_path_has_live_peer(t.dead, XQC_FALSE));
+    CU_ASSERT_FALSE(xqc_path_has_live_peer(t.dead, XQC_TRUE));
+
+    xqc_path_ctx_t *peer = requeue_test_add_path(&t, 0);
+    CU_ASSERT_FATAL(peer != NULL);
+    CU_ASSERT_TRUE(xqc_path_has_live_peer(t.dead, XQC_FALSE));
+    CU_ASSERT_TRUE(xqc_path_has_live_peer(t.dead, XQC_TRUE));
+
+    peer->app_path_status = XQC_APP_PATH_STATUS_STANDBY;
+    CU_ASSERT_TRUE(xqc_path_has_live_peer(t.dead, XQC_FALSE));
+    CU_ASSERT_FALSE(xqc_path_has_live_peer(t.dead, XQC_TRUE));
+
+    peer->app_path_status = XQC_APP_PATH_STATUS_FROZEN;
+    CU_ASSERT_FALSE(xqc_path_has_live_peer(t.dead, XQC_FALSE));
+    CU_ASSERT_FALSE(xqc_path_has_live_peer(t.dead, XQC_TRUE));
+
+    peer->app_path_status = XQC_APP_PATH_STATUS_AVAILABLE;
+    peer->path_send_ctl->ctl_pto_count = XQC_PATH_SILENT_PTO_COUNT;
+    CU_ASSERT_FALSE(xqc_path_has_live_peer(t.dead, XQC_FALSE));
+    CU_ASSERT_FALSE(xqc_path_has_live_peer(t.dead, XQC_TRUE));
+
+    peer->path_send_ctl->ctl_pto_count = 0;
+    peer->path_flag |= XQC_PATH_FLAG_SOCKET_ERROR;
+    CU_ASSERT_FALSE(xqc_path_has_live_peer(t.dead, XQC_FALSE));
+    CU_ASSERT_FALSE(xqc_path_has_live_peer(t.dead, XQC_TRUE));
+
+    requeue_test_teardown(&t);
 }

@@ -62,13 +62,22 @@ jobs:
           apt-get "${apt_options[@]}" install -y \
             build-essential \
             clang \
+            clang-format-18 \
             libcunit1 \
             libcunit1-dev \
             libcunit1-doc \
             libevent-dev \
+            python3-cryptography \
             python3-lxml \
             python3-pip \
             gcovr
+
+    - name: Check harness regressions
+      env:
+        CLANG_FORMAT: clang-format-18
+      run: |
+        /usr/bin/ruby tests/harness/harness_test.rb
+        LC_ALL=C LANG=C RUBYOPT=-EUS-ASCII /usr/bin/ruby tests/harness/harness_test.rb
 
     - name: Fuzz MASQUE smoke (libFuzzer)
       run: |
@@ -99,13 +108,14 @@ jobs:
         SSL_LIB_PATH_STR="${PWD}/third_party/boringssl/build/libssl.a;${PWD}/third_party/boringssl/build/libcrypto.a"
         mkdir -p build
         cd build
-        cmake -DGCOV=on -DCMAKE_BUILD_TYPE=Debug -DXQC_ENABLE_TESTING=1 -DXQC_PRINT_SECRET=1 -DXQC_SUPPORT_SENDMMSG_BUILD=1 -DXQC_ENABLE_EVENT_LOG=1 -DXQC_ENABLE_BBR2=1 -DXQC_ENABLE_RENO=1 -DSSL_TYPE=${SSL_TYPE_STR} -DSSL_PATH=${SSL_PATH_STR} -DSSL_INC_PATH=${SSL_INC_PATH_STR} -DSSL_LIB_PATH=${SSL_LIB_PATH_STR} -DXQC_ENABLE_UNLIMITED=1 -DXQC_ENABLE_COPA=1 -DXQC_COMPAT_DUPLICATE=1 -DXQC_ENABLE_FEC=1 -DXQC_ENABLE_XOR=1 -DXQC_ENABLE_RSC=1 -DXQC_ENABLE_PKM=1 ..
+        cmake -DGCOV=on -DCMAKE_BUILD_TYPE=Debug -DXQC_ENABLE_TESTING=1 -DXQC_ENABLE_WEBTRANSPORT=1 -DXQC_PRINT_SECRET=1 -DXQC_SUPPORT_SENDMMSG_BUILD=1 -DXQC_ENABLE_EVENT_LOG=1 -DXQC_ENABLE_BBR2=1 -DXQC_ENABLE_RENO=1 -DSSL_TYPE=${SSL_TYPE_STR} -DSSL_PATH=${SSL_PATH_STR} -DSSL_INC_PATH=${SSL_INC_PATH_STR} -DSSL_LIB_PATH=${SSL_LIB_PATH_STR} -DXQC_ENABLE_UNLIMITED=1 -DXQC_ENABLE_COPA=1 -DXQC_COMPAT_DUPLICATE=1 -DXQC_ENABLE_FEC=1 -DXQC_ENABLE_XOR=1 -DXQC_ENABLE_RSC=1 -DXQC_ENABLE_PKM=1 ..
         make -j
 
     - name: Perform CodeQL Analysis
       uses: github/codeql-action/analyze@v4
 
     - name: Test
+      timeout-minutes: 30
       run: |
         set -o pipefail
         # The test endpoints ask for 1 MB socket buffers, which the kernel
@@ -156,17 +166,14 @@ jobs:
           fi
         fi
         printf '%s\n' "$case_result" > ../xquic_case_status
-        find case_test_parallel -type d -name gcov -prune -exec rm -rf {} + 2>/dev/null || true
-        gcovr -r .. --xml --gcov-ignore-parse-errors \
-          --gcov-ignore-errors=no_working_dir_found -o ../coverage.xml
+        gcovr -r .. --xml -o ../coverage.xml
 
     - name: Check Test Result
       run: |
         echo "unit test:"
-        cat xquic_test.log | grep "Test:"
-        unit_passed=`cat xquic_test.log | grep "Test:" | grep "passed" | wc -l`
-        unit_failed=`cat xquic_test.log | grep "Test:" | grep "FAILED" | wc -l`
-        echo -e "\033[32m unit test passed:$unit_passed failed:$unit_failed \033[0m\n"
+        grep "Test:" xquic_test.log || true
+        unit_result=0
+        bash scripts/check_cunit_summary.sh xquic_test.log || unit_result=$?
 
         echo "case test:"
         if [ -f xquic_case_test.log ]; then
@@ -177,7 +184,7 @@ jobs:
           case_result=`cat xquic_case_status`
         fi
 
-        if [ $unit_failed -eq 0 ] && [ "$case_result" -eq 0 ] ; then
+        if [ "$unit_result" -eq 0 ] && [ "$case_result" -eq 0 ]; then
           echo "===== All test case passed! ======"
         else
           echo "====== Find test case failed! ======"
@@ -218,19 +225,22 @@ jobs:
         ./scripts/validate.sh test --feature bbr3
         python3 scripts/bbr3_oracle.py "$XQC_BUILD_DIR/tests/run_tests"
 
-    - name: Experimental BBRv3 ASan and UBSan event tests
+    - name: Unit tests under ASan and UBSan, experimental BBRv3 included
       env:
         CC: clang
         CXX: clang++
         CFLAGS: -Werror -Wno-unknown-warning-option -fsanitize=address,undefined -fno-omit-frame-pointer
         UBSAN_OPTIONS: halt_on_error=1
       run: |
+        set -o pipefail
         export XQC_BUILD_DIR="$RUNNER_TEMP/bbr3-san"
         ./scripts/validate.sh build --feature bbr3
         cd "$XQC_BUILD_DIR"
-        for name in xqc_test_bbr3 xqc_test_bbr3_loss xqc_test_bbr3_trace xqc_test_bbr3_events xqc_test_bbr3_mp; do
-          ./tests/run_tests "$name"
-        done
+        # The whole suite, the BBRv3 event tests among it: a sanitizer
+        # report, a leak at exit included, fails the step even when every
+        # test passed.
+        ./tests/run_tests 2>&1 | tee "$RUNNER_TEMP/unit-san.log"
+        bash "$GITHUB_WORKSPACE/scripts/check_cunit_summary.sh" "$RUNNER_TEMP/unit-san.log"
 
   build-macos:
 

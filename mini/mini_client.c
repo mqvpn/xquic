@@ -253,6 +253,17 @@ xqc_mini_cli_free_ctx(xqc_mini_cli_ctx_t *ctx)
         free(ctx->args);
         ctx->args = NULL;
     }
+
+    /* after the events of the connection, which belong to the event base */
+    if (ctx->ev_engine) {
+        event_free(ctx->ev_engine);
+        ctx->ev_engine = NULL;
+    }
+
+    if (ctx->eb) {
+        event_base_free(ctx->eb);
+        ctx->eb = NULL;
+    }
 }
 
 void
@@ -432,7 +443,7 @@ xqc_mini_cli_init_socket(xqc_mini_cli_user_conn_t *user_conn)
         goto err;
     }
 
-#if !defined(__APPLE__)
+#if defined(IP_MTU_DISCOVER) && defined(IP_PMTUDISC_DO)
     int val = IP_PMTUDISC_DO;
     setsockopt(fd, IPPROTO_IP, IP_MTU_DISCOVER, &val, sizeof(val));
 #endif
@@ -625,6 +636,7 @@ xqc_mini_cli_init_local_addr(struct sockaddr *local_addr)
         printf("get addr info from hostname: %s\n", gai_strerror(rv));
     }
     memcpy(local_addr, result->ai_addr, result->ai_addrlen);
+    freeaddrinfo(result);
 }
 
 xqc_mini_cli_user_conn_t *
@@ -675,13 +687,13 @@ void
 xqc_mini_cli_on_connection_finish(xqc_mini_cli_user_conn_t *user_conn)
 {
     if (user_conn->ev_timeout) {
-        event_del(user_conn->ev_timeout);
+        event_free(user_conn->ev_timeout);
         user_conn->ev_timeout = NULL;
     }
 
     if (user_conn->ev_socket) {
-        event_del(user_conn->ev_socket);
-        user_conn->ev_timeout = NULL;
+        event_free(user_conn->ev_socket);
+        user_conn->ev_socket = NULL;
     }
 
     close(user_conn->fd);   
@@ -693,6 +705,8 @@ int main(int argc, char *argv[])
     xqc_mini_cli_ctx_t cli_ctx = {0}, *ctx = &cli_ctx;
     xqc_mini_cli_args_t *args = NULL;
     xqc_mini_cli_user_conn_t *user_conn = NULL;
+
+    int status = EXIT_FAILURE;
 
     args = calloc(1, sizeof(xqc_mini_cli_args_t));
     if (args == NULL) {
@@ -730,16 +744,22 @@ int main(int argc, char *argv[])
     }
 
     /* cli main process: build connection, process request, etc. */
-    xqc_mini_cli_main_process(user_conn, ctx);
+    ret = xqc_mini_cli_main_process(user_conn, ctx);
+    if (ret < 0) {
+        goto exit;
+    }
 
     /* start event loop */
     event_base_dispatch(ctx->eb);
+    status = EXIT_SUCCESS;
 
 exit:
     xqc_engine_destroy(ctx->engine);
-    xqc_mini_cli_on_connection_finish(user_conn);
+    if (user_conn) {
+        xqc_mini_cli_on_connection_finish(user_conn);
+        xqc_mini_cli_free_user_conn(user_conn);
+    }
     xqc_mini_cli_free_ctx(ctx);
-    xqc_mini_cli_free_user_conn(user_conn);
 
-    return 0;
+    return status;
 }

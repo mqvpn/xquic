@@ -46,5 +46,12 @@ void xqc_test_pmtud_pto_copy_fits_path_size(void);
 void xqc_test_pmtud_smaller_ack_keeps_larger_loss(void);
 void xqc_test_pmtud_ack_spill_losses_make_path_suspect(void);
 void xqc_test_pmtud_smaller_spill_ack_keeps_larger_loss(void);
+void xqc_test_pmtud_blackhole_inflight_probe_and_dgram(void);
+void xqc_test_pmtud_blackhole_inflight_stream(void);
+void xqc_test_pmtud_loss_mixed_before_first_rtt(void);
+void xqc_test_pmtud_loss_blackhole_cancels_retry(void);
+void xqc_test_pmtud_loss_outage_keeps_retry(void);
+void xqc_test_pmtud_loss_disabled_with_probe_outstanding(void);
+void xqc_test_pmtud_loss_suspect_during_scan(void);
 
 #endif /* XQC_PMTUD_TEST_H_INCLUDED */

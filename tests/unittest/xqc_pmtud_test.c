@@ -1191,3 +1191,393 @@ xqc_test_pmtud_smaller_spill_ack_keeps_larger_loss(void)
 
     xqc_engine_destroy(conn->engine);
 }
+
+static void xqc_test_pmtud_track_sent(xqc_connection_t   *conn,
+                                      xqc_packet_out_t   *po,
+                                      xqc_packet_number_t pn);
+static void xqc_test_pmtud_queue_loss(xqc_connection_t   *conn,
+                                      xqc_packet_number_t pn, xqc_usec_t sent,
+                                      size_t size, xqc_bool_t probe);
+
+/*
+ * Place an already-built short-header packet on the unacked list using
+ * production flight accounting, without sending it over a socket.
+ */
+static void
+xqc_test_pmtud_track_sent(xqc_connection_t *conn, xqc_packet_out_t *po,
+                          xqc_packet_number_t pn)
+{
+    xqc_send_queue_t *sq = conn->conn_send_queue;
+
+    po->po_pkt.pkt_num = pn;
+    po->po_sent_time = 10 + pn;
+    xqc_send_queue_remove_send(&po->po_list);
+    xqc_conn_increase_unacked_stream_ref(conn, po);
+    xqc_send_ctl_increase_inflight(conn, po);
+    xqc_send_queue_insert_unacked(
+        po, &sq->sndq_unacked_packets[XQC_PNS_APP_DATA], sq);
+    CU_ASSERT_FATAL(po->po_flag & XQC_POF_IN_FLIGHT);
+}
+
+/*
+ * On an MTU reduction, discard the padded probe and report the oversize
+ * DATAGRAM once. A packet exactly at the new limit must stay in flight.
+ */
+void
+xqc_test_pmtud_blackhole_inflight_probe_and_dgram(void)
+{
+    xqc_connection_t *conn = xqc_test_pmtud_conn(PMTUD_BASE, 1400);
+    CU_ASSERT_FATAL(conn != NULL);
+    xqc_path_ctx_t   *path = conn->conn_initial_path;
+    xqc_send_ctl_t   *ctl = path->path_send_ctl;
+    xqc_send_queue_t *sq = conn->conn_send_queue;
+    xqc_list_head_t  *unacked = &sq->sndq_unacked_packets[XQC_PNS_APP_DATA];
+    uint32_t          start = ctl->ctl_bytes_in_flight;
+    uint64_t          count = sq->sndq_packets_in_unacked_list;
+    unsigned char     data[1340] = {0};
+
+    CU_ASSERT_FATAL(xqc_list_empty(unacked));
+    conn->app_proto_cbs.dgram_cbs.datagram_lost_notify
+        = xqc_test_pmtud_dgram_lost_cb;
+    conn->conn_flag |= XQC_CONN_FLAG_UPPER_CONN_EXIST;
+    g_pmtud_dgram_lost = 0;
+
+    xqc_packet_out_t *probe
+        = xqc_write_new_packet(conn, XQC_PTYPE_SHORT_HEADER);
+    CU_ASSERT_FATAL(probe != NULL);
+    CU_ASSERT_FATAL(xqc_gen_ping_frame(probe) == 1);
+    probe->po_used_size++;
+    probe->po_flag |= XQC_POF_PMTUD_PROBING;
+    xqc_gen_padding_frame(conn, probe);
+    CU_ASSERT_FATAL(probe->po_used_size > PMTUD_BASE);
+    xqc_test_pmtud_track_sent(conn, probe, 1);
+    CU_ASSERT_EQUAL(ctl->ctl_bytes_pmtud_probe_inflight, probe->po_used_size);
+
+    xqc_packet_out_t *keep = xqc_write_new_packet(conn, XQC_PTYPE_SHORT_HEADER);
+    CU_ASSERT_FATAL(keep != NULL);
+    CU_ASSERT_FATAL(xqc_gen_ping_frame(keep) == 1);
+    keep->po_used_size++;
+    CU_ASSERT_FATAL(keep->po_used_size < PMTUD_BASE);
+    CU_ASSERT_FATAL(xqc_gen_padding_frame_with_len(
+                        conn, keep, PMTUD_BASE - keep->po_used_size, PMTUD_BASE)
+                    == XQC_OK);
+    xqc_test_pmtud_track_sent(conn, keep, 2);
+
+    xqc_packet_out_t *dgram
+        = xqc_write_new_packet(conn, XQC_PTYPE_SHORT_HEADER);
+    CU_ASSERT_FATAL(dgram != NULL);
+    CU_ASSERT_FATAL(xqc_gen_datagram_frame(dgram, data, sizeof(data))
+                    == XQC_OK);
+    CU_ASSERT_FATAL(dgram->po_used_size > PMTUD_BASE);
+    xqc_test_pmtud_track_sent(conn, dgram, 3);
+    CU_ASSERT_EQUAL(ctl->ctl_bytes_in_flight, start + probe->po_used_size
+                                                  + PMTUD_BASE
+                                                  + dgram->po_used_size);
+    CU_ASSERT_EQUAL(sq->sndq_packets_in_unacked_list, count + 3);
+
+    xqc_conn_pmtud_on_blackhole(conn, path, "test");
+
+    CU_ASSERT_EQUAL(conn->pkt_out_size, PMTUD_BASE);
+    CU_ASSERT_EQUAL(g_pmtud_dgram_lost, 1);
+    CU_ASSERT_EQUAL(ctl->ctl_bytes_pmtud_probe_inflight, 0);
+    CU_ASSERT_EQUAL(ctl->ctl_bytes_in_flight, start + PMTUD_BASE);
+    CU_ASSERT_EQUAL(ctl->ctl_bytes_ack_eliciting_inflight[XQC_PNS_APP_DATA],
+                    PMTUD_BASE);
+    CU_ASSERT_EQUAL(sq->sndq_packets_in_unacked_list, count + 1);
+    CU_ASSERT_FATAL(unacked->next == &keep->po_list
+                    && unacked->prev == &keep->po_list);
+    CU_ASSERT(keep->po_flag & XQC_POF_IN_FLIGHT);
+    CU_ASSERT(xqc_list_empty(&sq->sndq_lost_packets));
+    xqc_engine_destroy(conn->engine);
+}
+
+/*
+ * The outstanding STREAM range must be requeued in order at the new
+ * size, with the same bytes and a single FIN on its last fragment.
+ */
+void
+xqc_test_pmtud_blackhole_inflight_stream(void)
+{
+    xqc_connection_t *conn = xqc_test_pmtud_conn(PMTUD_BASE, 1400);
+    CU_ASSERT_FATAL(conn != NULL);
+    xqc_path_ctx_t   *path = conn->conn_initial_path;
+    xqc_send_ctl_t   *ctl = path->path_send_ctl;
+    xqc_send_queue_t *sq = conn->conn_send_queue;
+    xqc_stream_t     *stream = xqc_create_stream_with_conn(
+        conn, XQC_UNDEFINE_STREAM_ID, XQC_CLI_BID, NULL, NULL);
+    CU_ASSERT_FATAL(stream != NULL);
+    uint32_t         start = ctl->ctl_bytes_in_flight;
+    uint64_t         count = sq->sndq_packets_in_unacked_list;
+    unsigned char    data[1340];
+    size_t           written = 0, consumed = 0;
+    unsigned         fragments = 0;
+    xqc_list_head_t *pos;
+
+    for (size_t i = 0; i < sizeof(data); i++) {
+        data[i] = (unsigned char)(i % 251);
+    }
+    xqc_packet_out_t *po = xqc_write_new_packet(conn, XQC_PTYPE_SHORT_HEADER);
+    CU_ASSERT_FATAL(po != NULL);
+    ssize_t n = xqc_gen_stream_frame(po, stream->stream_id, 64, 1, data,
+                                     sizeof(data), &written);
+    CU_ASSERT_FATAL(n > 0 && written == sizeof(data));
+    po->po_used_size += n;
+    CU_ASSERT_FATAL(po->po_used_size > PMTUD_BASE);
+    xqc_test_pmtud_track_sent(conn, po, 1);
+    CU_ASSERT_EQUAL(stream->stream_unacked_pkt, 1);
+    CU_ASSERT_EQUAL(ctl->ctl_bytes_in_flight, start + po->po_used_size);
+
+    xqc_conn_pmtud_on_blackhole(conn, path, "test");
+
+    CU_ASSERT_EQUAL(conn->pkt_out_size, PMTUD_BASE);
+    CU_ASSERT_EQUAL(ctl->ctl_bytes_in_flight, start);
+    CU_ASSERT_EQUAL(sq->sndq_packets_in_unacked_list, count);
+    CU_ASSERT(xqc_list_empty(&sq->sndq_unacked_packets[XQC_PNS_APP_DATA]));
+    xqc_list_for_each(pos, &sq->sndq_lost_packets)
+    {
+        xqc_packet_out_t *part = xqc_list_entry(pos, xqc_packet_out_t, po_list);
+        xqc_po_stream_frame_t *f = &part->po_stream_frames[0];
+
+        CU_ASSERT_FATAL(part->po_used_size <= PMTUD_BASE);
+        CU_ASSERT_FATAL(part->po_stream_frames_idx == 1 && f->ps_is_used);
+        CU_ASSERT_EQUAL(f->ps_stream_id, stream->stream_id);
+        CU_ASSERT_EQUAL(f->ps_offset, 64 + consumed);
+        CU_ASSERT_FATAL(f->ps_length > 0
+                        && f->ps_length <= sizeof(data) - consumed
+                        && f->ps_length <= part->po_used_size);
+        CU_ASSERT(memcmp(part->po_buf + part->po_used_size - f->ps_length,
+                         data + consumed, f->ps_length)
+                  == 0);
+        consumed += f->ps_length;
+        CU_ASSERT_EQUAL(f->ps_has_fin, consumed == sizeof(data));
+        fragments++;
+    }
+    CU_ASSERT(fragments >= 2);
+    CU_ASSERT_EQUAL(consumed, sizeof(data));
+    CU_ASSERT_EQUAL(stream->stream_unacked_pkt, fragments);
+    xqc_engine_destroy(conn->engine);
+}
+
+/*
+ * These PINGs need no retransmission. Only the probes are excluded from
+ * the loss sample. Account for each packet in both the queue and the path.
+ */
+static void
+xqc_test_pmtud_queue_loss(xqc_connection_t *conn, xqc_packet_number_t pn,
+                          xqc_usec_t sent, size_t size, xqc_bool_t probe)
+{
+    xqc_send_queue_t *sq = conn->conn_send_queue;
+    xqc_packet_out_t *po = xqc_write_new_packet(conn, XQC_PTYPE_SHORT_HEADER);
+    CU_ASSERT_FATAL(po != NULL);
+    CU_ASSERT_FATAL(xqc_gen_ping_frame(po) == 1);
+    po->po_used_size++;
+    po->po_pkt.pkt_num = pn;
+    po->po_sent_time = sent;
+    CU_ASSERT_FATAL(size >= po->po_used_size && size <= po->po_buf_cap);
+
+    if (probe) {
+        po->po_flag |= XQC_POF_PMTUD_PROBING;
+        po->po_buf_size = size;
+        xqc_gen_padding_frame(conn, po);
+
+    } else {
+        CU_ASSERT_FATAL(xqc_gen_padding_frame_with_len(
+                            conn, po, size - po->po_used_size, size)
+                        == XQC_OK);
+    }
+
+    xqc_send_queue_remove_send(&po->po_list);
+    xqc_send_ctl_increase_inflight(conn, po);
+    xqc_send_queue_insert_unacked(
+        po, &sq->sndq_unacked_packets[XQC_PNS_APP_DATA], sq);
+    CU_ASSERT_FATAL(po->po_flag & XQC_POF_IN_FLIGHT);
+}
+
+/*
+ * Before the first RTT sample, the congestion path takes an early exit.
+ * The pending search retry must still run. A stale probe later in the same
+ * scan must not erase it. Only the two ordinary PINGs count as losses.
+ */
+void
+xqc_test_pmtud_loss_mixed_before_first_rtt(void)
+{
+    xqc_connection_t *conn = xqc_test_pmtud_conn(PMTUD_BASE, 1400);
+    CU_ASSERT_FATAL(conn != NULL);
+    xqc_send_ctl_t   *ctl = conn->conn_initial_path->path_send_ctl;
+    xqc_send_queue_t *sq = conn->conn_send_queue;
+    uint64_t          lost = ctl->ctl_lost_pkts_number;
+    uint64_t          detected = conn->detected_loss_cnt;
+    uint64_t          unacked = sq->sndq_packets_in_unacked_list;
+    uint32_t          flight = ctl->ctl_bytes_in_flight;
+    xqc_timer_t      *timer
+        = &conn->conn_timer_manager.timer[XQC_TIMER_PMTUD_PROBING];
+
+    ctl->ctl_first_rtt_sample_time = 0;
+    conn->probing_pkt_out_size = 1420;
+    xqc_test_pmtud_queue_loss(conn, 1, 10, 1400, XQC_FALSE);
+    xqc_test_pmtud_queue_loss(conn, 2, 11, 1420, XQC_TRUE);
+    xqc_test_pmtud_queue_loss(conn, 3, 12, PMTUD_BASE, XQC_FALSE);
+    xqc_test_pmtud_queue_loss(conn, 4, 13, 1410, XQC_TRUE);
+    CU_ASSERT(ctl->ctl_bytes_pmtud_probe_inflight > 0);
+
+    xqc_test_pmtud_detect(conn);
+
+    CU_ASSERT_EQUAL(ctl->sampler.loss, 2);
+    CU_ASSERT_EQUAL(ctl->ctl_lost_pkts_number, lost + 2);
+    CU_ASSERT_EQUAL(conn->detected_loss_cnt, detected + 2);
+    CU_ASSERT_EQUAL(ctl->ctl_big_lost_cnt, 1);
+    CU_ASSERT_EQUAL(ctl->ctl_big_lost_size, 1400);
+    CU_ASSERT_EQUAL(ctl->ctl_bytes_pmtud_probe_inflight, 0);
+    CU_ASSERT_EQUAL(ctl->ctl_bytes_in_flight, flight);
+    CU_ASSERT_EQUAL(sq->sndq_packets_in_unacked_list, unacked);
+    CU_ASSERT(timer->timer_is_set);
+    CU_ASSERT_EQUAL(timer->expire_time, 1000000 + ctl->ctl_srtt);
+    xqc_engine_destroy(conn->engine);
+}
+
+/*
+ * The probe sent at the current size meets the time boundary exactly.
+ * A confirmed black hole supersedes a lost search probe in this scan.
+ * The new search must not inherit the retry timer of the old search.
+ */
+void
+xqc_test_pmtud_loss_blackhole_cancels_retry(void)
+{
+    xqc_connection_t *conn = xqc_test_pmtud_conn(PMTUD_BASE, 1400);
+    CU_ASSERT_FATAL(conn != NULL);
+    xqc_send_ctl_t *ctl = conn->conn_initial_path->path_send_ctl;
+    xqc_usec_t      sent = 50000;
+
+    conn->probing_pkt_out_size = 1420;
+    xqc_timer_set(&conn->conn_timer_manager, XQC_TIMER_PMTUD_PROBING, sent,
+                  XQC_PMTUD_PROBE_TIMER);
+    ctl->ctl_bh_suspect_time = 10000;
+    ctl->ctl_bh_probes_sent = XQC_PMTUD_BLACKHOLE_PROBES;
+    ctl->ctl_bh_probes_lost = XQC_PMTUD_BLACKHOLE_PROBES - 1;
+    ctl->ctl_bh_probe_time = sent;
+    ctl->ctl_largest_acked_sent_time[XQC_PNS_APP_DATA]
+        = sent + ctl->ctl_srtt + 4 * ctl->ctl_rttvar;
+    xqc_test_pmtud_queue_loss(conn, 1, 10, 1420, XQC_TRUE);
+    xqc_test_pmtud_queue_loss(conn, 2, sent, 1400, XQC_TRUE);
+
+    xqc_test_pmtud_detect(conn);
+
+    CU_ASSERT_EQUAL(CURR(conn), PMTUD_BASE);
+    CU_ASSERT_EQUAL(conn->max_pkt_out_size, 1399);
+    CU_ASSERT((conn->conn_flag & XQC_CONN_FLAG_PMTUD_PROBING) != 0);
+    CU_ASSERT(
+        !xqc_timer_is_set(&conn->conn_timer_manager, XQC_TIMER_PMTUD_PROBING));
+    CU_ASSERT_EQUAL(ctl->ctl_bh_suspect_time, 0);
+    CU_ASSERT_EQUAL(ctl->ctl_bh_probes_lost, 0);
+    CU_ASSERT_EQUAL(ctl->sampler.loss, 0);
+    xqc_engine_destroy(conn->engine);
+}
+
+/*
+ * One microsecond beyond the same boundary, the loss counts as an
+ * outage. Clear the suspicion but preserve the search retry.
+ */
+void
+xqc_test_pmtud_loss_outage_keeps_retry(void)
+{
+    xqc_connection_t *conn = xqc_test_pmtud_conn(PMTUD_BASE, 1400);
+    CU_ASSERT_FATAL(conn != NULL);
+    xqc_send_ctl_t *ctl = conn->conn_initial_path->path_send_ctl;
+    xqc_timer_t    *timer
+        = &conn->conn_timer_manager.timer[XQC_TIMER_PMTUD_PROBING];
+    xqc_usec_t sent = 50000;
+
+    conn->probing_pkt_out_size = 1420;
+    xqc_timer_set(&conn->conn_timer_manager, XQC_TIMER_PMTUD_PROBING, sent,
+                  XQC_PMTUD_PROBE_TIMER);
+    ctl->ctl_bh_suspect_time = 10000;
+    ctl->ctl_bh_probes_sent = XQC_PMTUD_BLACKHOLE_PROBES;
+    ctl->ctl_bh_probes_lost = XQC_PMTUD_BLACKHOLE_PROBES - 1;
+    ctl->ctl_bh_probe_time = sent;
+    ctl->ctl_largest_acked_sent_time[XQC_PNS_APP_DATA]
+        = sent + ctl->ctl_srtt + 4 * ctl->ctl_rttvar + 1;
+    xqc_test_pmtud_queue_loss(conn, 1, 10, 1420, XQC_TRUE);
+    xqc_test_pmtud_queue_loss(conn, 2, sent, 1400, XQC_TRUE);
+
+    xqc_test_pmtud_detect(conn);
+
+    CU_ASSERT_EQUAL(CURR(conn), 1400);
+    CU_ASSERT_EQUAL(conn->probing_pkt_out_size, 1420);
+    CU_ASSERT_EQUAL(ctl->ctl_bh_suspect_time, 0);
+    CU_ASSERT_EQUAL(ctl->ctl_bh_probes_lost, 0);
+    CU_ASSERT_EQUAL(ctl->sampler.loss, 0);
+    CU_ASSERT(timer->timer_is_set);
+    CU_ASSERT_EQUAL(timer->expire_time, 1000000 + ctl->ctl_srtt);
+    xqc_engine_destroy(conn->engine);
+}
+
+/*
+ * Disable PMTUD with a search probe already in flight. Its loss must
+ * not restart discovery. Ordinary losses still reach the sampler.
+ */
+void
+xqc_test_pmtud_loss_disabled_with_probe_outstanding(void)
+{
+    xqc_connection_t *conn = xqc_test_pmtud_conn(PMTUD_BASE, 1400);
+    CU_ASSERT_FATAL(conn != NULL);
+    xqc_send_ctl_t *ctl = conn->conn_initial_path->path_send_ctl;
+    uint32_t        flight = ctl->ctl_bytes_in_flight;
+
+    conn->probing_pkt_out_size = 1420;
+    xqc_test_pmtud_queue_loss(conn, 1, 10, 1420, XQC_TRUE);
+    conn->enable_pmtud = 0;
+    for (unsigned i = 0; i < XQC_PMTUD_BLACKHOLE_LOSSES; ++i) {
+        xqc_test_pmtud_queue_loss(conn, i + 2, 11 + i, 1400, XQC_FALSE);
+    }
+
+    xqc_test_pmtud_detect(conn);
+
+    CU_ASSERT_EQUAL(ctl->sampler.loss, XQC_PMTUD_BLACKHOLE_LOSSES);
+    CU_ASSERT_EQUAL(ctl->ctl_bytes_in_flight, flight);
+    CU_ASSERT_EQUAL(ctl->ctl_bytes_pmtud_probe_inflight, 0);
+    CU_ASSERT_EQUAL(ctl->ctl_big_lost_cnt, 0);
+    CU_ASSERT_EQUAL(ctl->ctl_big_lost_size, 0);
+    CU_ASSERT_EQUAL(ctl->ctl_bh_suspect_time, 0);
+    CU_ASSERT(
+        !xqc_timer_is_set(&conn->conn_timer_manager, XQC_TIMER_PMTUD_PROBING));
+    xqc_engine_destroy(conn->engine);
+}
+
+/*
+ * Crossing the threshold during a scan freezes its loss evidence. A
+ * larger loss later in the same scan cannot change it. Do not count a
+ * probe sent before suspicion as confirmation, or probe again early.
+ */
+void
+xqc_test_pmtud_loss_suspect_during_scan(void)
+{
+    xqc_connection_t *conn = xqc_test_pmtud_conn(PMTUD_BASE, 1400);
+    CU_ASSERT_FATAL(conn != NULL);
+    xqc_send_ctl_t   *ctl = conn->conn_initial_path->path_send_ctl;
+    xqc_send_queue_t *sq = conn->conn_send_queue;
+    unsigned          n = XQC_PMTUD_BLACKHOLE_LOSSES;
+
+    conn->probing_pkt_out_size = 1420;
+    for (unsigned i = 0; i < n; ++i) {
+        xqc_test_pmtud_queue_loss(conn, i + 1, 10 + i, 1340, XQC_FALSE);
+    }
+    xqc_test_pmtud_queue_loss(conn, n + 1, 10 + n, 1400, XQC_FALSE);
+    xqc_test_pmtud_queue_loss(conn, n + 2, 11 + n, 1400, XQC_TRUE);
+
+    xqc_test_pmtud_detect(conn);
+
+    CU_ASSERT_EQUAL(ctl->sampler.loss, n + 1);
+    CU_ASSERT_EQUAL(ctl->ctl_big_lost_cnt, n);
+    CU_ASSERT_EQUAL(ctl->ctl_big_lost_size, 1340);
+    CU_ASSERT_EQUAL(ctl->ctl_bh_suspect_time, 1000000);
+    CU_ASSERT_EQUAL(ctl->ctl_bh_probe_time, 1000000);
+    CU_ASSERT_EQUAL(ctl->ctl_bh_probes_lost, 0);
+    CU_ASSERT_EQUAL(ctl->ctl_bh_probes_sent, 0);
+    xqc_send_ctl_detect_lost(ctl, sq, XQC_PNS_APP_DATA,
+                             1000000 + ctl->ctl_srtt - 1);
+    CU_ASSERT_EQUAL(ctl->ctl_bh_probes_sent, 0);
+    xqc_send_ctl_detect_lost(ctl, sq, XQC_PNS_APP_DATA,
+                             1000000 + ctl->ctl_srtt);
+    CU_ASSERT_EQUAL(ctl->ctl_bh_probes_sent, 1);
+    xqc_engine_destroy(conn->engine);
+}

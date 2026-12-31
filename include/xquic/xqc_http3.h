@@ -336,7 +336,9 @@ typedef struct xqc_h3_conn_settings_s {
 /**
  * @brief callback for h3 bytestream read
  * @param h3_ext_bs bytestream
- * @param data data to be read. NOTE, this could be a NULL pointer, please ONLY read it if data_len > 0.
+ * @param data Payload borrowed from the library for this callback only.
+ *             Copy it before returning if it is needed later. It may be NULL
+ *             when data_len is zero.
  * @param data_len length of data to be read
  * @param fin the bytestream is finished
  * @param bs_user_data bytestream user data
@@ -1063,8 +1065,8 @@ xqc_int_t xqc_h3_ext_datagram_send(xqc_h3_conn_t *conn, void *data,
  *         0 success
  */
 XQC_EXPORT_PUBLIC_API
-xqc_int_t xqc_h3_ext_datagram_send_multiple(xqc_h3_conn_t *conn,
-    struct iovec *iov, uint64_t *dgram_id_list, size_t iov_size,
+xqc_int_t xqc_h3_ext_datagram_send_multiple(xqc_h3_conn_t *conn, 
+    struct iovec *iov, uint64_t *dgram_id_list, size_t iov_size, 
     size_t *sent_cnt, size_t *sent_bytes,
     xqc_data_qos_level_t qos_level);
 

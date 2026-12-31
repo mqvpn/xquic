@@ -27,8 +27,12 @@
 
 #define XQC_kInitialRtt_us                  250000
 
-/* 2^n */
-#define xqc_send_ctl_pow(n)                 (1 << n)
+/*
+ * 2^n for the PTO backoff, n capped at 16 like the backoff itself:
+ * pto_count has no upper bound and 1 << n is undefined from n = 31.
+ */
+#define XQC_PTO_BACKOFF_MAX_EXP 16
+#define xqc_send_ctl_pow(n) (1 << xqc_min((n), XQC_PTO_BACKOFF_MAX_EXP))
 #define xqc_send_ctl_pow_x(x, n)            (fabs(x - 2) < 1e-7) ? xqc_send_ctl_pow(n) : pow(x, n)
 
 
@@ -173,6 +177,11 @@ typedef struct xqc_send_ctl_s {
 
     uint64_t                    ctl_bytes_send;
     uint64_t                    ctl_bytes_recv;
+    /*
+     * the anti-amplification limit held a datagram back since the last
+     * datagram received
+     */
+    xqc_bool_t                  ctl_aal_blocked;
 
     /* only accounts for stream and datagram packets */
     uint64_t                    ctl_app_bytes_send;
@@ -256,6 +265,19 @@ xqc_send_ctl_get_effective_pto_count(xqc_send_ctl_t *send_ctl)
     return xqc_send_ctl_count_hidden_ptos(send_ctl);
 }
 
+/*
+ * The PTO of xqc_send_ctl_calc_pto() on a path without RTT sample, whose
+ * smoothed_rtt is the initial RTT and rttvar half of it (RFC 9002 Section
+ * 6.2.2): the PTO of a new path.
+ */
+static inline xqc_usec_t
+xqc_send_ctl_calc_initial_pto(xqc_connection_t *conn)
+{
+    xqc_usec_t initial_rtt = conn->conn_settings.initial_rtt;
+
+    return initial_rtt + xqc_max(4 * (initial_rtt / 2), XQC_kGranularity * 1000)
+           + conn->remote_settings.max_ack_delay * 1000;
+}
 
 void xqc_send_ctl_on_dgram_dropped(xqc_connection_t *conn, xqc_packet_out_t *po);
 
@@ -372,10 +394,19 @@ xqc_anti_amplification_budget(uint64_t recv_bytes, uint64_t sent_bytes,
  * limit, after the datagrams of pending bytes prepared before it. On a new
  * path that a server has not validated, it also decides whether a
  * PATH_CHALLENGE or PATH_RESPONSE datagram is expanded to 1200 bytes, and
- * takes the padding out of one sent again that is not.
+ * takes the padding out of one sent again that is not. When it does not let
+ * a server send on the initial path, the server sends no PTO probe either
+ * until it receives another datagram.
  */
 xqc_bool_t xqc_send_ctl_amplification_allows(xqc_send_ctl_t *send_ctl,
     xqc_packet_out_t *packet_out, size_t pending);
+
+/*
+ * A burst checked each datagram against the limit after the ones before it,
+ * and sent fewer than it planned: the first one left fits after those sent,
+ * so the limit holds no datagram back, and the PTO timer runs again.
+ */
+void xqc_send_ctl_on_short_burst(xqc_send_ctl_t *send_ctl);
 
 void xqc_send_ctl_rearm_ld_timer(xqc_send_ctl_t *send_ctl);
 

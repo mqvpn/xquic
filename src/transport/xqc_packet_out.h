@@ -25,6 +25,29 @@
 /* a packet's contents never pass XQC_MSS, so only the AEAD tag goes on top */
 #define XQC_PACKET_OUT_BUF_CAP   (XQC_MSS + XQC_TLS_AEAD_OVERHEAD_MAX_LEN)
 
+/*
+ * RFC 9000 Section 8.2.2 expands every datagram carrying a PATH_RESPONSE to
+ * at least the smallest allowed maximum datagram size. This is the payload
+ * size that expansion targets, i.e. the same value xqc_gen_padding_frame()
+ * pads a path validation packet to. Coalesced PATH_RESPONSE frames are capped
+ * here so a coalesced datagram is exactly as large on the wire as a single
+ * response one, and a path validated only for 1200 bytes is never probed with
+ * a larger datagram.
+ */
+#define XQC_PATH_RESPONSE_COALESCE_LIMIT                                       \
+    (XQC_PACKET_INITIAL_MIN_LENGTH - XQC_TLS_AEAD_OVERHEAD_MAX_LEN)
+
+/*
+ * Upper bound on the reverse scan for a reusable PATH_RESPONSE packet,
+ * counted in queue entries examined whether or not they match. The send
+ * queue budget bounds the number of queued packets, but under a mixed flood
+ * the queue can fill with non-matching packets, which would make every
+ * PATH_CHALLENGE walk the whole budgeted queue. Past the limit the response
+ * takes the ordinary new-packet/drop path, so endpoint-visible behavior is
+ * unchanged; only the per-challenge worst-case scan cost is bounded.
+ */
+#define XQC_PATH_RESPONSE_REUSE_SCAN_LIMIT 16
+
 #define XQC_MAX_STREAM_FRAME_IN_PO  3
 
 typedef enum {
@@ -54,7 +77,8 @@ typedef enum {
     XQC_POF_INFLIGHT_CANCELED   = 1 << 23,  /* an inflight packet is dropped because of application cancelling. */
     XQC_POF_NO_PATH_PADDING     = 1 << 24,  /* skip path validation padding when limited by anti-amplification budget */
     XQC_POF_PATH_MIN_PADDING    = 1 << 25,  /* pad path validation packet only to RFC 9000 minimum datagram size */
-    XQC_POF_DGRAM_UNSENT        = 1 << 26, /* counted in sndq_dgram_unsent until sent or freed; FIXED: reset when copy */
+    XQC_POF_QLOG_PARAMS_ON_SEND = 1 << 26,
+    XQC_POF_DGRAM_UNSENT        = 1 << 27, /* counted in sndq_dgram_unsent until sent or freed; FIXED: reset when copy */
 } xqc_packet_out_flag_t;
 
 typedef struct xqc_po_stream_frame_s {
@@ -230,7 +254,7 @@ int xqc_write_new_token_to_packet(xqc_connection_t *conn);
 int xqc_write_stream_frame_to_packet(xqc_connection_t *conn, xqc_stream_t *stream, xqc_pkt_type_t pkt_type,
     uint8_t fin, const unsigned char *payload, size_t payload_size, size_t *send_data_written);
 
-int xqc_write_datagram_frame_to_packet(xqc_connection_t *conn, xqc_pkt_type_t pkt_type,
+int xqc_write_datagram_frame_to_packet(xqc_connection_t *conn, xqc_pkt_type_t pkt_type, 
     const unsigned char *data, size_t data_len, uint64_t *dgram_id, xqc_bool_t use_supplied_dgram_id,
     xqc_data_qos_level_t qos_level, uint64_t path_id, xqc_bool_t pin_to_path);
 
