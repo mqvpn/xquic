@@ -815,3 +815,54 @@ xqc_test_fec_repair_before_late_source(void)
     }
 #endif
 }
+
+/* repair symbols that arrive first, on both sides of the restart */
+void
+xqc_test_fec_repair_first_across_restart(void)
+{
+#ifdef XQC_ENABLE_XOR
+    const uint64_t    last = XQC_TEST_FEC_WRAP_LAST;
+    xqc_connection_t *receiver
+        = xqc_test_fec_wrap_receiver(XQC_SYMBOL_CACHE_LEN);
+
+    /* block 0 comes after the last finished one */
+    xqc_test_fec_wrap_recv_block(receiver, last);
+    xqc_test_fec_wrap_recv_repair(receiver, 0, 0);
+    xqc_test_fec_wrap_recv_source(receiver, 0, 0);
+    xqc_test_fec_wrap_recv_source(receiver, 0, 2);
+    CU_ASSERT_EQUAL(xqc_test_fec_wrap_recovered(receiver), 1);
+    xqc_engine_destroy(receiver->engine);
+
+    /* a full window drops the repair symbol of the oldest block, not of 0 */
+    receiver = xqc_test_fec_wrap_receiver(2);
+    xqc_test_fec_wrap_recv_repair(receiver, last - XQC_BLOCK_MODE_LEN, 0);
+    xqc_test_fec_wrap_recv_repair(receiver, last, 0);
+    xqc_test_fec_wrap_recv_repair(receiver, 0, 0);
+    xqc_test_fec_wrap_recv_repair(receiver, XQC_BLOCK_MODE_LEN, 0);
+    xqc_test_fec_wrap_recv_source(receiver, 0, 0);
+    xqc_test_fec_wrap_recv_source(receiver, 0, 2);
+    CU_ASSERT_EQUAL(xqc_test_fec_wrap_recovered(receiver), 1);
+    xqc_engine_destroy(receiver->engine);
+#endif
+}
+
+/* symbols go once their block is a quarter of the number space behind */
+void
+xqc_test_fec_stale_symbols_dropped(void)
+{
+#ifdef XQC_ENABLE_XOR
+    const uint64_t    quarter = (XQC_FEC_MAX_BLOCK_NUM + 1) / 4;
+    xqc_connection_t *receiver
+        = xqc_test_fec_wrap_receiver(XQC_SYMBOL_CACHE_LEN);
+
+    xqc_test_fec_wrap_recv_source(receiver, 1, 0);
+    xqc_test_fec_wrap_recv_repair(receiver, 1, 0);
+    xqc_test_fec_wrap_recv_block(receiver, quarter + 1);
+    CU_ASSERT_EQUAL(receiver->fec_ctl->fec_src_syb_num, 1);
+    CU_ASSERT_EQUAL(receiver->fec_ctl->fec_rpr_syb_num, 1);
+    xqc_test_fec_wrap_recv_block(receiver, quarter + 2);
+    CU_ASSERT_EQUAL(receiver->fec_ctl->fec_src_syb_num, 0);
+    CU_ASSERT_EQUAL(receiver->fec_ctl->fec_rpr_syb_num, 0);
+    xqc_engine_destroy(receiver->engine);
+#endif
+}
