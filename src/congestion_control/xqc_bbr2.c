@@ -1066,10 +1066,9 @@ _xqc_bbr2_set_pacing_rate_helper(xqc_bbr2_t *bbr2, float pacing_gain)
     } else if (bbr2->recovery_mode == BBR2_RECOVERY) {
         /*
          * The estimate can be one sample taken across an outage, and so can
-         * the RTT. Keep the minimum cwnd per round trip.
+         * the RTT. Keep the minimum cwnd per initial RTT.
          */
-        min_rate = (uint64_t)xqc_bbr2_min_cwnd * MSEC2SEC
-            / xqc_min(xqc_max(bbr2->min_rtt, 1), XQC_kInitialRtt_us);
+        min_rate = (uint64_t)xqc_bbr2_min_cwnd * MSEC2SEC / XQC_kInitialRtt_us;
         bbr2->pacing_rate = xqc_max(rate, xqc_min(min_rate, bbr2->pacing_rate));
     }
 }

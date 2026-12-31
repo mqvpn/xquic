@@ -297,6 +297,11 @@ xqc_test_bbr2_startup_recovery_pacing_rate_floor(void)
     CU_ASSERT(bbr2->pacing_rate < rate);
     CU_ASSERT(bbr2->pacing_rate >= 4 * XQC_MSS * 1000000ULL / XQC_kInitialRtt_us);
 
+    /* a rate already below the bound is not raised to it */
+    bbr2->pacing_rate = 1000;
+    xqc_bbr2_cb.xqc_cong_ctl_on_ack_multiple_pkts(bbr2, &sampler);
+    CU_ASSERT_EQUAL(bbr2->pacing_rate, 1000);
+
     xqc_engine_destroy(engine);
 #endif
 }
