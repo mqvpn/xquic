@@ -24,15 +24,15 @@
 #include "src/tls/xqc_tls.h"
 #include "src/common/xqc_list.h"
 
-#define XQC_MAX_DATAGRAM_REDUNDANCY               2
+#define XQC_MAX_DATAGRAM_REDUNDANCY 2
 #define XQC_MIN_DATAGRAM_REDUNDANT_PROBE_INTERVAL 30000 /* 30ms min probing interval */
-#define XQC_FC_INIT_RTT                           60000
-#define XQC_MIN_RECV_WINDOW                       (63000) /* ~ 1MBps when RTT = 60ms */
-#define XQC_MIN_STANDBY_RPOBE_TIMEOUT             500     /* 500ms */
+#define XQC_FC_INIT_RTT 60000
+#define XQC_MIN_RECV_WINDOW (63000) /* ~ 1MBps when RTT = 60ms */
+#define XQC_MIN_STANDBY_RPOBE_TIMEOUT 500 /* 500ms */
 
-#define XQC_TOKEN_EXPIRE_DELTA              (7 * 24 * 60 * 60) /* expire in N seconds */
-#define XQC_TOKEN_UPDATE_DELTA              (XQC_TOKEN_EXPIRE_DELTA / 2) /* early update */
-#define XQC_TOKEN_RETRY_PACKET_EXPIRE_DELTA 5 /* retry packet token's expire time */
+#define XQC_TOKEN_EXPIRE_DELTA (7 * 24 * 60 * 60)           /* expire in N seconds */
+#define XQC_TOKEN_UPDATE_DELTA (XQC_TOKEN_EXPIRE_DELTA / 2) /* early update */
+#define XQC_TOKEN_RETRY_PACKET_EXPIRE_DELTA     5           /* retry packet token's expire time */
 
 /* maximum accumulated number of xqc_engine_packet_process */
 #define XQC_MAX_PACKET_PROCESS_BATCH 100
@@ -55,17 +55,16 @@ static const uint32_t MAX_RSP_CONN_CLOSE_CNT = 3;
 
 /* for debugging, will be deleted later */
 #ifdef DEBUG_PRINT
-#  define XQC_DEBUG_PRINT printf("%s:%d (%s)\n", __FILE__, __LINE__, __FUNCTION__);
+#define XQC_DEBUG_PRINT printf("%s:%d (%s)\n", __FILE__, __LINE__, __FUNCTION__);
 #else
-#  define XQC_DEBUG_PRINT
+#define XQC_DEBUG_PRINT
 #endif
 
-#define XQC_CONN_CLOSE_MSG(conn, msg)         \
-    do {                                      \
-        if ((conn)->conn_close_msg == NULL) { \
-            (conn)->conn_close_msg = (msg);   \
-        }                                     \
-    } while (0)
+#define XQC_CONN_CLOSE_MSG(conn, msg) do {          \
+    if ((conn)->conn_close_msg == NULL) {           \
+        (conn)->conn_close_msg = (msg);             \
+    }                                               \
+} while(0)                                          \
 
 /*
  * RFC 9000 Section 16 limits QUIC variable-length integers to 62 bits.
@@ -82,17 +81,18 @@ static const uint32_t MAX_RSP_CONN_CLOSE_CNT = 3;
     ((uint64_t) (err) | XQC_CONN_ERR_APPLICATION_FLAG)
 
 /* send CONNECTION_CLOSE with err */
-#define XQC_CONN_ERR_INTERNAL(conn, err)                                          \
-    do {                                                                          \
-        if ((conn)->conn_err == 0) {                                             \
-            (conn)->conn_err = (err);                                            \
-            XQC_CONN_CLOSE_MSG(conn, "local error");                             \
-            (conn)->conn_flag |= XQC_CONN_FLAG_ERROR;                            \
-            xqc_conn_closing(conn);                                              \
-            xqc_log((conn)->log, XQC_LOG_ERROR, "|conn:%p|err:0x%xi|%s|", (conn), \
-                    XQC_CONN_ERR_CODE(err), xqc_conn_addr_str(conn));            \
-        }                                                                         \
-    } while (0)
+#define XQC_CONN_ERR_INTERNAL(conn, err) do {       \
+    if ((conn)->conn_err == 0) {                    \
+        (conn)->conn_err = (err);                   \
+        XQC_CONN_CLOSE_MSG(conn, "local error");    \
+        (conn)->conn_flag |= XQC_CONN_FLAG_ERROR;   \
+        xqc_conn_closing(conn);                     \
+        xqc_log((conn)->log, XQC_LOG_ERROR,                    \
+                "|conn:%p|err:0x%xi|%s|", (conn),             \
+                XQC_CONN_ERR_CODE(err),                        \
+                xqc_conn_addr_str(conn));                      \
+    }                                               \
+} while(0)                                          \
 
 #define XQC_CONN_ERR(conn, err)                     \
     XQC_CONN_ERR_INTERNAL(conn, err)
@@ -242,23 +242,23 @@ _Static_assert(XQC_CONN_FLAG_DESTROYING == ((xqc_conn_flag_t)1ULL << 43),
 _Static_assert(XQC_CONN_FLAG_SHIFT_NUM <= 64, "connection flags must fit");
 
 typedef struct {
-    xqc_preferred_addr_t preferred_address;
-    xqc_usec_t max_idle_timeout;
-    uint8_t stateless_reset_token[XQC_STATELESS_RESET_TOKENLEN];
-    uint8_t stateless_reset_token_present;
-    uint64_t max_udp_payload_size;
-    uint64_t max_data;
-    uint64_t max_stream_data_bidi_local;
-    uint64_t max_stream_data_bidi_remote;
-    uint64_t max_stream_data_uni;
-    uint64_t max_streams_bidi;
-    uint64_t max_streams_uni;
-    uint64_t ack_delay_exponent;
-    xqc_usec_t max_ack_delay;
-    xqc_flag_t disable_active_migration;
-    uint64_t active_connection_id_limit;
-    uint64_t no_crypto;
-    uint64_t enable_multipath;
+    xqc_preferred_addr_t    preferred_address;
+    xqc_usec_t              max_idle_timeout;
+    uint8_t                 stateless_reset_token[XQC_STATELESS_RESET_TOKENLEN];
+    uint8_t                 stateless_reset_token_present;
+    uint64_t                max_udp_payload_size;
+    uint64_t                max_data;
+    uint64_t                max_stream_data_bidi_local;
+    uint64_t                max_stream_data_bidi_remote;
+    uint64_t                max_stream_data_uni;
+    uint64_t                max_streams_bidi;
+    uint64_t                max_streams_uni;
+    uint64_t                ack_delay_exponent;
+    xqc_usec_t              max_ack_delay;
+    xqc_flag_t              disable_active_migration;
+    uint64_t                active_connection_id_limit;
+    uint64_t                no_crypto;
+    uint64_t                enable_multipath;
     xqc_multipath_version_t multipath_version;
     uint64_t                max_datagram_frame_size;
     xqc_bool_t              reset_stream_at;
@@ -275,7 +275,7 @@ typedef struct {
     xqc_int_t               fec_decoder_schemes_num;
     
     xqc_dgram_red_setting_e close_dgram_redundancy;
-    uint64_t init_max_path_id;
+    uint64_t                init_max_path_id;
 
     uint64_t                extended_ack_features;
     /* Local receive limit is clamped to 63. Peer limits are QUIC varints. */
@@ -298,16 +298,16 @@ typedef void (*xqc_conn_stream_credit_notify_pt)(
 
 typedef struct {
     /* flow control limit */
-    uint64_t fc_max_data_can_send;
-    uint64_t fc_data_sent;
-    uint64_t fc_max_data_can_recv;
-    uint64_t fc_data_recved;
-    uint64_t fc_data_read;
+    uint64_t                fc_max_data_can_send;
+    uint64_t                fc_data_sent;
+    uint64_t                fc_max_data_can_recv;
+    uint64_t                fc_data_recved;
+    uint64_t                fc_data_read;
 
-    uint64_t fc_max_streams_bidi_can_send;
-    uint64_t fc_max_streams_bidi_can_recv;
-    uint64_t fc_max_streams_uni_can_send;
-    uint64_t fc_max_streams_uni_can_recv;
+    uint64_t                fc_max_streams_bidi_can_send;
+    uint64_t                fc_max_streams_bidi_can_recv;
+    uint64_t                fc_max_streams_uni_can_send;
+    uint64_t                fc_max_streams_uni_can_recv;
 
     uint64_t                fc_recv_windows_size;
     xqc_usec_t              fc_last_window_update_time;
@@ -320,8 +320,8 @@ typedef struct {
 
 typedef struct {
     xqc_list_head_t list_head;
-    size_t data_len;
-    char data[];
+    size_t          data_len;
+    char            data[];
 } xqc_hs_buffer_t;
 
 /* the read keys of the key phase other than the current one */
@@ -332,9 +332,9 @@ typedef enum {
 } xqc_ku_rx_keys_t;
 
 typedef struct {
-    xqc_uint_t cur_out_key_phase; /* key phase used in current sent packets */
-    xqc_uint_t next_in_key_phase; /* key phase expected in next received packets */
-    xqc_uint_t key_update_cnt;    /* number of key updates per connection */
+    xqc_uint_t              cur_out_key_phase; /* key phase used in current sent packets */
+    xqc_uint_t              next_in_key_phase; /* key phase expected in next received packets */
+    xqc_uint_t              key_update_cnt;    /* number of key updates per connection */
 
     /* for current out key phase */
     xqc_ku_rx_keys_t        other_rx_keys;
@@ -359,106 +359,109 @@ typedef struct {
 
 typedef struct xqc_ping_record_s {
     xqc_list_head_t list;
-    uint8_t notified;
-    uint32_t ref_cnt;
+    uint8_t         notified;
+    uint32_t        ref_cnt;
 } xqc_ping_record_t;
 
 struct xqc_connection_s {
+
     xqc_conn_settings_t             conn_settings;
     xqc_engine_t                   *engine;
 
     xqc_proto_version_t             version;
 
     /* original destination connection id, RFC 9000, Section 7.3. */
-    xqc_cid_t original_dcid;
+    xqc_cid_t                       original_dcid;
     /* initial source connection id, RFC 9000, Section 7.3 */
-    xqc_cid_t initial_scid;
+    xqc_cid_t                       initial_scid;
 
     /* retry source connection id, RFC 9000, Section 7.3 */
-    xqc_cid_t retry_scid;
+    xqc_cid_t                       retry_scid;
 
-    xqc_cid_set_t dcid_set;
-    xqc_cid_set_t scid_set;
+    xqc_cid_set_t                   dcid_set;
+    xqc_cid_set_t                   scid_set;
 
-    unsigned char peer_addr[sizeof(struct sockaddr_in6)];
-    socklen_t peer_addrlen;
+    unsigned char                   peer_addr[sizeof(struct sockaddr_in6)];
+    socklen_t                       peer_addrlen;
 
-    unsigned char local_addr[sizeof(struct sockaddr_in6)];
-    socklen_t local_addrlen;
+    unsigned char                   local_addr[sizeof(struct sockaddr_in6)];
+    socklen_t                       local_addrlen;
 
     char                            addr_str[XQC_ADDR_STR_SIZE];
     size_t                          addr_str_len;
 
-    unsigned char conn_token[XQC_MAX_TOKEN_LEN];
-    unsigned char *enc_pkt;
-    size_t enc_pkt_cap;
-    size_t enc_pkt_len;
-    uint32_t conn_token_len;
-    uint32_t zero_rtt_count;
-    uint32_t retry_count;
-    uint32_t conn_close_count;
-    uint32_t packet_need_process_count; /* xqc_engine_packet_process number */
+    unsigned char                   conn_token[XQC_MAX_TOKEN_LEN];
+    unsigned char                  *enc_pkt;
+    size_t                          enc_pkt_cap;
+    size_t                          enc_pkt_len;
+    uint32_t                        conn_token_len;
+    uint32_t                        zero_rtt_count;
+    uint32_t                        retry_count;
+    uint32_t                        conn_close_count;
+    uint32_t                        packet_need_process_count; /* xqc_engine_packet_process number */
 
-    xqc_conn_state_t conn_state;
-    xqc_memory_pool_t *conn_pool;
+    xqc_conn_state_t                conn_state;
+    xqc_memory_pool_t              *conn_pool;
 
     /* tls instance for tls handshake and data encryption/decryption */
-    xqc_tls_t *tls;
+    xqc_tls_t                      *tls;
 
-    xqc_id_hash_table_t *streams_hash;
-    xqc_id_hash_table_t *passive_streams_hash;
-    xqc_list_head_t conn_write_streams, conn_read_streams, /* xqc_stream_t */
-        conn_closing_streams, conn_all_streams;
-    xqc_stream_t *crypto_stream[XQC_ENC_LEV_MAX];
-    uint64_t cur_stream_id_bidi_local;
-    uint64_t cur_stream_id_uni_local;
-    int64_t max_stream_id_bidi_remote;
-    int64_t max_stream_id_uni_remote;
+    xqc_id_hash_table_t            *streams_hash;
+    xqc_id_hash_table_t            *passive_streams_hash;
+    xqc_list_head_t                 conn_write_streams,
+                                    conn_read_streams, /* xqc_stream_t */
+                                    conn_closing_streams,
+                                    conn_all_streams;
+    xqc_stream_t                   *crypto_stream[XQC_ENC_LEV_MAX];
+    uint64_t                        cur_stream_id_bidi_local;
+    uint64_t                        cur_stream_id_uni_local;
+    int64_t                         max_stream_id_bidi_remote;
+    int64_t                         max_stream_id_uni_remote;
 
-    xqc_trans_settings_t local_settings;
-    xqc_trans_settings_t remote_settings;
+    xqc_trans_settings_t            local_settings;
+    xqc_trans_settings_t            remote_settings;
 
     /* a bitmap to record if ACKs should be generated for path[pns] */
-    uint64_t ack_flag;
-    xqc_conn_flag_t conn_flag;
-    xqc_conn_type_t conn_type;
+    uint64_t                        ack_flag;
+    /* a bitmap of the packet number spaces whose keys were discarded */
+    uint8_t                         discarded_pns;
+    xqc_conn_flag_t                 conn_flag;
+    xqc_conn_type_t                 conn_type;
 
     /* callback function and user_data to application layer */
-    xqc_transport_callbacks_t transport_cbs;
-    void *user_data; /* user_data for application layer */
+    xqc_transport_callbacks_t       transport_cbs;
+    void                           *user_data;      /* user_data for application layer */
 
     /* callback function and user_data to application-layer-protocol layer */
-    char *alpn;
-    size_t alpn_len;
-    xqc_app_proto_callbacks_t app_proto_cbs;
-    void *proto_data;
+    char                           *alpn;
+    size_t                          alpn_len;
+    xqc_app_proto_callbacks_t       app_proto_cbs;
+    void                           *proto_data;
 
-    void *dgram_data;
+    void                           *dgram_data;
 
-    xqc_list_head_t
-        undecrypt_packet_in[XQC_ENC_LEV_MAX]; /* buffer for reordered packets */
-    uint32_t undecrypt_count[XQC_ENC_LEV_MAX];
+    xqc_list_head_t                 undecrypt_packet_in[XQC_ENC_LEV_MAX];  /* buffer for reordered packets */
+    uint32_t                        undecrypt_count[XQC_ENC_LEV_MAX];
 
-    xqc_log_t *log;
+    xqc_log_t                      *log;
 
-    xqc_send_queue_t *conn_send_queue;
+    xqc_send_queue_t               *conn_send_queue;
 
-    xqc_timer_manager_t conn_timer_manager;
+    xqc_timer_manager_t             conn_timer_manager;
 
-    xqc_usec_t last_ticked_time;
-    xqc_usec_t next_tick_time;
-    xqc_usec_t conn_create_time;
-    xqc_usec_t handshake_complete_time; /* record the time when the handshake ends */
+    xqc_usec_t                      last_ticked_time;
+    xqc_usec_t                      next_tick_time;
+    xqc_usec_t                      conn_create_time;
+    xqc_usec_t                      handshake_complete_time; /* record the time when the handshake ends */
     xqc_usec_t handshake_confirmed_time;
-    xqc_usec_t first_data_send_time;    /* record the time when the bidirectional stream
-                                           first sent data */
-    xqc_usec_t conn_close_recv_time;
-    xqc_usec_t conn_close_send_time;
-    xqc_usec_t conn_last_send_time;
-    xqc_usec_t conn_last_recv_time;
-    xqc_usec_t conn_hsk_recv_time;
+    xqc_usec_t                      first_data_send_time;    /* record the time when the bidirectional stream first sent data */
+    xqc_usec_t                      conn_close_recv_time;
+    xqc_usec_t                      conn_close_send_time;
+    xqc_usec_t                      conn_last_send_time;
+    xqc_usec_t                      conn_last_recv_time;
+    xqc_usec_t                      conn_hsk_recv_time;
 
-    xqc_conn_flow_ctl_t conn_flow_ctl;
+    xqc_conn_flow_ctl_t             conn_flow_ctl;
 
     /*
      * aggregate count of buffered STREAM frame nodes not yet consumed by the
@@ -472,29 +475,29 @@ struct xqc_connection_s {
 
     uint32_t                        wakeup_pq_index;
 
-    uint64_t conn_err;
-    xqc_conn_err_type_t conn_err_type;
-    const char *conn_close_msg;
+    uint64_t                        conn_err;
+    xqc_conn_err_type_t             conn_err_type;
+    const char                     *conn_close_msg;
 
     /* for multi-path */
-    xqc_multipath_mode_t enable_multipath;
-    xqc_path_ctx_t *conn_initial_path;
+    xqc_multipath_mode_t            enable_multipath;
+    xqc_path_ctx_t                 *conn_initial_path;
     /* Paths short of CLOSED. A path that reaches CLOSED moves to
      * conn_closed_paths_list and stays there until the connection is
      * destroyed: draft-21 forbids reusing its path ID, late ACKs can still
      * name it, and its counters still feed the connection's statistics.
      * The per-packet code walks conn_paths_list only, so its cost does not
      * grow with the number of paths a long-lived connection has closed. */
-    xqc_list_head_t conn_paths_list;
+    xqc_list_head_t                 conn_paths_list;
     xqc_list_head_t conn_closed_paths_list;
-    uint64_t validating_path_id;
-    uint32_t create_path_count;
-    uint32_t validated_path_count;
-    uint32_t active_path_count;
+    uint64_t                        validating_path_id;
+    uint32_t                        create_path_count;
+    uint32_t                        validated_path_count;
+    uint32_t                        active_path_count;
 
-    uint64_t curr_max_path_id;
-    uint64_t local_max_path_id;
-    uint64_t remote_max_path_id;
+    uint64_t                        curr_max_path_id;
+    uint64_t                        local_max_path_id;
+    uint64_t                        remote_max_path_id;
 
     /* draft-21 §4.5: Once a path_id has been Abandoned, every subsequent
      * MP-frame referencing it MUST be silently ignored (NOT an error),
@@ -514,35 +517,37 @@ struct xqc_connection_s {
     xqc_usec_t last_paths_blocked_sent_us;
 
     /* for qlog */
-    uint32_t MTU_updated_count;
+    uint32_t                        MTU_updated_count;
     /* last PMTUD black hole: probes sent before it say nothing of the path now */
     xqc_usec_t pmtud_blackhole_time;
-    uint64_t packet_dropped_count; /**< RFC 9001 §6.6: decryption failure count across all keys */
+    uint64_t                        packet_dropped_count;  /**< RFC 9001 §6.6: decryption failure count across all keys */
+    
+    
+    const
+    xqc_scheduler_callback_t       *scheduler_callback;
+    void                           *scheduler;
 
-
-    const xqc_scheduler_callback_t *scheduler_callback;
-    void *scheduler;
-
-    const xqc_reinj_ctl_callback_t *reinj_callback;
-    void *reinj_ctl;
+    const
+    xqc_reinj_ctl_callback_t       *reinj_callback;
+    void                           *reinj_ctl;
 
     /* xqc_hs_buffer_t data buffer for crypto data from tls */
-    xqc_list_head_t initial_crypto_data_list;
-    xqc_list_head_t hsk_crypto_data_list;
-    xqc_list_head_t application_crypto_data_list;
+    xqc_list_head_t                 initial_crypto_data_list;
+    xqc_list_head_t                 hsk_crypto_data_list;
+    xqc_list_head_t                 application_crypto_data_list;
 
     /* for limit the length of crypto_data */
-    size_t crypto_data_total_len;
+    size_t                          crypto_data_total_len;
 
     /* for key update */
-    xqc_key_update_ctx_t key_update_ctx;
+    xqc_key_update_ctx_t            key_update_ctx;
 
     /* for data callback mode, instead of write_socket/write_mmsg */
     xqc_conn_pkt_filter_callback_pt pkt_filter_cb;
-    void *pkt_filter_cb_user_data;
+    void                           *pkt_filter_cb_user_data;
 
     /* for datagram */
-    uint64_t next_dgram_id;
+    uint64_t                        next_dgram_id;
     /* WLB scheduler: flow hash hint set by app before datagram_send() */
     uint32_t next_dgram_flow_hash;
     /* conn_settings.defer_send_flush: "a wakeup has been armed for work this
@@ -557,52 +562,52 @@ struct xqc_connection_s {
      * run, not of what was written, and a wakeup armed by a datagram send is
      * exactly the wakeup a stream send in the same run would have armed. */
     uint8_t deferred_flush_pending;
-    xqc_list_head_t dgram_0rtt_buffer_list;
-    uint16_t dgram_mss;
+    xqc_list_head_t                 dgram_0rtt_buffer_list;
+    uint16_t                        dgram_mss;
 
     struct {
-        uint32_t total_dgram;
-        uint32_t hp_dgram;
-        uint32_t hp_red_dgram;
-        uint32_t hp_red_dgram_mp;
-        uint32_t timer_red_dgram;
+        uint32_t                    total_dgram;
+        uint32_t                    hp_dgram;
+        uint32_t                    hp_red_dgram;
+        uint32_t                    hp_red_dgram_mp;
+        uint32_t                    timer_red_dgram;
     } dgram_stats;
 
     struct {
-        uint64_t send_bytes;
-        uint64_t reinjected_bytes;
-        uint64_t recv_bytes;
-    } stream_stats;
+        uint64_t                    send_bytes;
+        uint64_t                    reinjected_bytes;
+        uint64_t                    recv_bytes;
+    } stream_stats;         
 
-    xqc_gp_timer_id_t dgram_probe_timer;
-    xqc_var_buf_t *last_dgram;
+    xqc_gp_timer_id_t               dgram_probe_timer;
+    xqc_var_buf_t                  *last_dgram;
 
     /* min pkt_out_size across all paths */
-    size_t pkt_out_size;
-    size_t max_pkt_out_size;
-    size_t probing_pkt_out_size;
-    uint32_t probing_cnt;
-    size_t max_acked_po_size;
+    size_t                          pkt_out_size;
+    size_t                          max_pkt_out_size;
+    size_t                          probing_pkt_out_size;
+    uint32_t                        probing_cnt;
+    size_t                          max_acked_po_size;
 
     /* pending ping notification */
-    xqc_list_head_t ping_notification_list;
+    xqc_list_head_t                 ping_notification_list;
 
     /* cc blocking stats */
-    uint32_t sched_cc_blocked;
-    uint32_t send_cc_blocked;
+    uint32_t                        sched_cc_blocked;
+    uint32_t                        send_cc_blocked;
 
     /* internal loss detection stats */
-    uint32_t detected_loss_cnt;
+    uint32_t                        detected_loss_cnt;
 
     /* max consecutive PTO cnt among all paths */
-    uint16_t max_pto_cnt;
-    uint32_t finished_streams;
-    uint32_t cli_bidi_streams;
-    uint32_t svr_bidi_streams;
+    uint16_t                        max_pto_cnt;
+    uint32_t                        finished_streams;
+    uint32_t                        cli_bidi_streams;
+    uint32_t                        svr_bidi_streams;
 
     /* for fec */
-    xqc_fec_ctl_t *fec_ctl;
-    uint32_t fec_neg_fail_reason;
+    xqc_fec_ctl_t                  *fec_ctl;
+    uint32_t                        fec_neg_fail_reason;
 
 
     /* receved pkts stats */
@@ -621,21 +626,21 @@ struct xqc_connection_s {
     } rcv_pkt_stats;
 
     struct {
-        xqc_pkt_type_t pkt_types[3];
-        xqc_frame_type_bit_t pkt_frames[3];
-        uint32_t pkt_size[3];
-        xqc_usec_t pkt_timestamp[3];
-        xqc_packet_number_t pkt_pn[3];
-        uint8_t curr_index;
-        uint32_t conn_sent_pkts;
+        xqc_pkt_type_t              pkt_types[3];
+        xqc_frame_type_bit_t        pkt_frames[3];
+        uint32_t                    pkt_size[3];
+        xqc_usec_t                  pkt_timestamp[3];
+        xqc_packet_number_t         pkt_pn[3];
+        uint8_t                     curr_index;
+        uint32_t                    conn_sent_pkts;
     } snd_pkt_stats;
 
-    uint8_t enable_pmtud;
-    uint32_t burst_loss_cnt;
-    xqc_usec_t conn_avg_close_delay;
-    xqc_usec_t conn_avg_recv_delay;
-    xqc_usec_t conn_latest_close_delay;
-    uint32_t conn_calculated_frames;
+    uint8_t                         enable_pmtud;
+    uint32_t                        burst_loss_cnt;
+    xqc_usec_t                      conn_avg_close_delay;
+    xqc_usec_t                      conn_avg_recv_delay;
+    xqc_usec_t                      conn_latest_close_delay;
+    uint32_t                        conn_calculated_frames;
 
     xqc_conn_stream_credit_notify_pt stream_credit_notify;
     void                            *stream_credit_user_data;
@@ -656,44 +661,41 @@ void xqc_conn_request_stream_credit_notify(xqc_connection_t      *conn,
 void xqc_conn_process_stream_credit(xqc_connection_t *conn);
 
 xqc_connection_t *xqc_conn_create(xqc_engine_t *engine, xqc_cid_t *dcid, xqc_cid_t *scid,
-                                  const xqc_conn_settings_t *settings, void *user_data,
-                                  xqc_conn_type_t type);
+    const xqc_conn_settings_t *settings, void *user_data, xqc_conn_type_t type);
 
-xqc_connection_t *
-xqc_conn_server_create(xqc_engine_t *engine, const struct sockaddr *local_addr,
-                       socklen_t local_addrlen, const struct sockaddr *peer_addr,
-                       socklen_t peer_addrlen, xqc_cid_t *dcid, xqc_cid_t *scid,
-                       xqc_conn_settings_t *settings, void *user_data);
+xqc_connection_t *xqc_conn_server_create(xqc_engine_t *engine, const struct sockaddr *local_addr,
+    socklen_t local_addrlen, const struct sockaddr *peer_addr, socklen_t peer_addrlen,
+    xqc_cid_t *dcid, xqc_cid_t *scid, xqc_conn_settings_t *settings, void *user_data);
 
 void xqc_conn_destroy(xqc_connection_t *xc);
 
-xqc_int_t xqc_conn_client_on_alpn(xqc_connection_t *conn, const unsigned char *alpn,
-                                  size_t alpn_len);
-xqc_int_t xqc_conn_server_on_alpn(xqc_connection_t *conn, const unsigned char *alpn,
-                                  size_t alpn_len);
+xqc_int_t xqc_conn_client_on_alpn(xqc_connection_t *conn, const unsigned char *alpn, size_t alpn_len);
+xqc_int_t xqc_conn_server_on_alpn(xqc_connection_t *conn, const unsigned char *alpn, size_t alpn_len);
 
-ssize_t xqc_path_send_one_packet(xqc_connection_t *conn, xqc_path_ctx_t *path,
-                                 xqc_packet_out_t *packet_out);
+ssize_t xqc_path_send_one_packet(xqc_connection_t *conn, xqc_path_ctx_t *path, xqc_packet_out_t *packet_out);
 void xqc_conn_send_packets(xqc_connection_t *conn);
 void xqc_conn_send_packets_batch(xqc_connection_t *conn);
 
 void xqc_conn_check_path_utilization(xqc_connection_t *conn);
 uint64_t xqc_conn_get_unscheduled_bytes(xqc_connection_t *conn);
 
-xqc_int_t xqc_conn_enc_packet(xqc_connection_t *conn, xqc_path_ctx_t *path,
-                              xqc_packet_out_t *packet_out, char *enc_pkt,
-                              size_t enc_pkt_cap, size_t *enc_pkt_len,
-                              xqc_usec_t current_time);
+xqc_int_t xqc_conn_enc_packet(xqc_connection_t *conn,
+    xqc_path_ctx_t *path, xqc_packet_out_t *packet_out,
+    char *enc_pkt, size_t enc_pkt_cap, size_t *enc_pkt_len, xqc_usec_t current_time);
+
+/*
+ * the bytes packet_out takes on the wire once xqc_conn_enc_packet() or
+ * xqc_enc_packet_with_pn() pads and protects it, with the longest AEAD tag
+ */
+size_t xqc_conn_packet_out_wire_size(xqc_connection_t *conn,
+                                     xqc_packet_out_t *packet_out);
 
 void xqc_conn_transmit_pto_probe_packets(xqc_connection_t *conn);
 void xqc_conn_transmit_pto_probe_packets_batch(xqc_connection_t *conn);
 void xqc_conn_retransmit_lost_packets(xqc_connection_t *conn);
 void xqc_conn_retransmit_lost_packets_batch(xqc_connection_t *conn);
-xqc_int_t xqc_path_send_ping_to_probe(xqc_path_ctx_t *path, xqc_pkt_num_space_t pns,
-                                      xqc_path_specified_flag_t flag);
-void xqc_path_send_one_or_two_ack_elicit_pkts(xqc_path_ctx_t *path,
-                                              xqc_pkt_num_space_t pns);
-void xqc_conn_send_one_ack_eliciting_pkt(xqc_connection_t *conn, xqc_pkt_num_space_t pns);
+xqc_int_t xqc_path_send_ping_to_probe(xqc_path_ctx_t *path, xqc_pkt_num_space_t pns, xqc_path_specified_flag_t flag);
+void xqc_path_send_one_or_two_ack_elicit_pkts(xqc_path_ctx_t *path, xqc_pkt_num_space_t pns);
 
 xqc_int_t xqc_conn_check_handshake_completed(xqc_connection_t *conn);
 xqc_int_t xqc_conn_is_handshake_confirmed(xqc_connection_t *conn);
@@ -701,33 +703,26 @@ xqc_int_t xqc_conn_is_handshake_confirmed(xqc_connection_t *conn);
 /* closing (CLOSING or later) or being destroyed */
 xqc_bool_t xqc_conn_is_tearing_down(const xqc_connection_t *conn);
 xqc_int_t xqc_conn_immediate_close(xqc_connection_t *conn);
-xqc_int_t xqc_conn_send_retry(xqc_connection_t *conn, unsigned char *token,
-                              unsigned token_len);
+xqc_int_t xqc_conn_send_retry(xqc_connection_t *conn, unsigned char *token, unsigned token_len);
 xqc_int_t xqc_conn_version_check(xqc_connection_t *c, uint32_t version);
 xqc_int_t xqc_conn_send_version_negotiation(xqc_connection_t *c);
-xqc_int_t xqc_conn_check_token(xqc_connection_t *conn, const unsigned char *token,
-                               unsigned token_len);
-xqc_int_t xqc_conn_gen_token(xqc_connection_t *conn, unsigned char *token,
-                             unsigned *token_len);
+xqc_int_t xqc_conn_check_token(xqc_connection_t *conn, const unsigned char *token, unsigned token_len);
+xqc_int_t xqc_conn_gen_token(xqc_connection_t *conn, unsigned char *token, unsigned *token_len);
 xqc_int_t xqc_conn_early_data_reject(xqc_connection_t *conn);
 xqc_int_t xqc_conn_early_data_accept(xqc_connection_t *conn);
 xqc_bool_t xqc_conn_is_ready_to_send_early_data(xqc_connection_t *conn);
 xqc_int_t xqc_conn_handshake_complete(xqc_connection_t *conn);
 
-xqc_int_t xqc_conn_buff_undecrypt_packet_in(xqc_packet_in_t *packet_in,
-                                            xqc_connection_t *conn,
-                                            xqc_encrypt_level_t encrypt_level);
-xqc_int_t xqc_conn_process_undecrypt_packet_in(xqc_connection_t *conn,
-                                               xqc_encrypt_level_t encrypt_level);
+xqc_int_t xqc_conn_buff_undecrypt_packet_in(xqc_packet_in_t *packet_in, xqc_connection_t *conn,
+    xqc_encrypt_level_t encrypt_level);
+xqc_int_t xqc_conn_process_undecrypt_packet_in(xqc_connection_t *conn, xqc_encrypt_level_t encrypt_level);
 void xqc_conn_buff_1rtt_packet(xqc_connection_t *conn, xqc_packet_out_t *po);
 void xqc_conn_buff_1rtt_packets(xqc_connection_t *conn);
 void xqc_conn_write_buffed_1rtt_packets(xqc_connection_t *conn);
 xqc_usec_t xqc_conn_next_wakeup_time(xqc_connection_t *conn);
 
-char *xqc_local_addr_str(xqc_engine_t *engine, const struct sockaddr *local_addr,
-                         socklen_t local_addrlen);
-char *xqc_peer_addr_str(xqc_engine_t *engine, const struct sockaddr *peer_addr,
-                        socklen_t peer_addrlen);
+char *xqc_local_addr_str(xqc_engine_t *engine, const struct sockaddr *local_addr, socklen_t local_addrlen);
+char *xqc_peer_addr_str(xqc_engine_t *engine, const struct sockaddr *peer_addr, socklen_t peer_addrlen);
 char *xqc_conn_addr_str(xqc_connection_t *conn);
 char *xqc_path_addr_str(xqc_path_ctx_t *path);
 
@@ -735,20 +730,23 @@ static inline void
 xqc_conn_process_undecrypt_packets(xqc_connection_t *conn)
 {
     /* process reordered 1RTT packets after handshake completed */
-    if (conn->undecrypt_count[XQC_ENC_LEV_1RTT] > 0 &&
-        conn->conn_flag & XQC_CONN_FLAG_HANDSHAKE_COMPLETED) {
+    if (conn->undecrypt_count[XQC_ENC_LEV_1RTT] > 0
+        && conn->conn_flag & XQC_CONN_FLAG_HANDSHAKE_COMPLETED)
+    {
         xqc_conn_process_undecrypt_packet_in(conn, XQC_ENC_LEV_1RTT);
     }
 
     /* process reordered 0RTT packets after 0RTT read key is installed */
-    if (conn->undecrypt_count[XQC_ENC_LEV_0RTT] > 0 &&
-        xqc_tls_is_key_ready(conn->tls, XQC_ENC_LEV_0RTT, XQC_KEY_TYPE_RX_READ)) {
+    if (conn->undecrypt_count[XQC_ENC_LEV_0RTT] > 0
+        && xqc_tls_is_key_ready(conn->tls, XQC_ENC_LEV_0RTT, XQC_KEY_TYPE_RX_READ))
+    {
         xqc_conn_process_undecrypt_packet_in(conn, XQC_ENC_LEV_0RTT);
     }
 
     /* process reordered HSK packets after HSK read key is installed */
-    if (conn->undecrypt_count[XQC_ENC_LEV_HSK] > 0 &&
-        xqc_tls_is_key_ready(conn->tls, XQC_ENC_LEV_HSK, XQC_KEY_TYPE_RX_READ)) {
+    if (conn->undecrypt_count[XQC_ENC_LEV_HSK] > 0
+        && xqc_tls_is_key_ready(conn->tls, XQC_ENC_LEV_HSK, XQC_KEY_TYPE_RX_READ))
+    {
         xqc_conn_process_undecrypt_packet_in(conn, XQC_ENC_LEV_HSK);
     }
 }
@@ -756,17 +754,17 @@ xqc_conn_process_undecrypt_packets(xqc_connection_t *conn)
 static inline xqc_int_t
 xqc_conn_has_undecrypt_packets(xqc_connection_t *conn)
 {
-    return conn->undecrypt_count[XQC_ENC_LEV_1RTT] ||
-           conn->undecrypt_count[XQC_ENC_LEV_0RTT] ||
-           conn->undecrypt_count[XQC_ENC_LEV_HSK];
+    return conn->undecrypt_count[XQC_ENC_LEV_1RTT]
+        || conn->undecrypt_count[XQC_ENC_LEV_0RTT]
+        || conn->undecrypt_count[XQC_ENC_LEV_HSK];
 }
 
 /* process an UDP datagram */
 xqc_int_t xqc_conn_process_packet(xqc_connection_t *c, const unsigned char *packet_in_buf,
-                                  size_t packet_in_size, xqc_usec_t recv_time);
+    size_t packet_in_size, xqc_usec_t recv_time);
 
-void xqc_conn_process_packet_recved_path(xqc_connection_t *conn, xqc_cid_t *scid,
-                                         size_t packet_in_size, xqc_usec_t recv_time);
+void xqc_conn_process_packet_recved_path(xqc_connection_t *conn, xqc_cid_t *scid, 
+    size_t packet_in_size, xqc_usec_t recv_time);
 
 /* record a received packet in the ACK ranges of its packet number space */
 void xqc_conn_record_single(xqc_connection_t *c, xqc_packet_in_t *packet_in);
@@ -790,13 +788,12 @@ void *xqc_conn_get_user_data(xqc_connection_t *c);
 
 /* transport parameters functions */
 xqc_int_t xqc_conn_get_local_transport_params(xqc_connection_t *conn,
-                                              xqc_transport_params_t *params);
-xqc_int_t
-xqc_conn_set_early_remote_transport_params(xqc_connection_t *conn,
-                                           const xqc_transport_params_t *params);
+    xqc_transport_params_t *params);
+xqc_int_t xqc_conn_set_early_remote_transport_params(xqc_connection_t *conn,
+    const xqc_transport_params_t *params);
 
 xqc_int_t xqc_conn_encode_local_tp(xqc_connection_t *conn, uint8_t *dst, size_t dst_cap,
-                                   size_t *dst_len);
+    size_t *dst_len);
 
 xqc_int_t xqc_conn_on_recv_retry(xqc_connection_t *conn, xqc_cid_t *retry_scid);
 
@@ -863,34 +860,28 @@ xqc_int_t xqc_conn_send_rebinding_path_challenge(xqc_connection_t *conn,
     unsigned char *challenge_data, xqc_bool_t min_padding, uint64_t max_send_bytes,
     size_t *sent_bytes);
 
-int xqc_conn_buff_0rtt_datagram(xqc_connection_t *conn, void *data, size_t data_len,
-                                uint64_t dgram_id, xqc_data_qos_level_t qos_level);
+int xqc_conn_buff_0rtt_datagram(xqc_connection_t *conn, void *data, size_t data_len, uint64_t dgram_id, xqc_data_qos_level_t qos_level);
 
 void xqc_conn_destroy_0rtt_datagram_buffer_list(xqc_connection_t *conn);
 void xqc_conn_resend_0rtt_datagram(xqc_connection_t *conn);
 
-xqc_gp_timer_id_t xqc_conn_register_gp_timer(xqc_connection_t *conn, char *timer_name,
-                                             xqc_gp_timer_timeout_pt cb, void *user_data);
+xqc_gp_timer_id_t xqc_conn_register_gp_timer(xqc_connection_t *conn, char *timer_name, xqc_gp_timer_timeout_pt cb, void *user_data);
 
 void xqc_conn_unregister_gp_timer(xqc_connection_t *conn, xqc_gp_timer_id_t gp_timer_id);
 
-xqc_int_t xqc_conn_gp_timer_set(xqc_connection_t *conn, xqc_gp_timer_id_t gp_timer_id,
-                                xqc_usec_t expire_time);
+xqc_int_t xqc_conn_gp_timer_set(xqc_connection_t *conn, xqc_gp_timer_id_t gp_timer_id, xqc_usec_t expire_time);
 
 xqc_int_t xqc_conn_gp_timer_unset(xqc_connection_t *conn, xqc_gp_timer_id_t gp_timer_id);
 
-xqc_int_t xqc_conn_gp_timer_get_info(xqc_connection_t *conn,
-                                     xqc_gp_timer_id_t gp_timer_id, xqc_bool_t *is_set,
-                                     xqc_usec_t *expire_time);
+xqc_int_t xqc_conn_gp_timer_get_info(xqc_connection_t *conn, xqc_gp_timer_id_t gp_timer_id, xqc_bool_t *is_set, xqc_usec_t *expire_time);
 
 
 void xqc_conn_schedule_packets_to_paths(xqc_connection_t *conn);
 
 void xqc_conn_encode_transport_state(xqc_connection_t *conn, char *buf, size_t buf_sz);
 
-static inline xqc_uint_t
-xqc_conn_get_mss(xqc_connection_t *conn)
-{
+static inline xqc_uint_t 
+xqc_conn_get_mss(xqc_connection_t *conn) {
     return xqc_min(conn->pkt_out_size + XQC_ACK_SPACE, XQC_MSS);
 }
 
@@ -904,10 +895,10 @@ xqc_conn_recv_window_limit(xqc_connection_t *conn)
 }
 
 xqc_int_t xqc_conn_handle_stateless_reset(xqc_connection_t *conn,
-                                          const uint8_t *sr_token);
+    const uint8_t *sr_token);
 
 xqc_int_t xqc_conn_handle_deprecated_stateless_reset(xqc_connection_t *conn,
-                                                     const xqc_cid_t *scid);
+    const xqc_cid_t *scid);
 
 void xqc_conn_try_to_update_mss(xqc_connection_t *conn);
 
@@ -947,26 +938,23 @@ xqc_bool_t xqc_conn_pmtud_drop_oversize(xqc_connection_t *conn, xqc_packet_out_t
 
 void xqc_conn_get_stats_internal(xqc_connection_t *conn, xqc_conn_stats_t *stats);
 
-xqc_ping_record_t *xqc_conn_create_ping_record(xqc_connection_t *conn);
+xqc_ping_record_t* xqc_conn_create_ping_record(xqc_connection_t *conn);
 
 void xqc_conn_destroy_ping_record(xqc_ping_record_t *pr);
 
 void xqc_conn_destroy_ping_notification_list(xqc_connection_t *conn);
 
-xqc_int_t xqc_conn_send_ping_internal(xqc_connection_t *conn, void *ping_user_data,
-                                      xqc_bool_t notify);
+xqc_int_t xqc_conn_send_ping_internal(xqc_connection_t *conn, void *ping_user_data, xqc_bool_t notify);
 
 void xqc_conn_encode_mp_settings(xqc_connection_t *conn, char *buf, size_t buf_sz);
 
 void xqc_path_send_packets(xqc_connection_t *conn, xqc_path_ctx_t *path,
-                           xqc_list_head_t *head, int congest, xqc_send_type_t send_type);
+    xqc_list_head_t *head, int congest, xqc_send_type_t send_type);
 
 xqc_int_t xqc_conn_try_to_enable_multipath(xqc_connection_t *conn);
-xqc_int_t xqc_conn_add_path_cid_sets(xqc_connection_t *conn, uint32_t start,
-                                     uint32_t end);
+xqc_int_t xqc_conn_add_path_cid_sets(xqc_connection_t *conn, uint32_t start, uint32_t end);
 xqc_msec_t xqc_conn_get_queue_fin_timeout(xqc_connection_t *conn);
-void xqc_conn_set_init_idle_timeout(xqc_connection_t *conn,
-                                    xqc_msec_t init_idle_time_out);
+void xqc_conn_set_init_idle_timeout(xqc_connection_t *conn, xqc_msec_t init_idle_time_out);
 void xqc_conn_try_to_enable_pmtud(xqc_connection_t *conn);
 
 xqc_int_t xqc_conn_server_accept(xqc_connection_t *c, xqc_packet_in_t *packet_in);

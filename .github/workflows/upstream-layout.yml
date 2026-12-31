@@ -1,0 +1,34 @@
+# Keeps upstream's layout in the files shared with alibaba/xquic. Its own file,
+# so that upstream's changes to build.yml do not conflict with it.
+name: Upstream layout
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ mqvpn-main, mqvpn-dev ]
+  pull_request:
+    branches: [ mqvpn-main, mqvpn-dev ]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0    # the merge base with upstream
+
+      - name: Fetch upstream
+        run: |
+          git remote add upstream https://github.com/alibaba/xquic.git
+          git fetch --no-tags upstream main
+
+      - name: Test the script
+        run: python3 scripts/upstream_layout_test.py
+
+      - name: Check src and include
+        run: python3 scripts/upstream_layout.py --check

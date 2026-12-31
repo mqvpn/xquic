@@ -7,6 +7,7 @@
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 source "${ROOT_DIR}/tests/case_test/lib/common.sh"
+source "${ROOT_DIR}/tests/case_test/lib/amplification.sh"
 
 case_test_group "fork.sendmmsg"
 
@@ -62,8 +63,17 @@ else
 fi
 }
 
+# The amplification limit with a large certificate flight
+# (case_test_large_flight_amplification_limit), sent with sendmmsg
+case_fork_sendmmsg_server_large_flight_amplification_limit_batch()
+{
+case_test_large_flight_amplification_limit \
+    "server_large_flight_amplification_limit_batch" "-b"
+}
+
 case_test_case "datagram_backlog_refill_sent_batched" --id 1204 --mode self-reporting --run case_fork_sendmmsg_datagram_backlog_refill_sent_batched
 case_test_case "datagram_backlog_refill_mmsg_disabled" --id 1205 --mode self-reporting --run case_fork_sendmmsg_datagram_backlog_refill_mmsg_disabled
+case_test_case "server_large_flight_amplification_limit_batch" --id native --mode self-reporting --run case_fork_sendmmsg_server_large_flight_amplification_limit_batch
 
 if case_test_is_discovery; then
     case_test_run

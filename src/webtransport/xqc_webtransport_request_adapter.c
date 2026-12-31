@@ -181,10 +181,10 @@ xqc_wt_request_fail(xqc_wt_session_t *session, uint64_t error)
     session->close_error = (uint32_t)error;
     xqc_wt_session_close_streams(session);
     xqc_stream_t *stream = session->request->h3_stream->stream;
-    xqc_bool_t bounded = session->request->h3_stream->h3c
-                             ->max_body_buf_per_stream > 0;
+    xqc_bool_t    bounded = XQC_FALSE;
     /* A QPACK-blocked request can outlive its transport stream. */
     if (stream) {
+        bounded = session->request->h3_stream->h3c->max_body_buf_per_stream > 0;
         if (xqc_write_stop_sending_to_packet(stream->stream_conn, stream,
                                              error) == XQC_OK && bounded)
         {
