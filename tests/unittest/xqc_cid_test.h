@@ -48,6 +48,8 @@ void xqc_test_mp_retire_prior_to_rotation_bounded(void);
 
 void xqc_test_retire_prior_to_unacked_limit(void);
 
+void xqc_test_mp_retire_prior_to_unacked_limit(void);
+
 /*
  * an allocation that fails while a NEW_CONNECTION_ID frame with an increased
  * Retire Prior To is processed leaves no connection ID retired without a

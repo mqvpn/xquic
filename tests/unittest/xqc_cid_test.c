@@ -640,26 +640,58 @@ xqc_test_retire_prior_to_unacked_limit(void)
     xqc_engine_destroy(conn->engine);
 }
 
+/*
+ * draft-ietf-quic-multipath-21 Section 4.4 applies that limit per path: the
+ * peer rotates the connection ID of path ID 1 without acknowledging one
+ * frame, and the fifth rotation is the error. A connection ID it sends again
+ * is stored once and retires nothing a second time.
+ */
+void
+xqc_test_mp_retire_prior_to_unacked_limit(void)
+{
+    uint64_t          n;
+    xqc_connection_t *conn = test_engine_connect();
+
+    CU_ASSERT_FATAL(conn != NULL);
+    conn->local_settings.active_connection_id_limit = 2;
+    conn->enable_multipath = XQC_CONN_MP_ENABLED;
+    conn->conn_settings.multipath_version = XQC_MULTIPATH_3E;
+    conn->local_max_path_id = 1;
+    conn->remote_max_path_id = 1;
+    conn->curr_max_path_id = 1;
+    CU_ASSERT_FATAL(xqc_conn_add_path_cid_sets(conn, 1, 1) == XQC_OK);
+
+    CU_ASSERT(xqc_test_rpt_new_cid(conn, XQC_TRUE, 1, 0, 0) == XQC_OK);
+    for (n = 1; n <= 4; n++) {
+        CU_ASSERT(xqc_test_rpt_new_cid(conn, XQC_TRUE, 1, n, n) == XQC_OK);
+    }
+    CU_ASSERT(conn->conn_err == 0);
+    CU_ASSERT(xqc_cid_set_get_retired_cnt(&conn->dcid_set, 1) == 4);
+
+    CU_ASSERT(xqc_test_rpt_new_cid(conn, XQC_TRUE, 1, 4, 4) == XQC_OK);
+    CU_ASSERT(xqc_cid_set_get_retired_cnt(&conn->dcid_set, 1) == 4);
+    CU_ASSERT(xqc_test_rpt_stored(&conn->dcid_set, 1) == 5);
+
+    CU_ASSERT(xqc_test_rpt_new_cid(conn, XQC_TRUE, 1, 5, 5) == -XQC_EPROTO);
+    CU_ASSERT(conn->conn_err == TRA_CONNECTION_ID_LIMIT_ERROR);
+
+    xqc_engine_destroy(conn->engine);
+}
+
 #ifdef XQC_TEST_ALLOC_WRAP
 
 /* more allocations than processing one NEW_CONNECTION_ID frame can make */
 #define XQC_TEST_RPT_ALLOC_RUNS 1000
 
 /*
- * A connection ID of the peer is forgotten only once the
- * RETIRE_CONNECTION_ID frame retiring it is acknowledged, so an allocation
- * that fails while a NEW_CONNECTION_ID frame with an increased Retire Prior
- * To is processed must leave none of them retired with no frame to send: one
- * left behind counts toward the limit of RFC 9000 Section 5.1.2 for the life
- * of the connection, and the rotations of a conforming peer, every earlier
- * retirement of which has been acknowledged, are then answered with
- * CONNECTION_ID_LIMIT_ERROR.
+ * Only the acknowledgment of its RETIRE_CONNECTION_ID frame forgets a retired
+ * connection ID of the peer, so one left retired with no frame to send counts
+ * toward the limit of RFC 9000 Section 5.1.2 for the life of the connection,
+ * and a conforming peer whose earlier retirements were all acknowledged is
+ * then answered with CONNECTION_ID_LIMIT_ERROR.
  *
- * At a limit of 2, each allocation that processing the frame replacing a full
- * set makes fails in turn. The peer then rotates its connection ID, has the
- * frames acknowledged, fills the set again and replaces it: no connection ID
- * stays retired, one is stored, and the connection has no error. The sweep
- * ends with a run in which nothing fails.
+ * Each allocation of the frame that replaces a full set fails in turn; the
+ * sweep ends with a run in which nothing fails.
  */
 static void
 xqc_test_rpt_alloc_failure(xqc_bool_t mp, uint64_t path_id, uint64_t first)
