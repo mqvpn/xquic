@@ -16,6 +16,7 @@
 #include "src/transport/xqc_path_health.h"
 #include "src/transport/scheduler/xqc_scheduler_minrtt.h"
 #include "src/transport/scheduler/xqc_scheduler_backup.h"
+#include "src/transport/scheduler/xqc_scheduler_backup_fec.h"
 #include "src/transport/scheduler/xqc_scheduler_wlb.h"
 
 /*
@@ -339,13 +340,12 @@ xqc_test_backup_failover(void)
 }
 
 /* A dead primary gets no data while the backup works, so the backup
- * scheduler PINGs it, once per interval, like minrtt does. */
-void
-xqc_test_backup_probes_dead_path(void)
+ * schedulers PING it, once per interval, like minrtt does. */
+static void
+requeue_test_backup_probes_dead_path(const xqc_scheduler_callback_t *cb)
 {
     requeue_test_t t;
     char state[64] = {0};
-    const xqc_scheduler_callback_t *cb = &xqc_backup_scheduler_cb;
     CU_ASSERT_FATAL(cb->xqc_scheduler_size() <= sizeof(state));
     CU_ASSERT_FATAL(requeue_test_setup(&t) == 0);
     xqc_path_ctx_t *backup = requeue_test_add_path(&t, 0);
@@ -365,16 +365,22 @@ xqc_test_backup_probes_dead_path(void)
     requeue_test_teardown(&t);
 }
 
+void
+xqc_test_backup_probes_dead_path(void)
+{
+    requeue_test_backup_probes_dead_path(&xqc_backup_scheduler_cb);
+    requeue_test_backup_probes_dead_path(&xqc_backup_fec_scheduler_cb);
+}
+
 /* The primary is dead and its data went to the backup, which is now
- * blocked by its cwnd. The backup scheduler goes down its classes and
+ * blocked by its cwnd. A backup scheduler goes down its classes and
  * would reach the primary (AVAILABLE, low class) next: it must wait for
  * the backup instead, or the data goes back into the outage. */
-void
-xqc_test_backup_skips_dead_primary(void)
+static void
+requeue_test_backup_skips_dead_primary(const xqc_scheduler_callback_t *cb)
 {
     requeue_test_t t;
     xqc_bool_t cc_blocked = XQC_FALSE;
-    const xqc_scheduler_callback_t *cb = &xqc_backup_scheduler_cb;
     CU_ASSERT_FATAL(requeue_test_setup(&t) == 0);
     xqc_path_ctx_t *primary = t.dead;
     xqc_path_ctx_t *backup = requeue_test_add_path(&t, 0);
@@ -396,6 +402,13 @@ xqc_test_backup_skips_dead_primary(void)
     backup->path_schedule_bytes = 0;
 
     requeue_test_teardown(&t);
+}
+
+void
+xqc_test_backup_skips_dead_primary(void)
+{
+    requeue_test_backup_skips_dead_primary(&xqc_backup_scheduler_cb);
+    requeue_test_backup_skips_dead_primary(&xqc_backup_fec_scheduler_cb);
 }
 
 /* the path idle timer callback (xqc_timer.c) */
