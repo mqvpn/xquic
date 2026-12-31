@@ -159,6 +159,9 @@ typedef struct user_stream_s {
     int                      rcv_times;
     struct event            *ev_timeout;
     xqc_test_h3_split_fin_t   split_fin;
+
+    /* cases 1094, 1096 and 1097: the interim responses were sent */
+    int interim_sent;
 } user_stream_t;
 
 typedef struct user_conn_s {
@@ -231,6 +234,9 @@ double g_copa_ai = 1.0;
 double g_copa_delta = 0.05;
 int g_enable_h3_ext = 1;
 int g_mp_backup_mode = 0;
+#define XQC_TEST_CASE_H3_END_AFTER_INTERIM 1094
+#define XQC_TEST_CASE_H3_DATA_AFTER_INTERIM 1096
+#define XQC_TEST_CASE_H3_INTERIM_RESPONSES 1097
 #define XQC_TEST_CASE_MASQUE_CONNECT_IP 1098
 #define XQC_TEST_CASE_MASQUE_CONNECT_IP_MP 1099
 int g_masque_mode = 0; /* 0=off, 1=connect-ip proxy */
@@ -1988,6 +1994,45 @@ xqc_server_masque_send_response(xqc_h3_request_t *h3_request, user_stream_t *use
     return 0;
 }
 
+/*
+ * Cases 1094, 1096 and 1097: interim responses before the final response
+ * (RFC 9114 Section 4.1). 1097 sends 100 and 103, then the final response;
+ * 1096 sends 103 and then the content, without a final response; 1094
+ * sends 103 and ends the stream with it.
+ */
+static ssize_t
+xqc_server_send_interim_responses(xqc_h3_request_t *h3_request)
+{
+    xqc_http_header_t status = {
+        .name = {.iov_base = ":status", .iov_len = 7},
+        .value = {.iov_base = "103", .iov_len = 3},
+        .flags = 0,
+    };
+    xqc_http_headers_t headers = {.headers = &status, .count = 1};
+    uint8_t            fin = g_test_case == XQC_TEST_CASE_H3_END_AFTER_INTERIM;
+    int                sent = 0;
+    ssize_t            ret;
+
+    if (g_test_case == XQC_TEST_CASE_H3_INTERIM_RESPONSES) {
+        status.value.iov_base = "100";
+        ret = xqc_h3_request_send_headers(h3_request, &headers, 0);
+        if (ret < 0) {
+            return ret;
+        }
+        sent++;
+        status.value.iov_base = "103";
+    }
+
+    ret = xqc_h3_request_send_headers(h3_request, &headers, fin);
+    if (ret < 0) {
+        return ret;
+    }
+    sent++;
+
+    printf("[h3-interim-test]|case:%d|interim_sent:%d|\n", g_test_case, sent);
+    fflush(stdout);
+    return 0;
+}
 
 #define MAX_HEADER 100
 
@@ -2162,6 +2207,28 @@ xqc_server_request_send(xqc_h3_request_t *h3_request, user_stream_t *user_stream
         tv.tv_usec = 0;
         event_add(user_stream->ev_timeout, &tv);
         send_fin = 0;
+    }
+
+    if (!user_stream->interim_sent
+        && (g_test_case == XQC_TEST_CASE_H3_INTERIM_RESPONSES
+            || g_test_case == XQC_TEST_CASE_H3_DATA_AFTER_INTERIM
+            || g_test_case == XQC_TEST_CASE_H3_END_AFTER_INTERIM))
+    {
+        ret = xqc_server_send_interim_responses(h3_request);
+        if (ret < 0) {
+            printf("xqc_server_send_interim_responses error %zd\n", ret);
+            return ret;
+        }
+        user_stream->interim_sent = 1;
+        if (g_test_case != XQC_TEST_CASE_H3_INTERIM_RESPONSES) {
+            /* no final response: the content follows */
+            user_stream->header_sent = 1;
+        }
+    }
+
+    if (g_test_case == XQC_TEST_CASE_H3_END_AFTER_INTERIM) {
+        /* the interim response ended the stream */
+        return 0;
     }
 
     if (user_stream->header_sent == 0) {

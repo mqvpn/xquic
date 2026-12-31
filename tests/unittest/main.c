@@ -1585,6 +1585,14 @@ main(int argc, char *argv[])
                         xqc_test_h3_pseudo_header_after_regular_rejected)
         || !CU_add_test(pSuite, "xqc_test_h3_empty_data_fin",
                         xqc_test_h3_empty_data_fin)
+        || !CU_add_test(pSuite, "xqc_test_h3_interim_responses_accepted",
+                        xqc_test_h3_interim_responses_accepted)
+        || !CU_add_test(pSuite, "xqc_test_h3_many_interim_responses_accepted",
+                        xqc_test_h3_many_interim_responses_accepted)
+        || !CU_add_test(pSuite, "xqc_test_h3_interim_response_errors",
+                        xqc_test_h3_interim_response_errors)
+        || !CU_add_test(pSuite, "xqc_test_h3_interim_response_unchanged",
+                        xqc_test_h3_interim_response_unchanged)
         || !CU_add_test(pSuite,
                         "xqc_test_h3_ext_bytestream_refused_keeps_stream_id",
                         xqc_test_h3_ext_bytestream_refused_keeps_stream_id)
