@@ -42,7 +42,6 @@ typedef enum {
  */
 typedef enum {
     XQC_SIM_NEW, /* not known */
-    XQC_SIM_BBR2_PACING,
     XQC_SIM_WLB_RESUME,
     XQC_SIM_DEFECT_N,
 } xqc_sim_defect_t;
@@ -99,12 +98,6 @@ typedef struct {
     xqc_sim_cause_t cause;
 } xqc_sim_stall_t;
 
-/* the pacing timer of a path, and when it was set */
-typedef struct {
-    xqc_usec_t expire;
-    xqc_usec_t since;
-} xqc_sim_pace_t;
-
 typedef struct {
     xqc_engine_t     *engine;
     xqc_connection_t *conn; /* NULL once the connection is gone */
@@ -113,7 +106,6 @@ typedef struct {
     uint64_t          sent; /* datagrams on the wire */
     xqc_sim_stall_t   stall;
     xqc_sim_stall_t   path_stall[XQC_SIM_PATH_MAX];
-    xqc_sim_pace_t    pace[XQC_SIM_PATH_MAX];
 
     /* the traffic of the application */
     xqc_stream_t *stream;

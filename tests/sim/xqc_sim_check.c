@@ -41,7 +41,6 @@ const char *const xqc_sim_check_name[XQC_SIM_CHECK_N] = {
 
 const char *const xqc_sim_defect_name[XQC_SIM_DEFECT_N] = {
     [XQC_SIM_NEW] = "new",
-    [XQC_SIM_BBR2_PACING] = "bbr2-pacing",
     [XQC_SIM_WLB_RESUME] = "wlb-resume",
 };
 
@@ -245,45 +244,6 @@ xqc_sim_path_can_send(xqc_path_ctx_t *path)
            && !xqc_send_ctl_check_anti_amplification(path->path_send_ctl, 0);
 }
 
-static void
-xqc_sim_watch_pace(xqc_sim_side_t side, xqc_path_ctx_t *path)
-{
-    xqc_sim_pace_t *pace = &g_sim.end[side].pace[path->path_id];
-    xqc_timer_t    *timer
-        = &path->path_send_ctl->path_timer_manager.timer[XQC_TIMER_PACING];
-
-    if (!timer->timer_is_set) {
-        pace->expire = 0;
-
-    } else if (pace->expire != timer->expire_time) {
-        pace->expire = timer->expire_time;
-        pace->since = g_sim.now;
-    }
-}
-
-/*
- * bbr2-pacing: the path waits for a pacing timer that was set to more than
- * the stall limit, and that is still to fire
- */
-static xqc_bool_t
-xqc_sim_paced(xqc_sim_side_t side, xqc_path_ctx_t *path)
-{
-    const xqc_sim_pace_t *pace = &g_sim.end[side].pace[path->path_id];
-
-    return pace->expire > g_sim.now
-           && pace->expire - pace->since > XQC_SIM_STALL_LIMIT;
-}
-
-/* whether what the path was given to send leaves no window for more */
-static xqc_bool_t
-xqc_sim_full(xqc_path_ctx_t *path)
-{
-    xqc_send_ctl_t *ctl = path->path_send_ctl;
-
-    return path->path_schedule_bytes + XQC_MSS
-           > ctl->ctl_cong_callback->xqc_cong_ctl_get_cwnd(ctl->ctl_cong);
-}
-
 static xqc_bool_t
 xqc_sim_wlb(void)
 {
@@ -364,9 +324,8 @@ xqc_sim_check_stall(xqc_sim_side_t side, xqc_connection_t *conn, size_t queued)
 {
     xqc_sim_end_t   *end = &g_sim.end[side];
     xqc_bool_t       closing = conn->conn_state >= XQC_CONN_STATE_CLOSING;
-    xqc_bool_t       idle = XQC_TRUE, usable = XQC_FALSE, full = XQC_FALSE;
-    xqc_sim_defect_t defect = XQC_SIM_NEW;
-    size_t           waiting, paced = 0;
+    xqc_bool_t       idle = XQC_TRUE, usable = XQC_FALSE;
+    size_t           waiting;
     xqc_list_head_t *pos;
     xqc_path_ctx_t  *path;
     int              type;
@@ -374,33 +333,21 @@ xqc_sim_check_stall(xqc_sim_side_t side, xqc_connection_t *conn, size_t queued)
     xqc_list_for_each(pos, &conn->conn_paths_list)
     {
         path = xqc_list_entry(pos, xqc_path_ctx_t, path_list);
-        xqc_sim_watch_pace(side, path);
         waiting = 0;
         for (type = 0; type < XQC_SEND_TYPE_N; type++) {
             waiting += xqc_sim_length(&path->path_schedule_buf[type]);
         }
-        paced += xqc_sim_paced(side, path) ? waiting : 0;
-        full |= xqc_sim_paced(side, path) && xqc_sim_full(path);
-
         usable |= xqc_sim_path_can_send(path);
         idle &= path->path_send_ctl->ctl_bytes_in_flight == 0;
         xqc_sim_stall(side, &end->path_stall[path->path_id], path->path_id,
                       waiting > 0 && xqc_sim_path_can_send(path)
                           && path->path_send_ctl->ctl_bytes_in_flight == 0,
-                      path->path_send_ctl->ctl_bytes_send,
-                      xqc_sim_paced(side, path) ? XQC_SIM_BBR2_PACING
-                                                : XQC_SIM_NEW);
+                      path->path_send_ctl->ctl_bytes_send, XQC_SIM_NEW);
     }
 
-    /*
-     * it has to account for all the packets: those without a path wait for
-     * the window of one that is full
-     */
-    if (paced == queued || full) {
-        defect = XQC_SIM_BBR2_PACING;
-    }
     xqc_sim_stall(side, &end->stall, 0,
-                  queued > 0 && usable && (idle || closing), end->sent, defect);
+                  queued > 0 && usable && (idle || closing), end->sent,
+                  XQC_SIM_NEW);
 }
 
 static xqc_usec_t
@@ -547,9 +494,6 @@ xqc_sim_resume_defect(xqc_sim_side_t side)
 {
     xqc_connection_t *client = g_sim.end[XQC_SIM_CLIENT].conn;
     xqc_connection_t *server = g_sim.end[XQC_SIM_SERVER].conn;
-    xqc_connection_t *sender = g_sim.end[!side].conn;
-    xqc_list_head_t  *pos;
-    xqc_path_ctx_t   *path;
 
     /*
      * wlb-resume: two ends whose WLB keeps off every path wait for each
@@ -562,17 +506,7 @@ xqc_sim_resume_defect(xqc_sim_side_t side)
         return XQC_SIM_WLB_RESUME;
     }
 
-    /* bbr2-pacing: what the sender may use is held by its pacing timer */
-    xqc_list_for_each(pos, &sender->conn_paths_list)
-    {
-        path = xqc_list_entry(pos, xqc_path_ctx_t, path_list);
-        if (path->path_state == XQC_PATH_STATE_ACTIVE
-            && !xqc_sim_paced(!side, path))
-        {
-            return XQC_SIM_NEW;
-        }
-    }
-    return XQC_SIM_BBR2_PACING;
+    return XQC_SIM_NEW;
 }
 
 /*
