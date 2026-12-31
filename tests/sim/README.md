@@ -9,9 +9,7 @@ hold. XQUIC itself has no hook for it.
 The settings follow mqvpn, which pins this fork: multipath, datagrams, BBR2,
 and XOR FEC when it is built in. A run lasts 12 simulated seconds, and 48 in
 the `handshake` scenario, whose heavy loss backs the retransmissions off.
-The `blackout` scenario also sets `mp_ack_on_any_path`, which mqvpn does not:
-without it, the runs of that scenario that fail today, with `wlb-resume`,
-pass.
+The `blackout` scenario also sets `mp_ack_on_any_path`, which mqvpn does not.
 
 ## Run it
 
@@ -76,6 +74,4 @@ it is fixed, and a `FAIL` line of a run is something else.
 The fixed runs have to show each defect of `xqc_sim_shown[]`: when one does not
 appear, they fail, and the change that fixed it also removes its condition.
 
-| Defect | What happens |
-| --- | --- |
-| `wlb-resume` | With WLB on both ends, one path and `mp_ack_on_any_path`, each end holds back the ACK that the other one waits for, and the connection does not recover after an outage. mqvpn/xquic#216 fixes it. |
+No defect is known today.
