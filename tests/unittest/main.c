@@ -584,6 +584,9 @@ main(int argc, char *argv[])
         || !CU_add_test(pSuite, "xqc_test_conn_early_data_reject_keeps_credit_advertised_before", xqc_test_conn_early_data_reject_keeps_credit_advertised_before)
         || !CU_add_test(pSuite, "xqc_test_conn_early_data_reject_msd_write_fails", xqc_test_conn_early_data_reject_msd_write_fails)
         || !CU_add_test(pSuite, "xqc_test_conn_stream_unsent_cap", xqc_test_conn_stream_unsent_cap)
+        || !CU_add_test(pSuite,
+                        "xqc_test_conn_schedule_bound_packet_behind_unplaced",
+                        xqc_test_conn_schedule_bound_packet_behind_unplaced)
         || !CU_add_test(pSuite, "xqc_test_conn_closed_path_perf_class", xqc_test_conn_closed_path_perf_class)
         || !CU_add_test(pSuite, "xqc_test_conn_open_path_perf_class", xqc_test_conn_open_path_perf_class)
         || !CU_add_test(pSuite, "xqc_test_conn_closed_path_leaves_path_list", xqc_test_conn_closed_path_leaves_path_list)

@@ -4262,3 +4262,48 @@ xqc_test_ack_delay_after_ranges_pruned(void)
     xqc_packet_out_destroy(frame);
     xqc_engine_destroy(conn->engine);
 }
+
+/* a scheduler that keeps off every path, for a reason other than the window */
+static xqc_path_ctx_t *
+xqc_test_sched_no_path(void *scheduler, xqc_connection_t *conn,
+    xqc_packet_out_t *packet_out, int check_cwnd, int reinject,
+    xqc_bool_t *cc_blocked)
+{
+    *cc_blocked = XQC_FALSE;
+    return NULL;
+}
+
+/*
+ * A packet that the scheduler places nowhere stays in the queue, and the
+ * packet behind it that is bound to a path still goes to that path.
+ */
+void
+xqc_test_conn_schedule_bound_packet_behind_unplaced(void)
+{
+    xqc_connection_t               *conn;
+    const xqc_scheduler_callback_t *saved;
+    xqc_scheduler_callback_t        no_path;
+    xqc_packet_out_t               *unplaced, *bound;
+
+    conn = test_engine_connect();
+    CU_ASSERT_PTR_NOT_NULL_FATAL(conn);
+
+    unplaced = xqc_write_new_packet(conn, XQC_PTYPE_SHORT_HEADER);
+    CU_ASSERT_PTR_NOT_NULL_FATAL(unplaced);
+    bound = xqc_write_new_packet(conn, XQC_PTYPE_SHORT_HEADER);
+    CU_ASSERT_PTR_NOT_NULL_FATAL(bound);
+    bound->po_path_flag = XQC_PATH_SPECIFIED_BY_PCPR;
+    bound->po_path_id = conn->conn_initial_path->path_id;
+
+    saved = conn->scheduler_callback;
+    no_path = *saved;
+    no_path.xqc_scheduler_get_path = xqc_test_sched_no_path;
+    conn->scheduler_callback = &no_path;
+    xqc_conn_schedule_packets_to_paths(conn);
+    conn->scheduler_callback = saved;
+
+    CU_ASSERT_FALSE(unplaced->po_flag & XQC_POF_IN_PATH_BUF_LIST);
+    CU_ASSERT_TRUE(bound->po_flag & XQC_POF_IN_PATH_BUF_LIST);
+
+    xqc_engine_destroy(conn->engine);
+}
