@@ -10,6 +10,7 @@
 #include "src/transport/xqc_send_ctl.h"
 #include "src/transport/xqc_utils.h"
 #include "src/transport/xqc_engine.h"
+#include "src/transport/xqc_path_health.h"
 
 
 /* The fewest packets that max_dgram_unsent_time_us caps the backlog at */
@@ -29,8 +30,8 @@
 
 /*
  * The DATAGRAM backlog cap, 0 for none: max_dgram_unsent_packets, and with
- * max_dgram_unsent_time_us, the packets that the working paths
- * (xqc_path_is_working) send in that time at their bandwidth estimates, at
+ * max_dgram_unsent_time_us, the packets that the LIVE paths
+ * (xqc_path_health) send in that time at their bandwidth estimates, at
  * least XQC_DGRAM_UNSENT_MIN_PACKETS. A frozen or dead path sends no new
  * data, and its estimate dates from before it stopped.
  *
@@ -59,7 +60,7 @@ xqc_datagram_backlog_cap(xqc_connection_t *conn)
     xqc_list_for_each_safe(pos, next, &conn->conn_paths_list)
     {
         path = xqc_list_entry(pos, xqc_path_ctx_t, path_list);
-        if (xqc_path_is_working(path)) {
+        if (xqc_path_health(path) == XQC_PATH_HEALTH_LIVE) {
             bw += xqc_send_ctl_get_est_bw(path->path_send_ctl);
         }
     }
@@ -89,8 +90,8 @@ xqc_datagram_backlog_cap_expire(xqc_connection_t *conn, xqc_usec_t now)
  * the backlog full, and the application waiting, while the other paths
  * have nothing to send. A datagram that no path takes waits in the
  * connection queue for the first path with room. A path that no other
- * path can relieve, none other working but STANDBY ones
- * (xqc_path_has_working_primary), takes the whole backlog: what it was
+ * path can relieve, none other LIVE but STANDBY ones
+ * (xqc_path_has_live_peer), takes the whole backlog: what it was
  * refused would wait for it alone, in the connection queue, until the next
  * engine pass.
  */
@@ -113,7 +114,7 @@ xqc_datagram_path_backlog_full(xqc_path_ctx_t *path)
      * over the paths comes last
      */
     return path->path_schedule_bytes >= limit
-           && xqc_path_has_working_primary(path);
+           && xqc_path_has_live_peer(path, XQC_TRUE);
 }
 
 /* The DATAGRAM backlog cap (xqc_datagram_backlog_cap) is reached. */

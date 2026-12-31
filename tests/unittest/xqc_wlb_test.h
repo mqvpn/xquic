@@ -34,6 +34,8 @@ void xqc_test_wlb_recovery_skips_initial_path_addition(void);
 
 /* A path returning after a loss: pins are kept and rebalanced by weight. */
 void xqc_test_wlb_recovery_narrow_return_takes_its_share(void);
+/* A rebalance pass logs, at debug level, what it weighs for each path. */
+void xqc_test_wlb_recovery_pass_logs_path_weights(void);
 void xqc_test_wlb_recovery_narrow_return_gives_lone_flow_back(void);
 void xqc_test_wlb_recovery_wide_return_takes_lone_flow(void);
 void xqc_test_wlb_recovery_equal_paths_split_again(void);
@@ -89,6 +91,10 @@ void xqc_test_wlb_unresponsive_path_evicted_before_pto(void);
 void xqc_test_wlb_acked_path_not_evicted(void);
 void xqc_test_wlb_unacked_path_kept_until_third_hidden_pto(void);
 void xqc_test_wlb_all_paths_silent_recover_on_ack(void);
+void xqc_test_wlb_handshake_keeps_its_only_path(void);
+void xqc_test_wlb_handshake_waits_for_live_path(void);
+void xqc_test_wlb_closing_sends_on_evicted_path(void);
+void xqc_test_wlb_closing_avoids_evicted_path(void);
 void xqc_test_wlb_routine_path_event_preserves_round(void);
 void xqc_test_wlb_measured_goodput_ignores_loss_penalty(void);
 void xqc_test_wlb_idle_path_goodput_decays(void);

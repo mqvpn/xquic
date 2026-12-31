@@ -26,6 +26,7 @@
 #include "src/transport/xqc_conn.h"
 #include "src/transport/xqc_multipath.h"
 #include "src/transport/xqc_packet_out.h"
+#include "src/transport/xqc_path_health.h"
 #include "src/transport/xqc_send_ctl.h"
 #include "src/transport/xqc_utils.h"
 #include "src/common/xqc_memory_pool.h"
@@ -163,6 +164,8 @@ wlb_test_add_path(wlb_test_fixture_t *f, uint64_t path_id, xqc_usec_t srtt_us,
     p->path_state       = XQC_PATH_STATE_ACTIVE;
     p->app_path_status  = XQC_APP_PATH_STATUS_AVAILABLE;
     p->path_send_ctl    = ctl;
+
+    p->parent_conn = &f->conn;
 
     cs->cwnd_bytes      = cwnd_bytes;
     cs->bandwidth_Bps   = srtt_us > 0
@@ -610,9 +613,8 @@ wlb_test_lose_and_return_path(wlb_test_fixture_t *f, const uint32_t *flows,
 }
 
 /* The flows run for 3 s, and the path at fixture index `lost` goes silent
- * for 25 steps: it stays ACTIVE, evicted by its PTOs (3 mirrors
- * WLB_PTO_EVICT_THRESH, which is private to the scheduler), and comes back
- * with the bandwidth estimate it had before.  The return falls half a
+ * for 25 steps: it stays ACTIVE, evicted by its PTOs, and comes
+ * back with the bandwidth estimate it had before.  The return falls half a
  * second ahead of a sweep. */
 static void
 wlb_test_silence_path(wlb_test_fixture_t *f, const uint32_t *flows,
@@ -620,7 +622,7 @@ wlb_test_silence_path(wlb_test_fixture_t *f, const uint32_t *flows,
                       uint64_t *pinned)
 {
     wlb_test_run_flows(f, flows, n_flows, 30, capacity, pinned);
-    f->send_ctls[lost].ctl_pto_count = 3;
+    f->send_ctls[lost].ctl_pto_count = XQC_PATH_SILENT_PTO_COUNT;
     wlb_test_run_flows(f, flows, n_flows, 25, capacity, pinned);
     f->send_ctls[lost].ctl_pto_count = 0;
 }
@@ -691,6 +693,155 @@ xqc_test_wlb_recovery_narrow_return_takes_its_share(void)
     CU_ASSERT_EQUAL(wlb_test_count_on_path(pinned, 4, 2), 1);
 
     wlb_test_teardown(&f);
+}
+
+/*
+ * The lines of the scheduler's log that a test keeps: those of the
+ * recovery rebalance passes.
+ */
+#define WLB_TEST_LOG_LINES 64
+#define WLB_TEST_LOG_LINE 512
+
+typedef struct {
+    int  n;
+    char lines[WLB_TEST_LOG_LINES][WLB_TEST_LOG_LINE];
+} wlb_test_log_t;
+
+static void
+wlb_test_log_write(xqc_log_level_t lvl, const void *buf, size_t size,
+                   void *user_data)
+{
+    wlb_test_log_t *log = user_data;
+    char            line[WLB_TEST_LOG_LINE];
+
+    size = size < sizeof(line) - 1 ? size : sizeof(line) - 1;
+    memcpy(line, buf, size);
+    line[size] = '\0';
+    if (strstr(line, "|wlb|rebalance_path|") == NULL
+        && strstr(line, "|wlb|recovery_rebalance|") == NULL)
+    {
+        return;
+    }
+    if (log->n == WLB_TEST_LOG_LINES) {
+        CU_FAIL("more rebalance log lines than the test keeps");
+        return;
+    }
+    memcpy(log->lines[log->n++], line, size + 1);
+}
+
+/* the integer after `field` in line, or -1 */
+static long long
+wlb_test_log_field(const char *line, const char *field)
+{
+    const char *p = strstr(line, field);
+    long long   value;
+
+    if (p == NULL || sscanf(p + strlen(field), "%lld", &value) != 1) {
+        return -1;
+    }
+    return value;
+}
+
+/*
+ * The 4:1 pair of xqc_test_wlb_recovery_narrow_return_takes_its_share,
+ * with the scheduler logging at `level` into `log`.
+ */
+static void
+wlb_test_narrow_return_logged(xqc_log_level_t level, wlb_test_log_t *log)
+{
+    static xqc_log_callbacks_t callbacks = {
+        .xqc_log_write_err = wlb_test_log_write,
+    };
+    wlb_test_fixture_t f;
+    wlb_test_setup(&f);
+
+    memset(log, 0, sizeof(*log));
+    f.log.log_level = level;
+    f.log.log_callbacks = &callbacks;
+    f.log.user_data = log;
+
+    wlb_test_add_link(&f, 0, 10000);
+    wlb_test_add_link(&f, 1, 30000);
+    uint64_t       capacity[WLB_TEST_MAX_PATHS] = {40000, 10000};
+    const uint32_t flows[4] = {0x41000001, 0x41000002, 0x41000003, 0x41000004};
+    uint64_t       pinned[4];
+
+    wlb_test_lose_and_return_path(&f, flows, 4, 1, 20, capacity, pinned);
+    wlb_test_run_flows(&f, flows, 4, 100, capacity, pinned);
+
+    wlb_test_teardown(&f);
+}
+
+/*
+ * Each recovery rebalance pass logs at debug level, before it moves a
+ * flow, what it weighs for each path: the weight and the inputs it comes
+ * from, whether the path is the returned one, its pins, and how far they
+ * exceed its share. In every pass after the narrow path of a 4:1 pair
+ * returns, the pins of the two paths add up to the active flows of the
+ * pass's summary and the weights to the whole quantum (100, mirroring the
+ * scheduler's private WLB_QUANTUM_TOTAL). The first pass sees the returned
+ * path still warming up, with no flow, and every active flow on the wide
+ * path, beyond its share. At info level the passes log only their
+ * summaries.
+ */
+void
+xqc_test_wlb_recovery_pass_logs_path_weights(void)
+{
+    wlb_test_log_t *debug = calloc(1, sizeof(*debug));
+    wlb_test_log_t *info = calloc(1, sizeof(*info));
+    int             passes = 0;
+
+    CU_ASSERT_PTR_NOT_NULL_FATAL(debug);
+    CU_ASSERT_PTR_NOT_NULL_FATAL(info);
+    wlb_test_narrow_return_logged(XQC_LOG_DEBUG, debug);
+    wlb_test_narrow_return_logged(XQC_LOG_INFO, info);
+
+    /* every pass: one line for each of the two paths, then the summary */
+    for (int i = 0; i + 2 < debug->n; i += 3) {
+        const char *a = debug->lines[i], *b = debug->lines[i + 1];
+        const char *summary = debug->lines[i + 2];
+
+        CU_ASSERT_PTR_NOT_NULL(strstr(a, "|wlb|rebalance_path|"));
+        CU_ASSERT_PTR_NOT_NULL(strstr(b, "|wlb|rebalance_path|"));
+        CU_ASSERT_PTR_NOT_NULL(strstr(summary, "|wlb|recovery_rebalance|"));
+        CU_ASSERT_EQUAL(wlb_test_log_field(a, "|pins:")
+                            + wlb_test_log_field(b, "|pins:"),
+                        wlb_test_log_field(summary, "|active:"));
+        CU_ASSERT_EQUAL(wlb_test_log_field(a, "|weight:")
+                            + wlb_test_log_field(b, "|weight:"),
+                        100);
+        /* only the first pass sees the return */
+        CU_ASSERT_EQUAL(wlb_test_log_field(a, "|returned:")
+                            + wlb_test_log_field(b, "|returned:"),
+                        i == 0);
+        passes++;
+    }
+    CU_ASSERT(passes > 0);
+    CU_ASSERT_EQUAL(debug->n, 3 * passes);
+    CU_ASSERT_EQUAL(info->n, passes);
+    for (int i = 0; i < info->n; i++) {
+        CU_ASSERT_PTR_NOT_NULL(
+            strstr(info->lines[i], "|wlb|recovery_rebalance|"));
+    }
+
+    /* the first pass, in the order the scheduler holds the paths */
+    const char *wide = debug->lines[0], *back = debug->lines[1];
+    if (wlb_test_log_field(wide, "|path:") != 0) {
+        wide = debug->lines[1];
+        back = debug->lines[0];
+    }
+    CU_ASSERT_EQUAL(wlb_test_log_field(wide, "|path:"), 0);
+    CU_ASSERT_EQUAL(wlb_test_log_field(back, "|path:"), 2);
+    CU_ASSERT_EQUAL(wlb_test_log_field(back, "|returned:"), 1);
+    CU_ASSERT_EQUAL(wlb_test_log_field(back, "|warmup:"), 1);
+    CU_ASSERT_EQUAL(wlb_test_log_field(back, "|pins:"), 0);
+    CU_ASSERT_EQUAL(wlb_test_log_field(wide, "|pins:"),
+                    wlb_test_log_field(debug->lines[2], "|active:"));
+    CU_ASSERT(wlb_test_log_field(wide, "|over:") > 0);
+    CU_ASSERT(wlb_test_log_field(wide, "|goodput:") > 0);
+
+    free(debug);
+    free(info);
 }
 
 /* One flow on the wide path: the narrow path returns, carries the flow
@@ -1316,8 +1467,7 @@ xqc_test_wlb_blackholed_path_does_not_stall_rounds(void)
     /* Blackholed: still ACTIVE with no socket error, only consecutive PTOs.
      * This is the LAN-relay failure mode -- the phone stops forwarding while
      * the path itself looks alive. */
-    /* Mirrors WLB_PTO_EVICT_THRESH, which is private to the scheduler. */
-    relay->path_send_ctl->ctl_pto_count = 3;
+    relay->path_send_ctl->ctl_pto_count = XQC_PATH_SILENT_PTO_COUNT;
 
     for (int i = 0; i < 32; i++) {
         uint64_t selected = wlb_test_invoke_unpinned(&f);
@@ -1389,7 +1539,7 @@ xqc_test_wlb_unpinned_blackhole_refreshes_topology(void)
  * A path that silently stops delivering while datagrams keep going out on it
  * never gets a PTO: every ack-eliciting packet sent restarts the timer
  * (RFC 9002 Section 6.2.1), so ctl_pto_count stays 0. WLB evicts it once
- * those sends have hidden WLB_PTO_EVICT_THRESH (3) PTO expiries, the third
+ * those sends have hidden XQC_PATH_SILENT_PTO_COUNT (3) PTO expiries, the third
  * coming 7 PTOs after the last progress.
  */
 static xqc_usec_t
@@ -1555,6 +1705,157 @@ xqc_test_wlb_all_paths_silent_recover_on_ack(void)
     CU_ASSERT_EQUAL(wlb_test_invoke_control(&f), 1);
     CU_ASSERT_EQUAL(wlb_test_invoke(&f, UINT32_MAX), 1);
     CU_ASSERT_EQUAL(wlb_test_invoke(&f, 0x1234), 1);
+
+    wlb_test_teardown(&f);
+}
+
+/*
+ * One packet without a flow hash, as handshake, control and close packets
+ * are: the path_id selected, or UINT64_MAX, with *blocked set when the
+ * packet waits for a cwnd.
+ */
+static uint64_t
+wlb_test_invoke_frames(wlb_test_fixture_t *f, xqc_frame_type_bit_t types,
+                       xqc_bool_t *blocked)
+{
+    xqc_packet_out_t po;
+    wlb_test_make_packet_out(&po, 0);
+    po.po_frame_types = types;
+    *blocked = XQC_FALSE;
+    xqc_path_ctx_t *p = xqc_wlb_scheduler_cb.xqc_scheduler_get_path(
+        f->scheduler, &f->conn, &po,
+        /* check_cwnd */ 1, /* reinject */ 0, blocked);
+    return p ? p->path_id : UINT64_MAX;
+}
+
+/*
+ * During the handshake a client's PTO count only grows until the server has
+ * acknowledged a Handshake packet (RFC 9002 Appendices A.7 and A.8). Past
+ * XQC_PATH_SILENT_PTO_COUNT, its only path still takes the handshake and its
+ * ACKs, within its cwnd, instead of holding them until a backed-off PTO.
+ */
+void
+xqc_test_wlb_handshake_keeps_its_only_path(void)
+{
+    wlb_test_fixture_t f;
+    xqc_bool_t         blocked;
+    uint64_t           sel;
+    wlb_test_setup(&f);
+
+    xqc_path_ctx_t *initial = wlb_test_add_path(&f, 0, 25000, 64 * 1024, 0);
+    CU_ASSERT_PTR_NOT_NULL_FATAL(initial);
+    f.conn.conn_state = XQC_CONN_STATE_CLIENT_INITIAL_RECVD;
+    /* XQC_PATH_SILENT_PTO_COUNT. */
+    initial->path_send_ctl->ctl_pto_count = 3;
+
+    sel = wlb_test_invoke_frames(&f, XQC_FRAME_BIT_CRYPTO, &blocked);
+    CU_ASSERT_EQUAL(sel, 0);
+    CU_ASSERT_FALSE(blocked);
+    sel = wlb_test_invoke_frames(&f, XQC_FRAME_BIT_ACK, &blocked);
+    CU_ASSERT_EQUAL(sel, 0);
+    CU_ASSERT_FALSE(blocked);
+
+    initial->path_send_ctl->ctl_bytes_in_flight = 64 * 1024;
+    sel = wlb_test_invoke_frames(&f, XQC_FRAME_BIT_CRYPTO, &blocked);
+    CU_ASSERT_EQUAL(sel, UINT64_MAX);
+    CU_ASSERT_TRUE(blocked);
+
+    wlb_test_teardown(&f);
+}
+
+/*
+ * Before the handshake is confirmed, a path below the threshold keeps the
+ * handshake and STREAM data off a blackholed path also while its cwnd is
+ * full: they wait for that window instead of taking the blackholed path,
+ * which has room and the lower srtt.
+ */
+void
+xqc_test_wlb_handshake_waits_for_live_path(void)
+{
+    wlb_test_fixture_t f;
+    xqc_bool_t         blocked;
+    uint64_t           sel;
+    wlb_test_setup(&f);
+
+    xqc_path_ctx_t *dead = wlb_test_add_path(&f, 0, 10000, 64 * 1024, 0);
+    xqc_path_ctx_t *live = wlb_test_add_path(&f, 1, 50000, 64 * 1024, 0);
+    CU_ASSERT_PTR_NOT_NULL_FATAL(dead);
+    CU_ASSERT_PTR_NOT_NULL_FATAL(live);
+    f.conn.conn_state = XQC_CONN_STATE_CLIENT_INITIAL_RECVD;
+    dead->path_send_ctl->ctl_pto_count = 3;
+    live->path_send_ctl->ctl_bytes_in_flight = 64 * 1024;
+
+    sel = wlb_test_invoke_frames(&f, XQC_FRAME_BIT_CRYPTO, &blocked);
+    CU_ASSERT_EQUAL(sel, UINT64_MAX);
+    CU_ASSERT_TRUE(blocked);
+    sel = wlb_test_invoke_frames(&f, XQC_FRAME_BIT_STREAM, &blocked);
+    CU_ASSERT_EQUAL(sel, UINT64_MAX);
+    CU_ASSERT_TRUE(blocked);
+
+    live->path_send_ctl->ctl_bytes_in_flight = 0;
+    sel = wlb_test_invoke_frames(&f, XQC_FRAME_BIT_CRYPTO, &blocked);
+    CU_ASSERT_EQUAL(sel, 1);
+    CU_ASSERT_FALSE(blocked);
+    sel = wlb_test_invoke_frames(&f, XQC_FRAME_BIT_STREAM, &blocked);
+    CU_ASSERT_EQUAL(sel, 1);
+    CU_ASSERT_FALSE(blocked);
+
+    wlb_test_teardown(&f);
+}
+
+/*
+ * A closing connection has stopped its loss detection timers, so nothing
+ * probes a blackholed path back: with every path blackholed, its
+ * CONNECTION_CLOSE still goes out, on the path MinRTT prefers, instead of
+ * waiting for the idle timeout.
+ */
+void
+xqc_test_wlb_closing_sends_on_evicted_path(void)
+{
+    wlb_test_fixture_t f;
+    xqc_bool_t         blocked;
+    uint64_t           sel;
+    wlb_test_setup(&f);
+
+    xqc_path_ctx_t *slow = wlb_test_add_path(&f, 0, 50000, 64 * 1024, 0);
+    xqc_path_ctx_t *fast = wlb_test_add_path(&f, 1, 10000, 64 * 1024, 0);
+    CU_ASSERT_PTR_NOT_NULL_FATAL(slow);
+    CU_ASSERT_PTR_NOT_NULL_FATAL(fast);
+    f.conn.conn_flag |= XQC_CONN_FLAG_HANDSHAKE_CONFIRMED;
+    f.conn.conn_state = XQC_CONN_STATE_CLOSING;
+    slow->path_send_ctl->ctl_pto_count = 3;
+    fast->path_send_ctl->ctl_pto_count = 3;
+
+    sel = wlb_test_invoke_frames(&f, XQC_FRAME_BIT_CONNECTION_CLOSE, &blocked);
+    CU_ASSERT_EQUAL(sel, 1);
+    CU_ASSERT_FALSE(blocked);
+
+    wlb_test_teardown(&f);
+}
+
+/*
+ * While closing, a path below the threshold still keeps the CONNECTION_CLOSE
+ * off a blackholed path, even one with a lower srtt.
+ */
+void
+xqc_test_wlb_closing_avoids_evicted_path(void)
+{
+    wlb_test_fixture_t f;
+    xqc_bool_t         blocked;
+    uint64_t           sel;
+    wlb_test_setup(&f);
+
+    xqc_path_ctx_t *dead = wlb_test_add_path(&f, 0, 10000, 64 * 1024, 0);
+    xqc_path_ctx_t *live = wlb_test_add_path(&f, 1, 50000, 64 * 1024, 0);
+    CU_ASSERT_PTR_NOT_NULL_FATAL(dead);
+    CU_ASSERT_PTR_NOT_NULL_FATAL(live);
+    f.conn.conn_flag |= XQC_CONN_FLAG_HANDSHAKE_CONFIRMED;
+    f.conn.conn_state = XQC_CONN_STATE_CLOSING;
+    dead->path_send_ctl->ctl_pto_count = 3;
+
+    sel = wlb_test_invoke_frames(&f, XQC_FRAME_BIT_CONNECTION_CLOSE, &blocked);
+    CU_ASSERT_EQUAL(sel, 1);
+    CU_ASSERT_FALSE(blocked);
 
     wlb_test_teardown(&f);
 }
@@ -2426,7 +2727,6 @@ wlb_test_reapply_setup(wlb_test_fixture_t *f, const xqc_scheduler_callback_t *st
     wlb_test_add_path(f, 0, 50000, 1024 * 1024, 0);
     f->conn.create_path_count = 1;
     f->conn.active_path_count = 1;
-    f->paths[0].parent_conn = &f->conn;
 #ifdef XQC_PROTECT_POOL_MEM
     f->conn.conn_pool = xqc_create_pool(4096, XQC_FALSE);
 #else

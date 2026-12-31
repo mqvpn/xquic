@@ -111,7 +111,8 @@ jobs:
       run: ./tests/xqc_sim
 
     - name: Run new seeds
-      if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+      # the fixed seeds fail while xquic has the defects of the README
+      if: ${{ !cancelled() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
       working-directory: build
       env:
         SEEDS: ${{ matrix.nightly_seeds }}

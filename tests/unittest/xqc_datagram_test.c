@@ -17,6 +17,7 @@
 #include "src/transport/xqc_pacing.h"
 #include "src/transport/xqc_multipath.h"
 #include "src/transport/xqc_multipath.h"
+#include "src/transport/xqc_path_health.h"
 #include "src/transport/xqc_send_queue.h"
 #include "src/congestion_control/xqc_cubic.h"
 #include "xqc_common_test.h"
@@ -525,7 +526,7 @@ xqc_test_dgram_time_cap_add_path(xqc_connection_t *conn, uint64_t cwnd_pkts)
 /*
  * The time cap counts the paths that work: two paths of 100 packets per
  * 10 ms take 200 DATAGRAMs at a cap of 10 ms. A frozen path, one with a
- * socket error, and one whose PTO fired XQC_PATH_REQUEUE_PTO_THRESH times in
+ * socket error, and one whose PTO fired XQC_PATH_SILENT_PTO_COUNT times in
  * a row carry no new data, and their estimates date from before they
  * stopped: with one of them, the other path alone takes 100.
  */
@@ -554,7 +555,7 @@ xqc_test_datagram_backlog_time_cap_working_paths(void)
 
     conn = xqc_test_dgram_time_cap_conn(100, 0, 10000);
     path = xqc_test_dgram_time_cap_add_path(conn, 100);
-    path->path_send_ctl->ctl_pto_count = XQC_PATH_REQUEUE_PTO_THRESH;
+    path->path_send_ctl->ctl_pto_count = XQC_PATH_SILENT_PTO_COUNT;
     CU_ASSERT_EQUAL(xqc_test_dgram_writes_until_full(conn, 300), 100);
     xqc_engine_destroy(conn->engine);
 }

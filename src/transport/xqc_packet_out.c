@@ -57,6 +57,7 @@ error:
     xqc_packet_out_t *po, xqc_path_ctx_t **path)
 {
     xqc_bool_t ret = XQC_FALSE;
+    xqc_packet_out_t *origin;
     if (po->po_path_flag) {
 
         if (po->po_path_flag == XQC_PATH_SPECIFIED_BY_ACK
@@ -85,9 +86,12 @@ error:
                 if ((*path == NULL) 
                     || ((*path)->path_state >= XQC_PATH_STATE_CLOSING)) 
                 {
-                    /* if the packet can not be rescheduled and the path is closed, we remove it. */
-                    xqc_send_queue_remove_send(&po->po_list);
-                    xqc_send_queue_insert_free(po, &conn->conn_send_queue->sndq_free_packets, conn->conn_send_queue);
+                    /* if the packet can not be rescheduled and the path is closed, we remove it.
+                     * Nothing acknowledges its original or its other copies either: mark the
+                     * original done, and loss detection releases them. */
+                    origin = po->po_origin ? po->po_origin : po;
+                    origin->po_acked = 1;
+                    xqc_send_queue_maybe_remove_unacked(po, conn->conn_send_queue, NULL);
                 }
                 ret = XQC_TRUE;
             }

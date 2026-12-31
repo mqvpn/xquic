@@ -57,7 +57,7 @@ xqc_sim_server_write_ex(uint64_t path_id, const unsigned char *buf, size_t size,
 {
     if (path_id < XQC_SIM_PATH_MAX) {
         g_sim.addr[path_id].sent += size;
-        xqc_sim_check_amplification(path_id, size);
+        xqc_sim_check_amplification(path_id);
     }
     xqc_sim_net_send(XQC_SIM_SERVER, path_id, buf, size);
     return size;
