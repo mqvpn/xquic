@@ -459,6 +459,10 @@ main(int argc, char *argv[])
                         xqc_test_mp_retire_prior_to_rotation_bounded)
         || !CU_add_test(pSuite, "xqc_test_retire_prior_to_unacked_limit",
                         xqc_test_retire_prior_to_unacked_limit)
+        || !CU_add_test(pSuite, "xqc_test_retire_prior_to_alloc_failure",
+                        xqc_test_retire_prior_to_alloc_failure)
+        || !CU_add_test(pSuite, "xqc_test_mp_retire_prior_to_alloc_failure",
+                        xqc_test_mp_retire_prior_to_alloc_failure)
         || !CU_add_test(pSuite, "xqc_test_cid_abandoned_set_off_list", xqc_test_cid_abandoned_set_off_list)
         || !CU_add_test(pSuite, "xqc_test_cid_abandoned_set_back_on_list", xqc_test_cid_abandoned_set_back_on_list)
         || !CU_add_test(pSuite, "xqc_test_cid_random_retry",

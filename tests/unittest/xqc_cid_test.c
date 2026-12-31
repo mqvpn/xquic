@@ -19,6 +19,7 @@
 #include "src/transport/xqc_utils.h"
 #include "src/common/xqc_str_hash.h"
 #include "src/common/utils/vint/xqc_variable_len_int.h"
+#include "xqc_alloc_fail_test.h"
 
 #define XQC_TEST_CID_1 "xquictestconnid1"
 #define XQC_TEST_CID_2 "xquictestconnid2"
@@ -637,6 +638,111 @@ xqc_test_retire_prior_to_unacked_limit(void)
     CU_ASSERT(conn->conn_err == TRA_CONNECTION_ID_LIMIT_ERROR);
 
     xqc_engine_destroy(conn->engine);
+}
+
+#ifdef XQC_TEST_ALLOC_WRAP
+
+/* more allocations than processing one NEW_CONNECTION_ID frame can make */
+#define XQC_TEST_RPT_ALLOC_RUNS 1000
+
+/*
+ * A connection ID of the peer is forgotten only once the
+ * RETIRE_CONNECTION_ID frame retiring it is acknowledged, so an allocation
+ * that fails while a NEW_CONNECTION_ID frame with an increased Retire Prior
+ * To is processed must leave none of them retired with no frame to send: one
+ * left behind counts toward the limit of RFC 9000 Section 5.1.2 for the life
+ * of the connection, and the rotations of a conforming peer, every earlier
+ * retirement of which has been acknowledged, are then answered with
+ * CONNECTION_ID_LIMIT_ERROR.
+ *
+ * At a limit of 2, each allocation that processing the frame replacing a full
+ * set makes fails in turn. The peer then rotates its connection ID, has the
+ * frames acknowledged, fills the set again and replaces it: no connection ID
+ * stays retired, one is stored, and the connection has no error. The sweep
+ * ends with a run in which nothing fails.
+ */
+static void
+xqc_test_rpt_alloc_failure(xqc_bool_t mp, uint64_t path_id, uint64_t first)
+{
+    long              n;
+    int               failed;
+    uint64_t          frame_bit;
+    xqc_connection_t *conn;
+
+    frame_bit = mp ? XQC_FRAME_BIT_MP_RETIRE_CONNECTION_ID
+                   : XQC_FRAME_BIT_RETIRE_CONNECTION_ID;
+
+    for (n = 1; n < XQC_TEST_RPT_ALLOC_RUNS; n++) {
+        conn = test_engine_connect();
+        CU_ASSERT_FATAL(conn != NULL);
+        conn->local_settings.active_connection_id_limit = 2;
+        if (mp) {
+            conn->enable_multipath = XQC_CONN_MP_ENABLED;
+            conn->conn_settings.multipath_version = XQC_MULTIPATH_3E;
+            conn->local_max_path_id = path_id;
+            conn->remote_max_path_id = path_id;
+            conn->curr_max_path_id = path_id;
+            CU_ASSERT_FATAL(xqc_conn_add_path_cid_sets(conn, path_id, path_id)
+                            == XQC_OK);
+        }
+
+        CU_ASSERT(xqc_test_rpt_new_cid(conn, mp, path_id, first, 0) == XQC_OK);
+        CU_ASSERT(xqc_test_rpt_new_cid(conn, mp, path_id, first + 1, 0)
+                  == XQC_OK);
+
+        /* the frame may fail: what matters is what it leaves behind */
+        xqc_test_af_arm(n);
+        xqc_test_rpt_new_cid(conn, mp, path_id, first + 2, first + 2);
+        failed = xqc_test_af_disarm();
+
+        /*
+         * the new Retire Prior To is recorded only once every frame retiring
+         * the connection IDs below it is queued
+         */
+        CU_ASSERT(xqc_cid_set_get_largest_seq_or_rpt(&conn->dcid_set, path_id)
+                      == 0
+                  || xqc_test_count_packets_with_frame(conn, frame_bit) > 0);
+
+        CU_ASSERT(xqc_test_rpt_new_cid(conn, mp, path_id, first + 3, first + 3)
+                  == XQC_OK);
+        xqc_test_rpt_ack_retire_frames(conn);
+        CU_ASSERT(xqc_test_rpt_new_cid(conn, mp, path_id, first + 4, 0)
+                  == XQC_OK);
+        CU_ASSERT(xqc_test_rpt_new_cid(conn, mp, path_id, first + 5, first + 5)
+                  == XQC_OK);
+        xqc_test_rpt_ack_retire_frames(conn);
+
+        CU_ASSERT(conn->conn_err == 0);
+        CU_ASSERT(xqc_cid_set_get_retired_cnt(&conn->dcid_set, path_id) == 0);
+        CU_ASSERT(xqc_test_rpt_stored(&conn->dcid_set, path_id) == 1);
+
+        xqc_engine_destroy(conn->engine);
+        if (!failed) {
+            /* nothing failed: the sweep has reached past the last allocation */
+            break;
+        }
+    }
+    CU_ASSERT(n > 1);
+    CU_ASSERT(n < XQC_TEST_RPT_ALLOC_RUNS);
+}
+
+#endif
+
+void
+xqc_test_retire_prior_to_alloc_failure(void)
+{
+#ifdef XQC_TEST_ALLOC_WRAP
+    xqc_test_rpt_alloc_failure(XQC_FALSE, XQC_INITIAL_PATH_ID, 1);
+#endif
+}
+
+/* the same with PATH_NEW_CONNECTION_ID frames, on path ID 1 */
+void
+xqc_test_mp_retire_prior_to_alloc_failure(void)
+{
+#ifdef XQC_TEST_ALLOC_WRAP
+    xqc_test_rpt_alloc_failure(XQC_TRUE, 1, 0);
+#endif
 }
 
 /*

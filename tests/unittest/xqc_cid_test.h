@@ -48,6 +48,15 @@ void xqc_test_mp_retire_prior_to_rotation_bounded(void);
 
 void xqc_test_retire_prior_to_unacked_limit(void);
 
+/*
+ * an allocation that fails while a NEW_CONNECTION_ID frame with an increased
+ * Retire Prior To is processed leaves no connection ID retired without a
+ * RETIRE_CONNECTION_ID frame to send
+ */
+void xqc_test_retire_prior_to_alloc_failure(void);
+
+void xqc_test_mp_retire_prior_to_alloc_failure(void);
+
 /* an abandoned path ID's CIDs leave cid_set_list but stay findable */
 void xqc_test_cid_abandoned_set_off_list(void);
 
