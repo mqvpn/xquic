@@ -3471,3 +3471,170 @@ xqc_test_h3bb_paused_stays_unread_until_low_water(void)
 
     h3bb_teardown(&fx);
 }
+
+/* the indexed :status fields 103 and 200, and a literal 101 */
+static const uint8_t h3bb_status_103[] = {0x01, 0x03, 0x00, 0x00, 0xD8};
+static const uint8_t h3bb_status_200[] = {0x01, 0x03, 0x00, 0x00, 0xD9};
+static const uint8_t h3bb_blocked_status_101[]
+    = {0x01, 0x09, 0x02, 0x00, 0x5F, 0x09, 0x03, '1', '0', '1', 0x80};
+
+static void
+h3bb_assert_rejected_and_drained(h3bb_fx_t *fx, int i)
+{
+    xqc_stream_t *stream = fx->req[i].stream;
+
+    CU_ASSERT_EQUAL(stream->stream_err, H3_MESSAGE_ERROR);
+    CU_ASSERT_EQUAL(fx->conn->conn_err, 0);
+    CU_ASSERT_EQUAL(stream->stream_state_recv, XQC_RECV_STREAM_ST_DATA_READ);
+    CU_ASSERT_EQUAL(fx->conn->conn_flow_ctl.fc_data_read,
+                    fx->conn->conn_flow_ctl.fc_data_recved);
+}
+
+void
+xqc_test_h3bb_malformed_paused_drained(void)
+{
+    h3bb_fx_t fx;
+    uint8_t   buf[128] = {0x00, 0x40, 0x64};
+    int       i, turn;
+
+    /* rejected on unblocking, with the read paused */
+    i = h3bb_open_request(&fx, H3BB_LIMIT);
+    h3bb_blocked_limits_off(&fx);
+    h3bb_feed(&fx, i, h3bb_blocked_status_101, sizeof(h3bb_blocked_status_101),
+              0);
+    h3bb_feed_data(&fx, i, 4 * H3BB_LIMIT, H3BB_CHUNK, 1);
+    h3bb_turn(&fx);
+    CU_ASSERT(fx.req[i].h3s->flags & XQC_HTTP3_STREAM_FLAG_BODY_BUF_PAUSED);
+    h3bb_feed_encoder(&fx, h3bb_first_insert, sizeof(h3bb_first_insert));
+    for (turn = 0; turn < 20; turn++) {
+        h3bb_turn(&fx);
+    }
+    h3bb_assert_rejected_and_drained(&fx, i);
+    CU_ASSERT_EQUAL(fx.req[i].n_read_notify, 0);
+    h3bb_teardown(&fx);
+
+    /* rejected in the read that takes the unread body over the limit */
+    i = h3bb_open_request(&fx, H3BB_LIMIT);
+    h3bb_feed(&fx, i, h3bb_status_200, sizeof(h3bb_status_200), 0);
+    h3bb_feed_data(&fx, i, H3BB_LIMIT - 50, H3BB_CHUNK, 0);
+    h3bb_turn(&fx);
+    memcpy(buf + 103, h3bb_status_103, sizeof(h3bb_status_103));
+    h3bb_feed(&fx, i, buf, 103 + sizeof(h3bb_status_103), 0);
+    h3bb_turn(&fx);
+    CU_ASSERT(fx.req[i].h3r->body_buf_bytes >= H3BB_LIMIT);
+    h3bb_feed_data(&fx, i, 4 * H3BB_LIMIT, H3BB_CHUNK, 1);
+    for (turn = 0; turn < 20; turn++) {
+        h3bb_turn(&fx);
+    }
+    h3bb_assert_rejected_and_drained(&fx, i);
+    h3bb_teardown(&fx);
+}
+
+void
+xqc_test_h3bb_malformed_body_without_fin(void)
+{
+    static const uint8_t body[] = {0x00, 0x02, 'h', 'i'};
+    h3bb_fx_t            fx;
+    uint8_t              buf[16];
+    uint8_t              fin = 0;
+    int                  i = h3bb_open_request(&fx, H3BB_LIMIT);
+
+    /* the application reads the body only after the message was rejected */
+    h3bb_feed(&fx, i, h3bb_status_200, sizeof(h3bb_status_200), 0);
+    h3bb_feed(&fx, i, body, sizeof(body), 0);
+    h3bb_feed(&fx, i, h3bb_status_103, sizeof(h3bb_status_103), 0);
+    h3bb_turn(&fx);
+    h3bb_feed(&fx, i, NULL, 0, 1);
+    h3bb_turn(&fx);
+    h3bb_assert_rejected_and_drained(&fx, i);
+    CU_ASSERT_EQUAL(
+        xqc_h3_request_recv_body(fx.req[i].h3r, buf, sizeof(buf), &fin), 2);
+    CU_ASSERT_EQUAL(fin, 0);
+    h3bb_teardown(&fx);
+}
+
+static int h3bb_empty_fins;
+
+static int
+h3bb_count_empty_fin(xqc_h3_request_t *h3r, xqc_request_notify_flag_t flag,
+                     void *user_data)
+{
+    uint8_t fin = 0;
+
+    if (flag & XQC_REQ_NOTIFY_READ_HEADER) {
+        xqc_h3_request_recv_headers(h3r, &fin);
+        CU_ASSERT_EQUAL(fin, 0);
+    }
+    h3bb_empty_fins += !!(flag & XQC_REQ_NOTIFY_READ_EMPTY_FIN);
+    return 0;
+}
+
+/* RFC 9114 Section 9: an unknown frame does not hide the end of the stream */
+void
+xqc_test_h3bb_fin_with_unknown_frame(void)
+{
+    static const uint8_t unknown[] = {0x21, 0x02, 0x01, 0x01};
+    h3bb_fx_t            fx;
+    uint8_t              buf[16];
+    uint8_t              fin = 0;
+    int                  i;
+
+    for (int interim = 0; interim < 2; interim++) {
+        i = h3bb_open_request(&fx, H3BB_LIMIT);
+        fx.h3c->h3_request_callbacks.h3_request_read_notify
+            = h3bb_count_empty_fin;
+        h3bb_empty_fins = 0;
+        h3bb_feed(&fx, i, interim ? h3bb_status_103 : h3bb_status_200, 5, 0);
+        h3bb_feed(&fx, i, unknown, sizeof(unknown), 1);
+        h3bb_turn(&fx);
+
+        CU_ASSERT_EQUAL(fx.conn->conn_err, 0);
+        CU_ASSERT_EQUAL(fx.req[i].stream->stream_err,
+                        interim ? H3_MESSAGE_ERROR : 0);
+        CU_ASSERT_EQUAL(h3bb_empty_fins, !interim);
+        h3bb_teardown(&fx);
+    }
+
+    /* after content, in the replay of a blocked stream */
+    i = h3bb_open_request(&fx, H3BB_LIMIT);
+    fx.h3c->h3_request_callbacks.h3_request_read_notify = h3bb_count_empty_fin;
+    h3bb_empty_fins = 0;
+    h3bb_feed(&fx, i, h3bb_blocked_headers, sizeof(h3bb_blocked_headers), 0);
+    h3bb_feed_data(&fx, i, 10, 10, 0);
+    h3bb_feed(&fx, i, unknown, sizeof(unknown), 1);
+    h3bb_turn(&fx);
+    h3bb_feed_encoder(&fx, h3bb_first_insert, sizeof(h3bb_first_insert));
+    h3bb_turn(&fx);
+    CU_ASSERT_EQUAL(h3bb_empty_fins, 0);
+    CU_ASSERT_EQUAL(
+        xqc_h3_request_recv_body(fx.req[i].h3r, buf, sizeof(buf), &fin), 10);
+    CU_ASSERT_EQUAL(fin, 1);
+    h3bb_teardown(&fx);
+}
+
+void
+xqc_test_h3bb_malformed_closed_cancels(void)
+{
+    h3bb_fx_t fx;
+    uint64_t  written[2];
+    int       i;
+
+    for (int closed = 0; closed < 2; closed++) {
+        i = h3bb_open_request(&fx, H3BB_LIMIT);
+        h3bb_blocked_limits_off(&fx);
+        h3bb_feed(&fx, i, h3bb_blocked_status_101,
+                  sizeof(h3bb_blocked_status_101), 1);
+        h3bb_turn(&fx);
+        if (closed) {
+            h3bb_detach_closed_transport(&fx, i);
+        }
+        written[closed] = h3bb_dec_bytes(&fx);
+        h3bb_feed_encoder(&fx, h3bb_first_insert, sizeof(h3bb_first_insert));
+        h3bb_turn(&fx);
+        written[closed] = h3bb_dec_bytes(&fx) - written[closed];
+        CU_ASSERT_EQUAL(fx.req[i].n_close_notify, closed);
+        h3bb_teardown(&fx);
+    }
+    CU_ASSERT(written[0] > 1);
+    CU_ASSERT_EQUAL(written[1], written[0]);
+}

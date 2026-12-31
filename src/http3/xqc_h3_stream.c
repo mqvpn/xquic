@@ -1312,6 +1312,20 @@ xqc_h3_stream_process_request(xqc_h3_stream_t *h3s, unsigned char *data, size_t 
         }
     }
 
+    /* the stream ends with a frame that is no part of the message */
+    if (fin_flag && !h3s->h3r->fin_flag && pctx->state == XQC_H3_FRM_STATE_TYPE)
+    {
+        if (!xqc_list_empty(&h3s->h3r->body_buf)) {
+            h3s->h3r->fin_flag = fin_flag;
+
+        } else {
+            ret = xqc_h3_request_on_recv_empty_fin(h3s->h3r);
+            if (ret < 0) {
+                return ret;
+            }
+        }
+    }
+
     return processed;
 }
 
@@ -1770,7 +1784,15 @@ xqc_h3_stream_reject_message(xqc_h3_stream_t *h3s)
         xqc_qpack_notify_stream_cancel(h3s->qpack, h3s->stream_id);
     }
 
+    if (h3s->stream == NULL) {
+        return;
+    }
+
     xqc_stream_close_with_error(h3s->stream, H3_MESSAGE_ERROR);
+
+    if (h3s->flags & XQC_HTTP3_STREAM_FLAG_BODY_BUF_PAUSED) {
+        xqc_h3_stream_body_buf_resume(h3s);
+    }
 }
 
 xqc_int_t
@@ -2032,7 +2054,9 @@ xqc_h3_stream_body_buf_can_pause(xqc_h3_stream_t *h3s)
         return XQC_FALSE;
     }
 
-    return !(h3s->flags & XQC_HTTP3_STREAM_FLAG_READ_EOF);
+    return !(
+        h3s->flags
+        & (XQC_HTTP3_STREAM_FLAG_READ_EOF | XQC_HTTP3_STREAM_FLAG_MALFORMED));
 }
 
 /*
@@ -2248,7 +2272,7 @@ xqc_h3_stream_process_data(xqc_stream_t *stream, xqc_h3_stream_t *h3s, xqc_bool_
 
     } while (read == buff_size && !*fin);
 
-    if (*fin) {
+    if (*fin && !(h3s->flags & XQC_HTTP3_STREAM_FLAG_MALFORMED)) {
         if (h3s->type == XQC_H3_STREAM_TYPE_REQUEST) {
             h3s->h3r->fin_flag = *fin;
 
@@ -2316,8 +2340,8 @@ xqc_h3_stream_process_blocked_stream(xqc_h3_stream_t *h3s)
                 }
                 xqc_list_buf_list_free(&h3s->blocked_buf);
 
+                xqc_h3_stream_reject_message(h3s);
                 if (h3s->stream != NULL) {
-                    xqc_h3_stream_reject_message(h3s);
                     h3s->ref_cnt--;
                     return XQC_OK;
                 }

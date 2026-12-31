@@ -2439,6 +2439,14 @@ main(int argc, char *argv[])
         || !CU_add_test(pSuite, "xqc_test_h3bb_replay_keeps_block_when_blocked_again", xqc_test_h3bb_replay_keeps_block_when_blocked_again)
         || !CU_add_test(pSuite, "xqc_test_h3bb_body_node_freed_when_append_fails", xqc_test_h3bb_body_node_freed_when_append_fails)
         || !CU_add_test(pSuite, "xqc_test_h3bb_paused_stays_unread_until_low_water", xqc_test_h3bb_paused_stays_unread_until_low_water)
+        || !CU_add_test(pSuite, "xqc_test_h3bb_malformed_paused_drained",
+                        xqc_test_h3bb_malformed_paused_drained)
+        || !CU_add_test(pSuite, "xqc_test_h3bb_malformed_body_without_fin",
+                        xqc_test_h3bb_malformed_body_without_fin)
+        || !CU_add_test(pSuite, "xqc_test_h3bb_fin_with_unknown_frame",
+                        xqc_test_h3bb_fin_with_unknown_frame)
+        || !CU_add_test(pSuite, "xqc_test_h3bb_malformed_closed_cancels",
+                        xqc_test_h3bb_malformed_closed_cancels)
         /* ADD TESTS HERE */)
     {
         CU_cleanup_registry();
