@@ -170,6 +170,12 @@ void xqc_test_send_ctl_ack_mp_any_path_frozen_path(void);
 void xqc_test_send_ctl_ack_mp_any_path_live_path(void);
 
 /*
+ * One queued behind a packet that the scheduler placed nowhere still goes
+ * on the path it acknowledges.
+ */
+void xqc_test_send_ctl_ack_mp_any_path_behind_held_packet(void);
+
+/*
  * A transfer that loses its bursts and acknowledgments never ends up with
  * data to send, nothing in flight and no timer armed.
  */

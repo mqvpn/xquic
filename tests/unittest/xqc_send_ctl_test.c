@@ -3675,6 +3675,38 @@ xqc_test_send_ctl_ack_mp_any_path_live_path(void)
 }
 
 /*
+ * The queue of an ACK_MP also holds the packets that the scheduler placed
+ * nowhere, such as the MAX_DATA of a tunnel: those wait for a path, and the
+ * ACK_MP behind them still goes on the path whose packets it acknowledges.
+ */
+void
+xqc_test_send_ctl_ack_mp_any_path_behind_held_packet(void)
+{
+    xqc_test_pair_t  *pair = xqc_test_send_ctl_wlb_ack_any_pair();
+    xqc_connection_t *conn = pair->client.conn;
+    xqc_path_ctx_t   *p0 = conn->conn_initial_path;
+    xqc_path_ctx_t   *p1 = xqc_conn_find_path_by_path_id(conn, 1);
+    xqc_packet_out_t *held, *ack;
+
+    CU_ASSERT_PTR_NOT_NULL_FATAL(p1);
+    p0->path_send_ctl->ctl_pto_count = 3;
+    p1->path_send_ctl->ctl_pto_count = 3;
+
+    held = xqc_test_send_ctl_fresh_packet(conn);
+    xqc_send_queue_move_to_high_pri(&held->po_list, conn->conn_send_queue);
+    ack = xqc_test_send_ctl_ack_mp_packet(conn, p1);
+    xqc_conn_schedule_packets_to_paths(conn);
+
+    CU_ASSERT(xqc_test_send_ctl_on_list(
+        &conn->conn_send_queue->sndq_send_packets_high_pri, held));
+    CU_ASSERT(
+        xqc_test_send_ctl_scheduled_on(p1, XQC_SEND_TYPE_NORMAL_HIGH_PRI, ack));
+    CU_ASSERT(ack->po_path_id == p1->path_id);
+
+    xqc_test_pair_destroy(pair);
+}
+
+/*
  * The lossy transfer: each burst that the client writes is lost whole with
  * the probability below (per mille), as test_client drops a whole sendmmsg
  * batch with -x 20 and -d, and each datagram of the server on its own.

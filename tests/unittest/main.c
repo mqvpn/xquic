@@ -1887,6 +1887,9 @@ main(int argc, char *argv[])
                         xqc_test_send_ctl_ack_mp_any_path_frozen_path)
         || !CU_add_test(pSuite, "xqc_test_send_ctl_ack_mp_any_path_live_path",
                         xqc_test_send_ctl_ack_mp_any_path_live_path)
+        || !CU_add_test(pSuite,
+                        "xqc_test_send_ctl_ack_mp_any_path_behind_held_packet",
+                        xqc_test_send_ctl_ack_mp_any_path_behind_held_packet)
         /* RFC 9000 14.4: no congestion reaction to a lost PMTU probe */
         || !CU_add_test(pSuite,
                         "xqc_test_send_ctl_lost_pmtud_probe_no_cc_reaction",

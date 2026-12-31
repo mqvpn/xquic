@@ -2316,9 +2316,13 @@ xqc_conn_schedule_packets(xqc_connection_t *conn,  xqc_list_head_t *head,
                     path->path_id, path->path_state, xqc_frame_type_2_str(conn->engine, packet_out->po_frame_types),
                     packet_out->po_stream_id, packet_out->po_stream_offset);
 
-        /* no path would take it: only packets bound to a path still go */
+        /* no path would take it: only packets bound to a path, and an
+         * ACK_MP on the path it acknowledges, still go */
         } else if (no_path) {
-            continue;
+            path = xqc_conn_ack_mp_own_path(conn, packet_out);
+            if (path == NULL) {
+                continue;
+            }
 
         /* 2. schedule packet multipath */
         } else {
