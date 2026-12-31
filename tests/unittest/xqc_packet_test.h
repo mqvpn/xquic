@@ -15,6 +15,7 @@ void xqc_test_packet_out_remained_size(void);
 void xqc_test_packet_out_copy_buffer_fields(void);
 void xqc_test_packet_encrypt_hp_sample_boundary();
 void xqc_test_empty_pkt();
+void xqc_test_client_hsk_probe_skips_scheduler(void);
 void xqc_test_ack_server_hello_carries_ack(void);
 void xqc_test_ack_finished_carries_hsk_ack(void);
 void xqc_test_ack_full_crypto_packet_unchanged(void);

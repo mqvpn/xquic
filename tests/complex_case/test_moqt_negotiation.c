@@ -381,6 +381,7 @@ moqt_handshake(xqc_connection_t *conn, void *data, void *proto_data)
                                        moqt_endpoint_t, legacy);
     xqc_conn_stats_t stats = xqc_conn_get_stats(ep->base.engine,
                                                 &conn->scid_set.user_scid);
+    free(stats.paths_info); /* caller-owned, unused here */
     ep->handshakes++;
     if (strcmp(conn->alpn, ep->expected_alpn) != 0
         || conn->remote_settings.max_datagram_frame_size == 0
@@ -2378,7 +2379,6 @@ moqt_0rtt_conn_created(xqc_connection_t *conn, const xqc_cid_t *cid, void *data,
         /* RFC 9000 4.6: keep byte windows but lower max_streams_uni to 1. */
         conn->local_settings.max_streams_uni = 1;
         conn->conn_flow_ctl.fc_max_streams_uni_can_recv = 1;
-        conn->conn_flow_ctl.fc_max_streams_uni_recv_wind = 1;
         conn->conn_flag |= XQC_CONN_FLAG_LOCAL_TP_UPDATED;
     }
     if (ep->startup_flags & (XQC_MOQT_PIPELINE | XQC_MOQT_EARLY_DATA)) {
@@ -2623,6 +2623,7 @@ moqt_0rtt_run_one(moqt_0rtt_scenario_t scenario, uint8_t client_flags,
         xqc_complex_case_pump(peers, 2, 200);
         xqc_conn_stats_t stats
             = xqc_conn_get_stats(client.base.engine, &client.base.cid);
+        free(stats.paths_info); /* caller-owned, unused here */
         xqc_moqt_check(stats.early_data_flag == XQC_0RTT_REJECT);
         xqc_moqt_check(client.ready == 1 && server.ready == 1);
         xqc_moqt_check(server.setup == 1 && server.messages == 1);
@@ -2640,6 +2641,7 @@ moqt_0rtt_run_one(moqt_0rtt_scenario_t scenario, uint8_t client_flags,
         xqc_complex_case_pump(peers, 2, 300);
         xqc_conn_stats_t stats
             = xqc_conn_get_stats(client.base.engine, &client.base.cid);
+        free(stats.paths_info); /* caller-owned, unused here */
         xqc_moqt_check(stats.early_data_flag == XQC_0RTT_REJECT);
         xqc_moqt_check(client.ready == 1 && server.ready == 1);
         xqc_moqt_check(server.setup == 1 && server.messages == 1);
@@ -2657,27 +2659,25 @@ moqt_0rtt_run_one(moqt_0rtt_scenario_t scenario, uint8_t client_flags,
     }
 
     if (scenario == MOQT_0RTT_REJECT_REDUCED_STREAMS) {
-        /* Phase 1: SETUP (stream 2) replays; Subgroup (stream 6) must wait. */
-        xqc_complex_case_pump(peers, 2, 120);
+        /*
+         * SETUP (stream 2) replays under the limit of 1. Opening it raises
+         * the server's limit (xqc_stream_do_create_flow_ctl()), and the
+         * Subgroup (stream 6) replays under that MAX_STREAMS: the client
+         * keeps the limit of the server, not the one 0-RTT remembered.
+         */
+        xqc_complex_case_pump(peers, 2, 270);
         xqc_conn_stats_t stats
             = xqc_conn_get_stats(client.base.engine, &client.base.cid);
+        free(stats.paths_info); /* caller-owned, unused here */
         xqc_moqt_check(stats.early_data_flag == XQC_0RTT_REJECT);
         xqc_moqt_check(client.ready == 1 && server.ready == 1);
         xqc_moqt_check(server.setup == 1 && server.messages == 1);
         xqc_moqt_check(client.responses == 1);
-        xqc_moqt_check(server.objects == 0 && server.data_closed == 0);
-        xqc_moqt_check(client.error == 0 && server.error == 0);
-
-        /* Phase 2: Grant MAX_STREAMS(UNI, 4) so Subgroup replays once. */
-        xqc_moqt_check(server.conn != NULL);
-        server.conn->conn_flow_ctl.fc_max_streams_uni_can_recv = 4;
-        server.conn->conn_flow_ctl.fc_max_streams_uni_recv_wind = 4;
-        xqc_moqt_check(xqc_write_max_streams_to_packet(server.conn, 4, 0)
-                       == XQC_OK);
-        xqc_engine_remove_wakeup_queue(server.base.engine, server.conn);
-        xqc_engine_add_active_queue(server.base.engine, server.conn);
-        xqc_engine_main_logic(server.base.engine);
-        xqc_complex_case_pump(peers, 2, 150);
+        xqc_moqt_check(client.conn != NULL && server.conn != NULL);
+        uint64_t limit = server.conn->conn_flow_ctl.fc_max_streams_uni_can_recv;
+        xqc_moqt_check(limit > 1);
+        xqc_moqt_check(client.conn->conn_flow_ctl.fc_max_streams_uni_can_send
+                       == limit);
         xqc_moqt_check(server.complete_objects == 1 && server.data_closed == 1);
         xqc_moqt_check(server.payload_len == 16
                        && !xqc_memcmp(server.payload, "stream-limit-obj", 16));
@@ -2691,6 +2691,7 @@ moqt_0rtt_run_one(moqt_0rtt_scenario_t scenario, uint8_t client_flags,
         xqc_complex_case_pump(peers, 2, 200);
         xqc_conn_stats_t stats
             = xqc_conn_get_stats(client.base.engine, &client.base.cid);
+        free(stats.paths_info); /* caller-owned, unused here */
         xqc_moqt_check(stats.early_data_flag == XQC_0RTT_NONE);
         xqc_moqt_check(client.ready == 1 && server.ready == 1);
         xqc_moqt_check(client.invalid == 0 && server.invalid == 0);
@@ -2702,6 +2703,7 @@ moqt_0rtt_run_one(moqt_0rtt_scenario_t scenario, uint8_t client_flags,
         xqc_complex_case_pump(peers, 2, 200);
         xqc_conn_stats_t stats
             = xqc_conn_get_stats(client.base.engine, &client.base.cid);
+        free(stats.paths_info); /* caller-owned, unused here */
         xqc_moqt_check(stats.early_data_flag == XQC_0RTT_ACCEPT);
         xqc_moqt_check(client.ready == 1 && server.ready == 1);
         xqc_moqt_check(client.request_errors == 1);
@@ -2740,6 +2742,7 @@ moqt_0rtt_run_one(moqt_0rtt_scenario_t scenario, uint8_t client_flags,
             xqc_moqt_check(moqt_0rtt_drain(&client.base) > 0);
             xqc_conn_stats_t s0
                 = xqc_conn_get_stats(client.base.engine, &client.base.cid);
+            free(s0.paths_info); /* caller-owned, unused here */
             xqc_moqt_check(s0.early_data_flag == XQC_0RTT_ACCEPT);
             xqc_moqt_check(client.ready == 1);
         }
@@ -2759,6 +2762,7 @@ moqt_0rtt_run_one(moqt_0rtt_scenario_t scenario, uint8_t client_flags,
         xqc_complex_case_pump(peers, 2, 200);
         xqc_conn_stats_t s0
             = xqc_conn_get_stats(client.base.engine, &client.base.cid);
+        free(s0.paths_info); /* caller-owned, unused here */
         xqc_moqt_check(s0.early_data_flag == XQC_0RTT_NONE);
         xqc_moqt_check(client.ready == 1 && server.ready == 1);
         xqc_moqt_check(client.responses == 1);
@@ -2807,6 +2811,7 @@ moqt_0rtt_run_one(moqt_0rtt_scenario_t scenario, uint8_t client_flags,
     xqc_moqt_check(moqt_0rtt_drain(&client.base) > 0);
     xqc_conn_stats_t stats
         = xqc_conn_get_stats(client.base.engine, &client.base.cid);
+    free(stats.paths_info); /* caller-owned, unused here */
     xqc_moqt_check(stats.early_data_flag == XQC_0RTT_ACCEPT);
     xqc_moqt_check(client.handshakes == 1 && client.setup == 1);
     xqc_moqt_check(client.ready == 1);

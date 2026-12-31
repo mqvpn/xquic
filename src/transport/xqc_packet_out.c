@@ -57,6 +57,7 @@ error:
     xqc_packet_out_t *po, xqc_path_ctx_t **path)
 {
     xqc_bool_t ret = XQC_FALSE;
+    xqc_packet_out_t *origin;
     if (po->po_path_flag) {
 
         if (po->po_path_flag == XQC_PATH_SPECIFIED_BY_ACK
@@ -85,9 +86,12 @@ error:
                 if ((*path == NULL) 
                     || ((*path)->path_state >= XQC_PATH_STATE_CLOSING)) 
                 {
-                    /* if the packet can not be rescheduled and the path is closed, we remove it. */
-                    xqc_send_queue_remove_send(&po->po_list);
-                    xqc_send_queue_insert_free(po, &conn->conn_send_queue->sndq_free_packets, conn->conn_send_queue);
+                    /* if the packet can not be rescheduled and the path is closed, we remove it.
+                     * Nothing acknowledges its original or its other copies either: mark the
+                     * original done, and loss detection releases them. */
+                    origin = po->po_origin ? po->po_origin : po;
+                    origin->po_acked = 1;
+                    xqc_send_queue_maybe_remove_unacked(po, conn->conn_send_queue, NULL);
                 }
                 ret = XQC_TRUE;
             }
@@ -882,7 +886,8 @@ error:
 
 
 static int
-xqc_write_pmtud_ping(xqc_path_ctx_t *path, size_t probing_size, xqc_pkt_type_t pkt_type,
+xqc_write_pmtud_ping(xqc_path_ctx_t *path,
+    size_t probing_size, xqc_pkt_type_t pkt_type,
     xqc_bool_t probe_list)
 {
     int ret;
@@ -1494,8 +1499,8 @@ xqc_write_stream_frame_to_packet(xqc_connection_t *conn,
     return XQC_OK;
 }
 
-int
-xqc_write_datagram_frame_to_packet(xqc_connection_t *conn, xqc_pkt_type_t pkt_type,
+int 
+xqc_write_datagram_frame_to_packet(xqc_connection_t *conn, xqc_pkt_type_t pkt_type, 
     const unsigned char *data, size_t data_len, uint64_t *dgram_id, xqc_bool_t use_supplied_dgram_id,
     xqc_data_qos_level_t qos_level, uint64_t path_id, xqc_bool_t pin_to_path)
 {
@@ -1760,9 +1765,9 @@ xqc_write_path_challenge_frame_to_packet(xqc_connection_t *conn,
             xqc_log(conn->log, XQC_LOG_ERROR, "|attach status error|%d|", ret);
 
         } else {
-            xqc_log(conn->log, XQC_LOG_DEBUG,
+            xqc_log(conn->log, XQC_LOG_DEBUG, 
                     "|initial_path_status|status:%d|frames:%s|",
-                    path->app_path_status,
+                    path->app_path_status, 
                     xqc_frame_type_2_str(conn->engine, packet_out->po_frame_types));
             packet_out->po_used_size += ret;
             xqc_log_event(conn->log, CON_PATH_STATUS_UPDATED, path,

@@ -259,6 +259,7 @@ set(
     TRANSPORT_SOURCES
     "src/transport/xqc_engine.c"
     "src/transport/xqc_conn.c"
+    "src/transport/xqc_conn_pmtud.c"
     "src/transport/xqc_client.c"
     "src/transport/xqc_cid.c"
     "src/transport/xqc_packet_parser.c"
@@ -275,6 +276,7 @@ set(
     "src/transport/xqc_pacing.c"
     "src/transport/xqc_utils.c"
     "src/transport/xqc_multipath.c"
+    "src/transport/xqc_path_health.c"
     "src/transport/xqc_defs.c"
     "src/transport/xqc_transport_params.c"
     "src/transport/xqc_quic_lb.c"
