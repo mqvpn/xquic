@@ -75,13 +75,12 @@ it is fixed, and a `FAIL` line of a run is something else.
 
 The fixed runs have to show each defect of `xqc_sim_shown[]`: when one does not
 appear, they fail, and the change that fixed it also removes its condition.
-`bbr2-pacing` and `wlb-ack-behind` are not in that list, as an unrelated change
-can be enough to hide them: remove them by hand.
+`bbr2-pacing` is not in that list, as an unrelated change can be enough to hide
+it: remove it by hand.
 
 | Defect | What happens |
 | --- | --- |
 | `copy-leak` | A packet that cannot move off a closed path is freed without releasing its original (`xqc_packet_out_on_specific_path()`). The original stays unacknowledged until the connection ends. |
 | `bbr2-pacing` | BBR2 takes a bandwidth of a few bytes per second from a single sample, and the pacing timer then holds the path for up to 30 seconds. A later, higher rate does not shorten the timer. Seed 6 of `blackout` shows it. |
 | `wlb-resume` | With WLB on both ends, one path and `mp_ack_on_any_path`, each end holds back the ACK that the other one waits for, and the connection does not recover after an outage. mqvpn/xquic#216 fixes it. |
-| `wlb-ack-behind` | The same wait as `wlb-resume`, without `mp_ack_on_any_path`: once WLB keeps off every path, a packet that it places nowhere stays first in the queue, and `xqc_conn_schedule_packets()` stops there. The ACKs behind it, which are bound to their path, do not leave either. Seed 27 of `handshake` shows it. |
 | `backup-fec-dead-path` | The `backup_fec` scheduler keeps sending on a path that stopped delivering, and the data of a stream can stay there. |

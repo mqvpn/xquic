@@ -26,8 +26,8 @@
 
 /*
  * The defects that the fixed runs have to show, so that the change that fixes
- * one also removes what xqc_sim_check.c knows about it. bbr2-pacing and
- * wlb-ack-behind are too rare for it: any other change can hide them.
+ * one also removes what xqc_sim_check.c knows about it. bbr2-pacing is too
+ * rare for it: any other change can hide it.
  */
 static const xqc_sim_defect_t xqc_sim_shown[] = {
     XQC_SIM_COPY_LEAK,
@@ -44,6 +44,7 @@ typedef struct {
 } xqc_sim_extra_t;
 
 static const xqc_sim_extra_t xqc_sim_extra[] = {
+    /* WLB kept off every path, and held the ACKs bound to their path */
     {"handshake", 27},
 };
 
