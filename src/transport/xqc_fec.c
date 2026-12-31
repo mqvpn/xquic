@@ -1418,9 +1418,10 @@ xqc_process_src_symbol(xqc_connection_t *conn, uint64_t block_id, uint64_t symbo
         return -XQC_EFEC_SYMBOL_ERROR;
     }
 
-    /* a block that is not after the last finished one is finished too */
+    /* finished: no symbol left, and not after the last finished one */
     if (conn->fec_ctl->fec_max_fin_blk_id >= 0
         && !xqc_if_src_blk_exists(conn->fec_ctl, block_id)
+        && !xqc_if_rpr_blk_exists(conn->fec_ctl, block_id)
         && !xqc_fec_blk_precedes(conn->fec_ctl->fec_max_fin_blk_id, block_id))
     {
         return -XQC_EFEC_TOLERABLE_ERROR;

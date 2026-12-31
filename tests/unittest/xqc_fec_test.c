@@ -787,3 +787,31 @@ xqc_test_fec_block_number_out_of_range(void)
     xqc_engine_destroy(receiver->engine);
 #endif
 }
+
+/* source symbols that arrive after their repair symbol and a later block */
+void
+xqc_test_fec_repair_before_late_source(void)
+{
+#ifdef XQC_ENABLE_XOR
+    uint64_t blocks[] = {0, XQC_BLOCK_MODE_LEN};
+    int      i;
+
+    for (i = 0; i < 2; i++) {
+        xqc_connection_t *receiver
+            = xqc_test_fec_wrap_receiver(XQC_SYMBOL_CACHE_LEN);
+
+        xqc_test_fec_wrap_recv_repair(receiver, blocks[i], 0);
+        xqc_test_fec_wrap_recv_block(receiver, blocks[i] + XQC_BLOCK_MODE_LEN);
+        CU_ASSERT_EQUAL(xqc_test_fec_wrap_recovered(receiver), 0);
+        xqc_test_fec_wrap_recv_source(receiver, blocks[i], 0);
+        xqc_test_fec_wrap_recv_source(receiver, blocks[i], 2);
+        CU_ASSERT_EQUAL(xqc_test_fec_wrap_recovered(receiver), 1);
+
+        /* recovered once: the block is finished now */
+        xqc_test_fec_wrap_recv_lossy_block(receiver, blocks[i]);
+        CU_ASSERT_EQUAL(xqc_test_fec_wrap_recovered(receiver), 1);
+
+        xqc_engine_destroy(receiver->engine);
+    }
+#endif
+}

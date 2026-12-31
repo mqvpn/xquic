@@ -1700,6 +1700,8 @@ main(int argc, char *argv[])
                         xqc_test_fec_block_number_wrap_stale_block)
         || !CU_add_test(pSuite, "xqc_test_fec_block_number_out_of_range",
                         xqc_test_fec_block_number_out_of_range)
+        || !CU_add_test(pSuite, "xqc_test_fec_repair_before_late_source",
+                        xqc_test_fec_repair_before_late_source)
         || !CU_add_test(pSuite, "xqc_test_fec_cc_decoder_symbol_size",
                         xqc_test_fec_cc_decoder_symbol_size)
         || !CU_add_test(pSuite, "xqc_test_fec_cc_decoder_max_symbol_size",
