@@ -4368,14 +4368,6 @@ xqc_test_send_ctl_amplification_short_burst(void)
     xqc_test_clock_stop();
 }
 
-static xqc_usec_t xqc_test_ack_delay_clock;
-
-static xqc_usec_t
-xqc_test_ack_delay_now(void)
-{
-    return xqc_test_ack_delay_clock;
-}
-
 /*
  * The congestion controller gets with each RTT sample the part of it that
  * the peer held the ACK for, as the ACK Delay field reports it (RFC 9000

@@ -1499,8 +1499,8 @@ xqc_test_cc_path_bursts(xqc_test_cc_path_t *p, xqc_usec_t duration,
                         xqc_usec_t period, unsigned burst, xqc_usec_t rtt,
                         xqc_usec_t ack_delay)
 {
-    xqc_packet_number_t largest[XQC_TEST_CC_PATH_ACKS];
-    xqc_usec_t          due[XQC_TEST_CC_PATH_ACKS];
+    xqc_packet_number_t largest[XQC_TEST_CC_PATH_ACKS] = {0};
+    xqc_usec_t          due[XQC_TEST_CC_PATH_ACKS] = {0};
     xqc_usec_t          next = xqc_test_clock_now();
     xqc_usec_t          end = next + duration;
     unsigned            head = 0, tail = 0, i;
