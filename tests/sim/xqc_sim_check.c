@@ -41,7 +41,6 @@ const char *const xqc_sim_check_name[XQC_SIM_CHECK_N] = {
 
 const char *const xqc_sim_defect_name[XQC_SIM_DEFECT_N] = {
     [XQC_SIM_NEW] = "new",
-    [XQC_SIM_COPY_LEAK] = "copy-leak",
     [XQC_SIM_BBR2_PACING] = "bbr2-pacing",
     [XQC_SIM_WLB_RESUME] = "wlb-resume",
     [XQC_SIM_WLB_ACK_BEHIND] = "wlb-ack-behind",
@@ -186,25 +185,6 @@ xqc_sim_on_closed_path(xqc_connection_t *conn, xqc_packet_out_t *po)
 }
 
 /*
- * copy-leak: once a path closes, copies bound to it are gone, but their
- * original still counts them
- */
-static xqc_bool_t
-xqc_sim_copy_leaked(xqc_connection_t *conn, const xqc_sim_po_t *origin)
-{
-    xqc_bool_t       closed = !xqc_list_empty(&conn->conn_closed_paths_list);
-    xqc_list_head_t *pos;
-    xqc_path_ctx_t  *path;
-
-    xqc_list_for_each(pos, &conn->conn_paths_list)
-    {
-        path = xqc_list_entry(pos, xqc_path_ctx_t, path_list);
-        closed |= path->path_state >= XQC_PATH_STATE_CLOSING;
-    }
-    return closed && origin->po->po_origin_ref_cnt > origin->copies;
-}
-
-/*
  * Packets and copies, over all the lists of the connection. The ACK of one
  * copy releases the original and the other copies, so what lies on a closed
  * path may wait for a copy that is elsewhere, but not for none.
@@ -215,7 +195,6 @@ xqc_sim_check_packets(xqc_sim_side_t side, xqc_connection_t *conn)
     xqc_sim_po_t     *origin;
     xqc_packet_out_t *po;
     xqc_bool_t        closed;
-    xqc_sim_defect_t  leak;
     size_t            i;
 
     if (conn->conn_send_queue->sndq_packets_used != g_pos.n) {
@@ -247,16 +226,15 @@ xqc_sim_check_packets(xqc_sim_side_t side, xqc_connection_t *conn)
 
     for (i = 0; i < g_pos.n; i++) {
         po = g_pos.po[i].po;
-        leak = xqc_sim_copy_leaked(conn, &g_pos.po[i]) ? XQC_SIM_COPY_LEAK
-                                                       : XQC_SIM_NEW;
         if (po->po_origin_ref_cnt != g_pos.po[i].copies) {
-            xqc_sim_violation(XQC_SIM_REFCOUNT, leak, side, po->po_path_id,
-                              po->po_origin_ref_cnt, g_pos.po[i].copies);
+            xqc_sim_violation(XQC_SIM_REFCOUNT, XQC_SIM_NEW, side,
+                              po->po_path_id, po->po_origin_ref_cnt,
+                              g_pos.po[i].copies);
         }
 
         if (po->po_origin == NULL && !g_pos.po[i].pending) {
-            xqc_sim_violation(XQC_SIM_CLOSED_PATH, leak, side, po->po_path_id,
-                              1, 0);
+            xqc_sim_violation(XQC_SIM_CLOSED_PATH, XQC_SIM_NEW, side,
+                              po->po_path_id, 1, 0);
         }
     }
 }
