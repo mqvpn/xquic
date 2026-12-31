@@ -1578,8 +1578,8 @@ xqc_send_retired_dcids(xqc_connection_t *conn, uint64_t path_id, uint64_t from,
 {
     xqc_int_t            ret;
     uint64_t             seq_num;
-    xqc_cid_inner_t     *inner_cid;
-    xqc_list_head_t     *pos, *next;
+    xqc_cid_inner_t *inner_cid;
+    xqc_list_head_t *pos, *next;
     xqc_cid_set_inner_t *inner_set;
 
     inner_set = xqc_get_path_cid_set(&conn->dcid_set, path_id);
