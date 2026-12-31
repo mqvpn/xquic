@@ -111,6 +111,7 @@ printf_null(const char *format, ...)
 #define XQC_TEST_CASE_H3_DATA_BEFORE_HEADERS 1021
 #define XQC_TEST_CASE_H3_CUSTOM_SETTINGS_ACCEPT 1026
 #define XQC_TEST_CASE_H3_CUSTOM_SETTINGS_REJECT 1027
+#define XQC_TEST_CASE_H3_DATA_AFTER_REQUEST_TRAILER 1089
 #define XQC_TEST_CASE_AEAD_CONFIDENTIALITY_BELOW_LIMIT 902
 #define XQC_TEST_CASE_AEAD_CONFIDENTIALITY_AT_LIMIT 903
 /* the client sets no cert_verify_cb */
@@ -413,6 +414,7 @@ uint64_t g_last_sock_op_time;
  * 901/999 for cert_verify_failed_notify on an accepted / rejected certificate
  * 902/903 for AEAD confidentiality-limit validation
  * 1000-1021 for HTTP/3 protocol validation
+ * 1089-1093 for HTTP/3 trailer sections and 101 (fork-local, test_server.c)
  * 1094/1096/1097 for HTTP/3 interim responses (fork-local, test_server.c)
  * 1098/1099 for MASQUE CONNECT-IP e2e testcases (fork-local)
  */
@@ -5388,6 +5390,14 @@ xqc_client_request_send(xqc_h3_request_t *h3_request, user_stream_t *user_stream
         .count  = header_size,
     };
 
+    /* a trailer section has no pseudo-header field (RFC 9114 Section 4.3) */
+    xqc_http_header_t trailer_hdr = {
+        .name = {.iov_base = "x-trailer", .iov_len = 9},
+        .value = {.iov_base = "1", .iov_len = 1},
+        .flags = 0,
+    };
+    xqc_http_headers_t trailers = {.headers = &trailer_hdr, .count = 1};
+
     int header_only = g_is_get;
     if (g_is_get) {
          header[0].value.iov_base = "GET";
@@ -5396,7 +5406,9 @@ xqc_client_request_send(xqc_h3_request_t *h3_request, user_stream_t *user_stream
 
     /* send header */
     if (user_stream->header_sent == 0) {
-        if (g_test_case == 30 || g_test_case == 37 || g_test_case == 38) {
+        if (g_test_case == XQC_TEST_CASE_H3_DATA_AFTER_REQUEST_TRAILER
+            || g_test_case == 37 || g_test_case == 38)
+        {
             ret = xqc_h3_request_send_headers(h3_request, &headers, 0);
 
         } else  {
@@ -5414,9 +5426,9 @@ xqc_client_request_send(xqc_h3_request_t *h3_request, user_stream_t *user_stream
 
         xqc_client_try_inject_mp_frozen(user_stream);
 
-        if (g_test_case == 30) {
-            usleep(200*1000);
-            ret = xqc_h3_request_send_headers(h3_request, &headers, header_only);
+        if (g_test_case == XQC_TEST_CASE_H3_DATA_AFTER_REQUEST_TRAILER) {
+            /* the trailer section, then DATA: an invalid frame sequence */
+            ret = xqc_h3_request_send_headers(h3_request, &trailers, 0);
             if (ret < 0) {
                 printf("xqc_h3_request_send_headers error %zd\n", ret);
                 return ret;
@@ -5512,7 +5524,7 @@ next:
     /* send trailer header */
     if (user_stream->send_offset == user_stream->send_body_len) {
         if (g_test_case == 31) {
-            ret = xqc_h3_request_send_headers(h3_request, &headers, 1);
+            ret = xqc_h3_request_send_headers(h3_request, &trailers, 1);
             if (ret < 0) {
                 printf("xqc_h3_request_send_headers error %zd\n", ret);
                 return ret;

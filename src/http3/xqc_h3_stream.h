@@ -85,6 +85,8 @@ typedef enum {
     XQC_HTTP3_STREAM_FLAG_BODY_BUF_PAUSED = 0x4000,
     /* the request's own body notify is running (read notify) */
     XQC_HTTP3_STREAM_FLAG_IN_BODY_NOTIFY = 0x8000,
+    /* malformed message: the rest of the stream is dropped */
+    XQC_HTTP3_STREAM_FLAG_MALFORMED = 0x10000,
 } xqc_h3_stream_flag;
 
 /* resume once the buffered body is at or below a quarter of the limit */

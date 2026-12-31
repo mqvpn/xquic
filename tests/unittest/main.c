@@ -1530,6 +1530,19 @@ main(int argc, char *argv[])
         || !CU_add_test(pSuite,
                         "xqc_test_h3_headers_capacity_uses_internal_error",
                         xqc_test_h3_headers_capacity_uses_internal_error)
+        || !CU_add_test(pSuite, "xqc_test_h3_trailer_section_accepted",
+                        xqc_test_h3_trailer_section_accepted)
+        || !CU_add_test(pSuite, "xqc_test_h3_status_101_rejected",
+                        xqc_test_h3_status_101_rejected)
+        || !CU_add_test(pSuite, "xqc_test_h3_pseudo_header_in_trailer_rejected",
+                        xqc_test_h3_pseudo_header_in_trailer_rejected)
+        || !CU_add_test(pSuite,
+                        "xqc_test_h3_frame_after_trailer_section_rejected",
+                        xqc_test_h3_frame_after_trailer_section_rejected)
+        || !CU_add_test(pSuite, "xqc_test_h3_rest_of_malformed_message_dropped",
+                        xqc_test_h3_rest_of_malformed_message_dropped)
+        || !CU_add_test(pSuite, "xqc_test_h3_malformed_message_cancels_stream",
+                        xqc_test_h3_malformed_message_cancels_stream)
         || !CU_add_test(pSuite, "xqc_test_h3_valid_headers_smoke",
                         xqc_test_h3_valid_headers_smoke)
         || !CU_add_test(pSuite, "xqc_test_h3_blocked_stream_reject_after_close",
@@ -2469,6 +2482,14 @@ main(int argc, char *argv[])
         || !CU_add_test(pSuite, "xqc_test_h3bb_replay_keeps_block_when_blocked_again", xqc_test_h3bb_replay_keeps_block_when_blocked_again)
         || !CU_add_test(pSuite, "xqc_test_h3bb_body_node_freed_when_append_fails", xqc_test_h3bb_body_node_freed_when_append_fails)
         || !CU_add_test(pSuite, "xqc_test_h3bb_paused_stays_unread_until_low_water", xqc_test_h3bb_paused_stays_unread_until_low_water)
+        || !CU_add_test(pSuite, "xqc_test_h3bb_malformed_paused_drained",
+                        xqc_test_h3bb_malformed_paused_drained)
+        || !CU_add_test(pSuite, "xqc_test_h3bb_malformed_body_without_fin",
+                        xqc_test_h3bb_malformed_body_without_fin)
+        || !CU_add_test(pSuite, "xqc_test_h3bb_fin_with_unknown_frame",
+                        xqc_test_h3bb_fin_with_unknown_frame)
+        || !CU_add_test(pSuite, "xqc_test_h3bb_malformed_closed_cancels",
+                        xqc_test_h3bb_malformed_closed_cancels)
         /* ADD TESTS HERE */)
     {
         CU_cleanup_registry();

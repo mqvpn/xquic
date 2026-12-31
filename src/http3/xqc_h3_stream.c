@@ -995,8 +995,10 @@ xqc_h3_stream_process_request(xqc_h3_stream_t *h3s, unsigned char *data, size_t 
         }
     }
 
-    /* closed before or by the create notify: nothing is parsed or decoded */
-    if (xqc_h3_stream_in_discard(h3s)) {
+    /* closed by the application or malformed: nothing is parsed or decoded */
+    if (xqc_h3_stream_in_discard(h3s)
+        || (h3s->flags & XQC_HTTP3_STREAM_FLAG_MALFORMED))
+    {
         return data_len;
     }
 
@@ -1048,13 +1050,29 @@ xqc_h3_stream_process_request(xqc_h3_stream_t *h3s, unsigned char *data, size_t 
         if (pctx->state >= XQC_H3_FRM_STATE_PAYLOAD) {
             switch (pctx->frame.type) {
             case XQC_H3_FRM_HEADERS:
+                /*
+                 * RFC 9114 Section 4.1: a HEADERS frame after the trailing
+                 * HEADERS frame is an invalid frame sequence.
+                 */
+                if (h3s->h3r->trailer_recvd) {
+                    xqc_log(h3s->log, XQC_LOG_ERROR,
+                            "|HEADERS after trailer section|stream_id:%ui|",
+                            h3s->stream_id);
+                    xqc_h3_frm_reset_pctx(pctx);
+                    XQC_H3_CONN_ERR(h3s->h3c, H3_FRAME_UNEXPECTED,
+                                    -XQC_H3_REQUEST_FRAME_UNEXPECTED);
+                    return -XQC_H3_REQUEST_FRAME_UNEXPECTED;
+                }
+
                 /* get headers memory for writing */
                 hdrs = xqc_h3_request_get_writing_headers(h3s->h3r);
                 if (NULL == hdrs) {
                     xqc_log(h3s->log, XQC_LOG_ERROR, "|get writing header error|");
                     /* NULL here means completed_header_count has reached
-                     * XQC_H3_REQUEST_MAX_HEADERS_CNT (=2): our internal
-                     * capacity for stored header blocks is exhausted.
+                     * XQC_H3_REQUEST_MAX_HEADERS_CNT (=2) with no trailer
+                     * section: on a client, an interim response and the
+                     * next response hold both, and our internal capacity
+                     * for stored header blocks is exhausted.
                      * This is an implementation-side limit, not malformed
                      * peer input, so H3_INTERNAL_ERROR is the proper
                      * wire-level code. The -XQC_H3_INVALID_HEADER internal
@@ -1161,14 +1179,20 @@ xqc_h3_stream_process_request(xqc_h3_stream_t *h3s, unsigned char *data, size_t 
             case XQC_H3_FRM_DATA:
                 /*
                  * RFC 9114 Section 4.1: DATA before the initial HEADERS
-                 * frame is an invalid frame sequence, and so is DATA
-                 * after an interim response, which has no content.
+                 * frame is an invalid frame sequence, and so is DATA after
+                 * an interim response, which has no content, and after the
+                 * trailing HEADERS frame. The content comes after the header
+                 * section, the common case, tested first.
                  */
-                if (h3s->h3r->completed_header_count == 0) {
-                    xqc_log(h3s->log, XQC_LOG_ERROR,
-                            "|DATA before %s|stream_id:%ui|",
-                            h3s->h3r->header_is_interim ? "final response"
-                                                        : "initial HEADERS",
+                if (h3s->h3r->completed_header_count != 1
+                    && (h3s->h3r->completed_header_count == 0
+                        || h3s->h3r->trailer_recvd))
+                {
+                    xqc_log(h3s->log, XQC_LOG_ERROR, "|DATA %s|stream_id:%ui|",
+                            h3s->h3r->trailer_recvd ? "after trailer section"
+                            : h3s->h3r->header_is_interim
+                                ? "before final response"
+                                : "before initial HEADERS",
                             h3s->stream_id);
                     xqc_h3_frm_reset_pctx(pctx);
                     XQC_H3_CONN_ERR(h3s->h3c, H3_FRAME_UNEXPECTED,
@@ -1284,6 +1308,20 @@ xqc_h3_stream_process_request(xqc_h3_stream_t *h3s, unsigned char *data, size_t 
             if (fin) {
                 xqc_log_event(h3s->log, HTTP_FRAME_PARSED, h3s);
                 xqc_h3_frm_reset_pctx(pctx);
+            }
+        }
+    }
+
+    /* the stream ends with a frame that is no part of the message */
+    if (fin_flag && !h3s->h3r->fin_flag && pctx->state == XQC_H3_FRM_STATE_TYPE)
+    {
+        if (!xqc_list_empty(&h3s->h3r->body_buf)) {
+            h3s->h3r->fin_flag = fin_flag;
+
+        } else {
+            ret = xqc_h3_request_on_recv_empty_fin(h3s->h3r);
+            if (ret < 0) {
+                return ret;
             }
         }
     }
@@ -1736,6 +1774,26 @@ xqc_h3_stream_process_bidi(xqc_h3_stream_t *h3s, unsigned char *data, size_t dat
     return total_processed;
 }
 
+/* RFC 9114 Section 4.1.2: a malformed message is a stream error */
+static void
+xqc_h3_stream_reject_message(xqc_h3_stream_t *h3s)
+{
+    h3s->flags |= XQC_HTTP3_STREAM_FLAG_MALFORMED;
+
+    if (h3s->h3c->qdec_stream != NULL) {
+        xqc_qpack_notify_stream_cancel(h3s->qpack, h3s->stream_id);
+    }
+
+    if (h3s->stream == NULL) {
+        return;
+    }
+
+    xqc_stream_close_with_error(h3s->stream, H3_MESSAGE_ERROR);
+
+    if (h3s->flags & XQC_HTTP3_STREAM_FLAG_BODY_BUF_PAUSED) {
+        xqc_h3_stream_body_buf_resume(h3s);
+    }
+}
 
 xqc_int_t
 xqc_h3_stream_process_in(xqc_h3_stream_t *h3s, unsigned char *data, size_t data_len,
@@ -1797,8 +1855,7 @@ xqc_h3_stream_process_in(xqc_h3_stream_t *h3s, unsigned char *data, size_t data_
                  * the processing error after resetting this stream so the
                  * caller does not promote it to a connection error.
                  */
-                xqc_stream_close_with_error(h3s->stream,
-                                            H3_MESSAGE_ERROR);
+                xqc_h3_stream_reject_message(h3s);
                 return XQC_OK;
 
             } else {
@@ -1997,7 +2054,9 @@ xqc_h3_stream_body_buf_can_pause(xqc_h3_stream_t *h3s)
         return XQC_FALSE;
     }
 
-    return !(h3s->flags & XQC_HTTP3_STREAM_FLAG_READ_EOF);
+    return !(
+        h3s->flags
+        & (XQC_HTTP3_STREAM_FLAG_READ_EOF | XQC_HTTP3_STREAM_FLAG_MALFORMED));
 }
 
 /*
@@ -2213,7 +2272,7 @@ xqc_h3_stream_process_data(xqc_stream_t *stream, xqc_h3_stream_t *h3s, xqc_bool_
 
     } while (read == buff_size && !*fin);
 
-    if (*fin) {
+    if (*fin && !(h3s->flags & XQC_HTTP3_STREAM_FLAG_MALFORMED)) {
         if (h3s->type == XQC_H3_STREAM_TYPE_REQUEST) {
             h3s->h3r->fin_flag = *fin;
 
@@ -2281,9 +2340,8 @@ xqc_h3_stream_process_blocked_stream(xqc_h3_stream_t *h3s)
                 }
                 xqc_list_buf_list_free(&h3s->blocked_buf);
 
+                xqc_h3_stream_reject_message(h3s);
                 if (h3s->stream != NULL) {
-                    xqc_stream_close_with_error(h3s->stream,
-                                                H3_MESSAGE_ERROR);
                     h3s->ref_cnt--;
                     return XQC_OK;
                 }

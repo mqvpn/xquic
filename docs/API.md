@@ -1024,6 +1024,10 @@ Receive headers from a request. This function shall be invoked after h3_request_
 
 A request stream carries a Header Section and a Trailer Section, so at most 2 headers can be held for the application. On a client, interim responses come before them, one at a time in the header section (see XQC_REQ_NOTIFY_READ_HEADER). DATA after an interim response, before the final response, closes the connection with H3_FRAME_UNEXPECTED ([RFC 9114 Section 4.1](https://www.rfc-editor.org/rfc/rfc9114.html#section-4.1)). A stream that ends after an interim response, without a final response, carries a malformed response: the request fails with the stream error H3_MESSAGE_ERROR ([RFC 9114 Section 4.1.2](https://www.rfc-editor.org/rfc/rfc9114.html#section-4.1.2)).
 
+The trailer section ends the message: a HEADERS or DATA frame after it closes the connection with H3_FRAME_UNEXPECTED ([RFC 9114 Section 4.1](https://www.rfc-editor.org/rfc/rfc9114.html#section-4.1)). A trailer section that carries a pseudo-header field, as a response after the final response does, is malformed ([RFC 9114 Section 4.3](https://www.rfc-editor.org/rfc/rfc9114.html#section-4.3)): the request fails with the stream error H3_MESSAGE_ERROR, and the application does not receive the section.
+
+A response with the status 101, which HTTP/3 does not support ([RFC 9114 Section 4.5](https://www.rfc-editor.org/rfc/rfc9114.html#section-4.5)), is malformed: the request fails with the stream error H3_MESSAGE_ERROR, and the application does not receive the response.
+
 #### xqc_h3_request_recv_body
 ```
 ssize_t xqc_h3_request_recv_body(xqc_h3_request_t *h3_request, unsigned char *recv_buf, 

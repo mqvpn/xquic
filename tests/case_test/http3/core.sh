@@ -148,28 +148,6 @@ rm -f test_session
 
 }
 
-case_http3_core_header_header_data()
-{
-case_test_stop_server
-case_test_start_server ${SERVER_BIN} -l d -e > /dev/null
-sleep 1
-
-
-
-clear_log
-echo -e "header header data ...\c"
-${CLIENT_BIN} -s 5120 -l d -t 1 -E -x 30 >> clog
-header_res=`grep -a "recv header" slog`
-trailer_res=`grep -a "recv tailer header" slog`
-if [ -n "$header_res" ] && [ -n "$trailer_res" ]; then
-    echo ">>>>>>>> pass:1"
-    case_print_result "header_header_data" "pass"
-else
-    echo ">>>>>>>> pass:0"
-    case_print_result "header_header_data" "fail"
-fi
-}
-
 case_http3_core_header_data_header()
 {
 case_test_start_server ${SERVER_BIN} -l d -e > /dev/null
@@ -188,6 +166,122 @@ if [ -n "$header_res" ] && [ -n "$trailer_res" ]; then
 else
     echo ">>>>>>>> pass:0"
     case_print_result "header_data_header" "fail"
+fi
+}
+
+## RFC 9114 Sections 4.1, 4.3 and 4.5: trailer sections and 101
+
+case_http3_core_h3_message_start()
+{
+local id="$1"
+case_test_stop_server
+clear_log
+rm -f test_session xqc_token tp_localhost h3_message_server.log
+case_test_start_server ${SERVER_BIN} -l d -e -x "${id}" \
+    > h3_message_server.log
+sleep 1
+${CLIENT_BIN} -s 1024 -l d -t 1 -E -x "${id}" > stdlog
+}
+
+case_http3_core_h3_response_trailer_section_accepted()
+{
+echo -e "HTTP/3 response trailer section is read as trailers ...\c"
+case_http3_core_h3_message_start 1093
+sent=`grep "\[h3-trailer-test\]|case:1093|sections_sent:1|" \
+    h3_message_server.log`
+trailer=`grep -a "|recv tailer header|" clog`
+field=`grep "^x-trailer = 1$" stdlog`
+echo_ok=`grep ">>>>>>>> pass:1" stdlog`
+conn_ok=`grep "conn errno:256" stdlog`
+errlog=`grep_err_log`
+if [ -n "$sent" ] && [ -n "$trailer" ] && [ -n "$field" ] \
+    && [ -n "$echo_ok" ] && [ -n "$conn_ok" ] && [ -z "$errlog" ]; then
+    echo ">>>>>>>> pass:1"
+    case_print_result "h3_response_trailer_section_accepted" "pass"
+else
+    echo ">>>>>>>> pass:0"
+    case_print_result "h3_response_trailer_section_accepted" "fail"
+fi
+}
+
+case_http3_core_h3_status_101_rejected()
+{
+echo -e "HTTP/3 101 response gets H3_MESSAGE_ERROR ...\c"
+case_http3_core_h3_message_start 1092
+detected=`grep -a "|101 response|" clog`
+stream_err=`grep -E "recv_fin:[0-9]+, err:270," stdlog`
+statuses=`grep -E "^:status = " stdlog`
+conn_ok=`grep "conn errno:256" stdlog`
+if [ -n "$detected" ] && [ -n "$stream_err" ] && [ -z "$statuses" ] \
+    && [ -n "$conn_ok" ]; then
+    echo ">>>>>>>> pass:1"
+    case_print_result "h3_status_101_rejected" "pass"
+else
+    echo ">>>>>>>> pass:0"
+    case_print_result "h3_status_101_rejected" "fail"
+fi
+}
+
+case_http3_core_h3_response_after_final_response_rejected()
+{
+echo -e "HTTP/3 interim response after the final one gets H3_MESSAGE_ERROR ...\c"
+case_http3_core_h3_message_start 1091
+sent=`grep "\[h3-trailer-test\]|case:1091|sections_sent:1|" \
+    h3_message_server.log`
+detected=`grep -a "|pseudo-header in trailer section|" clog`
+stream_err=`grep -E "recv_fin:[0-9]+, err:270," stdlog`
+statuses=`grep -E "^:status = " stdlog | tr '\n' ' '`
+conn_ok=`grep "conn errno:256" stdlog`
+if [ -n "$sent" ] && [ -n "$detected" ] && [ -n "$stream_err" ] \
+    && [ "$statuses" = ":status = 200 " ] && [ -n "$conn_ok" ]; then
+    echo ">>>>>>>> pass:1"
+    case_print_result "h3_response_after_final_response_rejected" "pass"
+else
+    echo ">>>>>>>> pass:0"
+    case_print_result "h3_response_after_final_response_rejected" "fail"
+fi
+}
+
+case_http3_core_h3_headers_after_trailer_section_rejected()
+{
+echo -e "HTTP/3 HEADERS after the trailer section gets H3_FRAME_UNEXPECTED ...\c"
+case_http3_core_h3_message_start 1090
+sent=`grep "\[h3-trailer-test\]|case:1090|sections_sent:2|" \
+    h3_message_server.log`
+detected=`grep -a "|HEADERS after trailer section|" clog`
+client_err=`grep "conn errno:261" stdlog`
+application_type=`grep "conn_err_type:2" stdlog`
+wire_err=`grep -a "with err:0x105" slog`
+if [ -n "$sent" ] && [ -n "$detected" ] && [ -n "$client_err" ] \
+    && [ -n "$application_type" ] && [ -n "$wire_err" ]; then
+    echo ">>>>>>>> pass:1"
+    case_print_result "h3_headers_after_trailer_section_rejected" "pass"
+else
+    echo ">>>>>>>> pass:0"
+    case_print_result "h3_headers_after_trailer_section_rejected" "fail"
+fi
+}
+
+case_http3_core_h3_data_after_request_trailer_section_rejected()
+{
+echo -e "HTTP/3 DATA after a request trailer section gets H3_FRAME_UNEXPECTED ...\c"
+case_http3_core_h3_message_start 1089
+for wait_idx in 1 2 3 4 5 6 7 8 9 10; do
+    server_err=`grep "data-after-trailer|conn_err:261|" \
+        h3_message_server.log`
+    [ -n "$server_err" ] && break
+    sleep 0.2
+done
+detected=`grep -a "|DATA after trailer section|" slog`
+client_err=`grep -E "(conn errno:261|conn_err:261)" stdlog`
+application_type=`grep "conn_err_type:2" stdlog`
+if [ -n "$server_err" ] && [ -n "$detected" ] && [ -n "$client_err" ] \
+    && [ -n "$application_type" ]; then
+    echo ">>>>>>>> pass:1"
+    case_print_result "h3_data_after_request_trailer_section_rejected" "pass"
+else
+    echo ">>>>>>>> pass:0"
+    case_print_result "h3_data_after_request_trailer_section_rejected" "fail"
 fi
 }
 
@@ -1576,8 +1670,21 @@ case_test_case "h3_downlink_empty_data_fin" --id 1035 \
     --run case_http3_core_h3_downlink_empty_data_fin
 
 case_test_case "h3_stream_send_pure_fin" --id native --mode self-reporting --run case_http3_core_h3_stream_send_pure_fin
-case_test_case "header_header_data" --id native --mode self-reporting --run case_http3_core_header_header_data
 case_test_case "header_data_header" --id native --mode self-reporting --run case_http3_core_header_data_header
+case_test_case "h3_response_trailer_section_accepted" --id 1093 \
+    --mode self-reporting \
+    --run case_http3_core_h3_response_trailer_section_accepted
+case_test_case "h3_status_101_rejected" --id 1092 \
+    --mode self-reporting --run case_http3_core_h3_status_101_rejected
+case_test_case "h3_response_after_final_response_rejected" --id 1091 \
+    --mode self-reporting \
+    --run case_http3_core_h3_response_after_final_response_rejected
+case_test_case "h3_headers_after_trailer_section_rejected" --id 1090 \
+    --mode self-reporting \
+    --run case_http3_core_h3_headers_after_trailer_section_rejected
+case_test_case "h3_data_after_request_trailer_section_rejected" --id 1089 \
+    --mode self-reporting \
+    --run case_http3_core_h3_data_after_request_trailer_section_rejected
 case_test_case "header_data_fin" --id native --mode self-reporting --run case_http3_core_header_data_fin
 case_test_case "header_data_immediate_fin" --id native --mode self-reporting --run case_http3_core_header_data_immediate_fin
 case_test_case "header_fin" --id native --mode self-reporting --run case_http3_core_header_fin
