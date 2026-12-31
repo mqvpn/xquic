@@ -43,7 +43,6 @@ const char *const xqc_sim_defect_name[XQC_SIM_DEFECT_N] = {
     [XQC_SIM_NEW] = "new",
     [XQC_SIM_BBR2_PACING] = "bbr2-pacing",
     [XQC_SIM_WLB_RESUME] = "wlb-resume",
-    [XQC_SIM_BACKUP_FEC_DEAD_PATH] = "backup-fec-dead-path",
 };
 
 /* a packet of the connection, and the copies of it that exist */
@@ -542,37 +541,6 @@ xqc_sim_usable(void)
     return XQC_FALSE;
 }
 
-/*
- * backup-fec-dead-path: the end holds an active path that had three PTOs, or
- * whose link was down at some time since from
- */
-static xqc_bool_t
-xqc_sim_fec_dead_path(xqc_connection_t *conn, xqc_usec_t from)
-{
-    xqc_list_head_t *pos;
-    xqc_path_ctx_t  *path;
-    xqc_sim_link_t  *link;
-    xqc_bool_t       down;
-
-    if (!g_sim.opt.sched->fec) {
-        return XQC_FALSE;
-    }
-
-    xqc_list_for_each(pos, &conn->conn_paths_list)
-    {
-        path = xqc_list_entry(pos, xqc_path_ctx_t, path_list);
-        link = g_sim.link[g_sim.path_link[path->path_id] - 1];
-        down = link->down_from <= xqc_sim_elapsed()
-               && link->down_to > from - XQC_TEST_CLOCK_EPOCH;
-        if (path->path_state == XQC_PATH_STATE_ACTIVE
-            && (down || xqc_sim_silent(path)))
-        {
-            return XQC_TRUE;
-        }
-    }
-    return XQC_FALSE;
-}
-
 /* the known defect that keeps the datagrams from an end, if one does */
 static xqc_sim_defect_t
 xqc_sim_resume_defect(xqc_sim_side_t side, xqc_usec_t from)
@@ -592,10 +560,6 @@ xqc_sim_resume_defect(xqc_sim_side_t side, xqc_usec_t from)
         && client->conn_settings.mp_ack_on_any_path)
     {
         return XQC_SIM_WLB_RESUME;
-    }
-
-    if (xqc_sim_fec_dead_path(sender, from)) {
-        return XQC_SIM_BACKUP_FEC_DEAD_PATH;
     }
 
     /* bbr2-pacing: what the sender may use is held by its pacing timer */
@@ -695,9 +659,7 @@ xqc_sim_stream_defect(xqc_sim_side_t side)
             return from->path_stall[id].cause.defect;
         }
     }
-    return from->conn != NULL && xqc_sim_fec_dead_path(from->conn, g_sim.now)
-               ? XQC_SIM_BACKUP_FEC_DEAD_PATH
-               : XQC_SIM_NEW;
+    return XQC_SIM_NEW;
 }
 
 /* called while the connection has to be open */

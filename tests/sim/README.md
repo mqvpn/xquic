@@ -82,4 +82,3 @@ it: remove it by hand.
 | --- | --- |
 | `bbr2-pacing` | BBR2 takes a bandwidth of a few bytes per second from a single sample, and the pacing timer then holds the path for up to 30 seconds. A later, higher rate does not shorten the timer. Seed 6 of `blackout` shows it. |
 | `wlb-resume` | With WLB on both ends, one path and `mp_ack_on_any_path`, each end holds back the ACK that the other one waits for, and the connection does not recover after an outage. mqvpn/xquic#216 fixes it. |
-| `backup-fec-dead-path` | The `backup_fec` scheduler keeps sending on a path that stopped delivering, and the data of a stream can stay there. |
