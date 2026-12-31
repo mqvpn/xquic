@@ -688,6 +688,121 @@ xqc_test_conn_idle_timeout()
 }
 
 
+#define XQC_TEST_GP_TIMERS 3
+
+typedef struct {
+    xqc_connection_t   *conn;
+    xqc_gp_timer_id_t   id[XQC_TEST_GP_TIMERS];
+    unsigned            fired[XQC_TEST_GP_TIMERS];
+    xqc_usec_t          rearm[XQC_TEST_GP_TIMERS];
+    int                 unregister[XQC_TEST_GP_TIMERS];
+} xqc_test_gp_timers_t;
+
+static void
+xqc_test_gp_timer_timeout(xqc_gp_timer_id_t id, xqc_usec_t now, void *user_data)
+{
+    xqc_test_gp_timers_t *t = user_data;
+    for (int i = 0; i < XQC_TEST_GP_TIMERS; i++) {
+        if (t->id[i] != id) {
+            continue;
+        }
+        t->fired[i]++;
+        if (t->rearm[i]) {
+            xqc_conn_gp_timer_set(t->conn, id, t->rearm[i]);
+        }
+        if (t->unregister[i] >= 0) {
+            xqc_conn_unregister_gp_timer(t->conn, t->id[t->unregister[i]]);
+        }
+    }
+}
+
+/* three gp timers of a new connection, all due at 1000 us */
+static void
+xqc_test_gp_timers_init(xqc_test_gp_timers_t *t)
+{
+    memset(t, 0, sizeof(*t));
+    t->conn = test_engine_connect();
+    CU_ASSERT_PTR_NOT_NULL_FATAL(t->conn);
+    for (int i = 0; i < XQC_TEST_GP_TIMERS; i++) {
+        t->unregister[i] = -1;
+        t->id[i] = xqc_conn_register_gp_timer(t->conn, "test",
+                                              xqc_test_gp_timer_timeout, t);
+        CU_ASSERT_FATAL(t->id[i] >= 0);
+        CU_ASSERT(xqc_conn_gp_timer_set(t->conn, t->id[i], 1000) == XQC_OK);
+    }
+}
+
+static xqc_int_t
+xqc_test_gp_timer_state(xqc_test_gp_timers_t *t, int i, xqc_usec_t *expire)
+{
+    xqc_bool_t is_set = XQC_FALSE;
+    if (xqc_conn_gp_timer_get_info(t->conn, t->id[i], &is_set, expire)
+        != XQC_OK)
+    {
+        return -1;
+    }
+    return is_set;
+}
+
+void
+xqc_test_conn_gp_timer_expire(void)
+{
+    xqc_test_gp_timers_t t;
+    xqc_usec_t           expire = 0;
+    xqc_test_gp_timers_init(&t);
+    t.rearm[0] = 2000;
+    CU_ASSERT(xqc_conn_gp_timer_set(t.conn, t.id[2], 3000) == XQC_OK);
+
+    /* a timer stays armed only if its callback sets it again */
+    xqc_timer_expire(&t.conn->conn_timer_manager, 1000);
+    CU_ASSERT(t.fired[0] == 1 && t.fired[1] == 1 && t.fired[2] == 0);
+    CU_ASSERT(xqc_test_gp_timer_state(&t, 0, &expire) == 1 && expire == 2000);
+    CU_ASSERT(xqc_test_gp_timer_state(&t, 1, &expire) == 0);
+    CU_ASSERT(xqc_test_gp_timer_state(&t, 2, &expire) == 1 && expire == 3000);
+
+    t.rearm[0] = 0;
+    xqc_timer_expire(&t.conn->conn_timer_manager, 3000);
+    CU_ASSERT(t.fired[0] == 2 && t.fired[1] == 1 && t.fired[2] == 1);
+    for (int i = 0; i < XQC_TEST_GP_TIMERS; i++) {
+        CU_ASSERT(xqc_test_gp_timer_state(&t, i, &expire) == 0);
+    }
+    xqc_engine_destroy(t.conn->engine);
+}
+
+void
+xqc_test_conn_gp_timer_unregistered_by_its_callback(void)
+{
+    xqc_test_gp_timers_t t;
+    xqc_usec_t           expire = 0;
+    xqc_test_gp_timers_init(&t);
+    t.unregister[0] = 0;
+
+    /* as when a timeout closes the WebTransport session of a MoQT session */
+    xqc_timer_expire(&t.conn->conn_timer_manager, 1000);
+    CU_ASSERT(t.fired[0] == 1 && t.fired[1] == 1 && t.fired[2] == 1);
+    CU_ASSERT(xqc_test_gp_timer_state(&t, 0, &expire) == -1);
+    CU_ASSERT(xqc_test_gp_timer_state(&t, 1, &expire) == 0);
+    CU_ASSERT(xqc_test_gp_timer_state(&t, 2, &expire) == 0);
+    xqc_engine_destroy(t.conn->engine);
+}
+
+void
+xqc_test_conn_gp_timer_next_unregistered_by_callback(void)
+{
+    xqc_test_gp_timers_t t;
+    xqc_usec_t           expire = 0;
+    xqc_test_gp_timers_init(&t);
+    t.unregister[1] = 2;
+
+    /* a timer unregistered by an earlier callback of the pass never fires */
+    xqc_timer_expire(&t.conn->conn_timer_manager, 1000);
+    CU_ASSERT(t.fired[0] == 1 && t.fired[1] == 1 && t.fired[2] == 0);
+    CU_ASSERT(xqc_test_gp_timer_state(&t, 0, &expire) == 0);
+    CU_ASSERT(xqc_test_gp_timer_state(&t, 1, &expire) == 0);
+    CU_ASSERT(xqc_test_gp_timer_state(&t, 2, &expire) == -1);
+    xqc_engine_destroy(t.conn->engine);
+}
+
 static void
 xqc_pmtud_case_set(xqc_connection_t *conn, xqc_conn_type_t role,
     uint64_t local_flags, uint64_t remote_flags)
@@ -4145,5 +4260,50 @@ xqc_test_ack_delay_after_ranges_pruned(void)
     CU_ASSERT_EQUAL(ack_info.ack_delay, 2000);
 
     xqc_packet_out_destroy(frame);
+    xqc_engine_destroy(conn->engine);
+}
+
+/* a scheduler that keeps off every path, for a reason other than the window */
+static xqc_path_ctx_t *
+xqc_test_sched_no_path(void *scheduler, xqc_connection_t *conn,
+    xqc_packet_out_t *packet_out, int check_cwnd, int reinject,
+    xqc_bool_t *cc_blocked)
+{
+    *cc_blocked = XQC_FALSE;
+    return NULL;
+}
+
+/*
+ * A packet that the scheduler places nowhere stays in the queue, and the
+ * packet behind it that is bound to a path still goes to that path.
+ */
+void
+xqc_test_conn_schedule_bound_packet_behind_unplaced(void)
+{
+    xqc_connection_t               *conn;
+    const xqc_scheduler_callback_t *saved;
+    xqc_scheduler_callback_t        no_path;
+    xqc_packet_out_t               *unplaced, *bound;
+
+    conn = test_engine_connect();
+    CU_ASSERT_PTR_NOT_NULL_FATAL(conn);
+
+    unplaced = xqc_write_new_packet(conn, XQC_PTYPE_SHORT_HEADER);
+    CU_ASSERT_PTR_NOT_NULL_FATAL(unplaced);
+    bound = xqc_write_new_packet(conn, XQC_PTYPE_SHORT_HEADER);
+    CU_ASSERT_PTR_NOT_NULL_FATAL(bound);
+    bound->po_path_flag = XQC_PATH_SPECIFIED_BY_PCPR;
+    bound->po_path_id = conn->conn_initial_path->path_id;
+
+    saved = conn->scheduler_callback;
+    no_path = *saved;
+    no_path.xqc_scheduler_get_path = xqc_test_sched_no_path;
+    conn->scheduler_callback = &no_path;
+    xqc_conn_schedule_packets_to_paths(conn);
+    conn->scheduler_callback = saved;
+
+    CU_ASSERT_FALSE(unplaced->po_flag & XQC_POF_IN_PATH_BUF_LIST);
+    CU_ASSERT_TRUE(bound->po_flag & XQC_POF_IN_PATH_BUF_LIST);
+
     xqc_engine_destroy(conn->engine);
 }
