@@ -26,17 +26,11 @@
 
 /*
  * The defects that the fixed runs have to show, so that the change that fixes
- * one also removes what xqc_sim_check.c knows about it. bbr2-pacing and
- * wlb-ack-behind are too rare for it: any other change can hide them.
+ * one also removes what xqc_sim_check.c knows about it. bbr2-pacing is too
+ * rare for it: any other change can hide it.
  */
 static const xqc_sim_defect_t xqc_sim_shown[] = {
-    XQC_SIM_COPY_LEAK,
-    XQC_SIM_AMPLIFICATION,
-    XQC_SIM_WLB_STALL,
     XQC_SIM_WLB_RESUME,
-#if defined(XQC_ENABLE_FEC) && defined(XQC_ENABLE_XOR)
-    XQC_SIM_BACKUP_FEC_DEAD_PATH,
-#endif
 };
 
 /* seeds that found something, which the fixed runs keep */
@@ -46,8 +40,8 @@ typedef struct {
 } xqc_sim_extra_t;
 
 static const xqc_sim_extra_t xqc_sim_extra[] = {
-    {"blackout", 85},
-    {"handshake", 1026},
+    /* WLB kept off every path, and held the ACKs bound to their path */
+    {"handshake", 27},
 };
 
 #define XQC_SIM_SHOWN_N (sizeof(xqc_sim_shown) / sizeof(xqc_sim_shown[0]))
@@ -199,7 +193,7 @@ xqc_sim_run_all(const char *prog, xqc_sim_run_t *runs, size_t n, unsigned jobs,
     return n;
 }
 
-/* returns the number of problems: a run that failed, a defect not seen */
+/* returns the number of problems: a run that failed, a defect seen or gone */
 static int
 xqc_sim_report(const char *prog, const xqc_sim_run_t *runs, size_t n,
                xqc_bool_t fixed)
@@ -237,6 +231,14 @@ xqc_sim_report(const char *prog, const xqc_sim_run_t *runs, size_t n,
             printf("\n  %s --scheduler %s --scenario %s --seed %" PRIu64 "%s\n",
                    prog, r->opt.sched->name, r->opt.scenario, r->opt.seed,
                    verbose);
+        }
+    }
+
+    /* a known defect is still a defect: the runs stay red until it is fixed */
+    for (k = 1; k < XQC_SIM_DEFECT_N; k++) {
+        if (seen & XQC_SIM_BIT(k)) {
+            failed++;
+            printf("FAIL %s: known defect\n", xqc_sim_defect_name[k]);
         }
     }
 

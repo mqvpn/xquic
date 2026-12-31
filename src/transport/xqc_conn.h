@@ -423,6 +423,8 @@ struct xqc_connection_s {
 
     /* a bitmap to record if ACKs should be generated for path[pns] */
     uint64_t                        ack_flag;
+    /* a bitmap of the packet number spaces whose keys were discarded */
+    uint8_t                         discarded_pns;
     xqc_conn_flag_t                 conn_flag;
     xqc_conn_type_t                 conn_type;
 
@@ -681,13 +683,19 @@ xqc_int_t xqc_conn_enc_packet(xqc_connection_t *conn,
     xqc_path_ctx_t *path, xqc_packet_out_t *packet_out,
     char *enc_pkt, size_t enc_pkt_cap, size_t *enc_pkt_len, xqc_usec_t current_time);
 
+/*
+ * the bytes packet_out takes on the wire once xqc_conn_enc_packet() or
+ * xqc_enc_packet_with_pn() pads and protects it, with the longest AEAD tag
+ */
+size_t xqc_conn_packet_out_wire_size(xqc_connection_t *conn,
+                                     xqc_packet_out_t *packet_out);
+
 void xqc_conn_transmit_pto_probe_packets(xqc_connection_t *conn);
 void xqc_conn_transmit_pto_probe_packets_batch(xqc_connection_t *conn);
 void xqc_conn_retransmit_lost_packets(xqc_connection_t *conn);
 void xqc_conn_retransmit_lost_packets_batch(xqc_connection_t *conn);
 xqc_int_t xqc_path_send_ping_to_probe(xqc_path_ctx_t *path, xqc_pkt_num_space_t pns, xqc_path_specified_flag_t flag);
 void xqc_path_send_one_or_two_ack_elicit_pkts(xqc_path_ctx_t *path, xqc_pkt_num_space_t pns);
-void xqc_conn_send_one_ack_eliciting_pkt(xqc_connection_t *conn, xqc_pkt_num_space_t pns);
 
 xqc_int_t xqc_conn_check_handshake_completed(xqc_connection_t *conn);
 xqc_int_t xqc_conn_is_handshake_confirmed(xqc_connection_t *conn);

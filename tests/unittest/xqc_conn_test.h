@@ -15,6 +15,9 @@ void xqc_test_datagram_transport_param_65536(void);
 void xqc_test_datagram_transport_param_varint_max(void);
 void xqc_test_conn_idle_timeout();
 void xqc_test_conn_next_wakeup_path_timers(void);
+void xqc_test_conn_gp_timer_expire(void);
+void xqc_test_conn_gp_timer_unregistered_by_its_callback(void);
+void xqc_test_conn_gp_timer_next_unregistered_by_callback(void);
 void xqc_test_conn_pmtud_deferred_until_handshake();
 void xqc_test_conn_pmtud_starts_after_handshake();
 void xqc_test_conn_addr_str_full_text(void);
@@ -93,5 +96,6 @@ void xqc_test_alpn_server_cb_propagates_error(void);
 void xqc_test_alpn_client_handshake_no_alpn(void);
 void xqc_test_ack_delay_from_largest_packet(void);
 void xqc_test_ack_delay_after_ranges_pruned(void);
+void xqc_test_conn_schedule_bound_packet_behind_unplaced(void);
 
 #endif

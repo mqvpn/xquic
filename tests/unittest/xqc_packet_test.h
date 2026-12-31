@@ -15,6 +15,7 @@ void xqc_test_packet_out_remained_size(void);
 void xqc_test_packet_out_copy_buffer_fields(void);
 void xqc_test_packet_encrypt_hp_sample_boundary();
 void xqc_test_empty_pkt();
+void xqc_test_client_hsk_probe_skips_scheduler(void);
 void xqc_test_stateless_reset_parse_boundary(void);
 void xqc_test_ack_room_capped_at_mss(void);
 void xqc_test_ack_refused_by_full_packet_at_cap(void);
