@@ -543,7 +543,7 @@ xqc_sim_usable(void)
 
 /* the known defect that keeps the datagrams from an end, if one does */
 static xqc_sim_defect_t
-xqc_sim_resume_defect(xqc_sim_side_t side, xqc_usec_t from)
+xqc_sim_resume_defect(xqc_sim_side_t side)
 {
     xqc_connection_t *client = g_sim.end[XQC_SIM_CLIENT].conn;
     xqc_connection_t *server = g_sim.end[XQC_SIM_SERVER].conn;
@@ -617,7 +617,7 @@ xqc_sim_check_resume(void)
             end->dgram_cause.defect = XQC_SIM_NEW;
 
         } else {
-            xqc_sim_blame(&end->dgram_cause, xqc_sim_resume_defect(side, from),
+            xqc_sim_blame(&end->dgram_cause, xqc_sim_resume_defect(side),
                           limit);
             xqc_sim_violation(XQC_SIM_RESUME, end->dgram_cause.defect, side, 0,
                               g_sim.now - from, limit);
