@@ -9,7 +9,7 @@
 #include "src/transport/xqc_utils.h"
 #include "src/transport/xqc_reinjection.h"
 #include "src/transport/xqc_multipath.h"
-
+#include "src/transport/xqc_path_health.h"
 
 static const char * const timer_type_2_str[XQC_TIMER_N] = {
 
@@ -126,20 +126,26 @@ xqc_timer_loss_detection_timeout(xqc_timer_type_t type, xqc_usec_t now, void *us
             return;
         }
 
-        /* Client sends an anti-deadlock packet */
+        /*
+         * Client sends an anti-deadlock packet (RFC 9002 Section 6.2.2.1),
+         * on this path like the probes above. Through the scheduler, it
+         * could wait forever: WLB keeps packets off a path after three
+         * PTOs, and during the handshake this path is the only one.
+         */
         if (xqc_conn_has_hsk_keys(conn)) {
             /* send Handshake packet proves address ownership. */
-            xqc_conn_send_one_ack_eliciting_pkt(conn, XQC_PNS_HSK);
+            xqc_path_send_ping_to_probe(path, XQC_PNS_HSK,
+                                        XQC_PATH_SPECIFIED_BY_PTO);
 
         } else {
             /* send Initial to earn more anti-amplification credit */
-            xqc_conn_send_one_ack_eliciting_pkt(conn, XQC_PNS_INIT);
+            xqc_path_send_ping_to_probe(path, XQC_PNS_INIT,
+                                        XQC_PATH_SPECIFIED_BY_PTO);
         }
     }
 
     send_ctl->ctl_pto_count++;
     conn->max_pto_cnt = xqc_max(send_ctl->ctl_pto_count, conn->max_pto_cnt);
-
     xqc_log(conn->log, XQC_LOG_DEBUG, "|xqc_send_ctl_set_loss_detection_timer|PTO|conn:%p|pto_count:%ud", 
             conn, send_ctl->ctl_pto_count);
     xqc_send_ctl_set_loss_detection_timer(send_ctl);

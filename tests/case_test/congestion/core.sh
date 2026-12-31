@@ -421,7 +421,6 @@ index($0, "|mark lost|") && (loss_key() in probe || loss_key() in reported_probe
 }
 index($0, "|OnLostDetection|largest_lost sent time: ") {
     sent = field("largest_lost sent time: ")
-    sub(/[^0-9]+$/, "", sent)
     if (!(sent in marked_sent)) {
         print
         failed = 1

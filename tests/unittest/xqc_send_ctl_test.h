@@ -107,6 +107,8 @@ void xqc_test_send_ctl_pc_acked_in_between(void);
 void xqc_test_send_ctl_pc_needs_sample_and_confirmation(void);
 void xqc_test_send_ctl_pc_lost_close_together(void);
 void xqc_test_send_ctl_pc_loss_timer(void);
+void xqc_test_send_ctl_client_probe_skips_scheduler(void);
+void xqc_test_send_ctl_client_no_probe_after_validation(void);
 void xqc_test_send_ctl_pc_lost_pmtud_probe(void);
 void xqc_test_send_ctl_pc_per_path(void);
 void xqc_test_send_ctl_pc_pto_copies(void);
@@ -209,6 +211,16 @@ void xqc_test_ack_delay_clock_backwards(void);
  */
 void xqc_test_send_ctl_pto_rearm(void);
 void xqc_test_send_ctl_pto_rearm_past_deadline(void);
+
+/*
+ * RFC 9000 Section 8.1: before the client address is validated, the server
+ * sends at most three times the bytes it received, the datagram being sent
+ * included.
+ */
+void xqc_test_send_ctl_amplification_fills_budget(void);
+void xqc_test_send_ctl_amplification_holds_datagram(void);
+void xqc_test_send_ctl_amplification_limit_on_pto(void);
+void xqc_test_send_ctl_amplification_short_burst(void);
 
 /*
  * The congestion controller gets with each RTT sample the part of it that

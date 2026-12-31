@@ -934,6 +934,7 @@ xqc_server_conn_close_notify(xqc_connection_t *conn, const xqc_cid_t *cid,
     DEBUG;
     user_conn_t *user_conn = (user_conn_t *)user_data;
     xqc_conn_stats_t stats = xqc_conn_get_stats(ctx.engine, cid);
+    free(stats.paths_info); /* caller-owned, unused here */
     printf("send_count:%u, lost_count:%u, lost_dgram_count:%u, tlp_count:%u, "
            "recv_count:%u, srtt:%" PRIu64
            " early_data_flag:%d, conn_err:%d, ack_info:%s, alpn:%s\n",
@@ -1483,6 +1484,7 @@ xqc_server_h3_conn_close_notify(xqc_h3_conn_t *h3_conn, const xqc_cid_t *cid,
     DEBUG;
     user_conn_t *user_conn = (user_conn_t *)conn_user_data;
     xqc_conn_stats_t stats = xqc_conn_get_stats(ctx.engine, cid);
+    free(stats.paths_info); /* caller-owned, unused here */
     printf("send_count:%u, lost_count:%u, tlp_count:%u, recv_count:%u, srtt:%" PRIu64
            " early_data_flag:%d, conn_err:%d, ack_info:%s, conn_info:%s, alpn:%s\n",
            stats.send_count, stats.lost_count, stats.tlp_count, stats.recv_count,
@@ -1586,6 +1588,7 @@ xqc_server_h3_conn_handshake_finished(xqc_h3_conn_t *h3_conn, void *conn_user_da
     DEBUG;
     user_conn_t *user_conn = (user_conn_t *)conn_user_data;
     xqc_conn_stats_t stats = xqc_conn_get_stats(ctx.engine, &user_conn->cid);
+    free(stats.paths_info); /* caller-owned, unused here */
     printf("0rtt_flag:%d\n", stats.early_data_flag);
     printf("h3_datagram_mss:%zd\n", xqc_h3_ext_datagram_get_mss(h3_conn));
 
@@ -3833,6 +3836,12 @@ main(int argc, char *argv[])
         conn_settings.receive_timestamps_exponent = 0;
     }
 
+    /* cases 1321-1322: receive timestamps with draft-21 multipath */
+    if (g_test_case == 1321 || g_test_case == 1322) {
+        conn_settings.extended_ack_features = 2;
+        conn_settings.max_receive_timestamps_per_ack = 45;
+    }
+
     /* MASQUE E2E test cases */
     if (g_test_case == XQC_TEST_CASE_MASQUE_CONNECT_IP
         || g_test_case == XQC_TEST_CASE_MASQUE_CONNECT_IP_MP)
@@ -3857,6 +3866,19 @@ main(int argc, char *argv[])
     /* test 702: server starts with reduced max_streams_bidi from the beginning */
     if (g_test_case == 702) {
         conn_settings.max_streams_bidi = 1;
+    }
+
+    /*
+     * cases 1303/1304: path IDs 0 and 1 only, below the client's limit;
+     * 1303 grants more path IDs on PATHS_BLOCKED. Case 1306 keeps the
+     * default limit of 8 and grants up to 16, the client's own limit.
+     */
+    if (g_test_case == 1303 || g_test_case == 1304) {
+        conn_settings.init_max_path_id = 1;
+    }
+
+    if (g_test_case == 1303 || g_test_case == 1306) {
+        conn_settings.max_path_id_grant_max_value = 16;
     }
 
     xqc_config_t config;
