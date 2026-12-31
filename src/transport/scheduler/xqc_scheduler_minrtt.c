@@ -7,7 +7,7 @@
 #include "src/transport/scheduler/xqc_scheduler_common.h"
 #include "src/transport/xqc_send_ctl.h"
 #include "src/transport/xqc_multipath.h"
-
+#include "src/transport/xqc_path_health.h"
 
 typedef struct {
     /* when dead paths were last probed (xqc_minrtt_scheduler_handle_conn_event) */

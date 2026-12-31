@@ -34,6 +34,30 @@ the [Nginx code style](https://nginx.org/en/docs/dev/development_guide.html#code
   same formatting conventions to `do` and `while` loops.
 - Put one space between `switch` and its condition. Put the opening brace on
   the same line and the closing brace on its own line. Align `case` with `switch`.
+- Write the formats of `xqc_log()`, `xqc_sprintf()` and the other functions
+  and macros that pass a format to `xqc_vsprintf()` in its grammar, which the
+  comment above it in `src/common/xqc_str.c` lists, not in printf's: `%ud`
+  for `unsigned int`, `%ui` for `uint64_t`, `%uz` for `size_t`, and `%L`
+  for `int64_t`. Pass each argument with the type that its conversion reads.
+
+## Upstream Layout
+
+This fork merges alibaba/xquic regularly, and a line that differs from
+upstream only in layout conflicts at every merge. In a file that upstream also
+has, leave a line you do not change as upstream has it. Do not run a
+formatter on the whole file. The rules above apply to the lines you add or
+change; where they disagree with upstream's layout of an unchanged line,
+upstream's layout wins. One exception: unchanged code that you move into or
+out of a block is indented for its new depth. Indent it yourself: the script
+keeps the indentation such a line has.
+
+CI checks this. To fix a failure, run the script and commit the result:
+
+```bash
+git remote add upstream https://github.com/alibaba/xquic.git
+git fetch upstream main
+python3 scripts/upstream_layout.py
+```
 
 ## CUnit Naming
 
@@ -71,6 +95,7 @@ require the formatter. The C check verifies its major version before formatting.
 | Macro namespace and intent, general function prototypes and argument names | Review the C source and applicable build variants. |
 | Blank line before `else`, exceptional call wrapping, and exact RFC relevance | Review the change in context. |
 | Vendored paths | Git diff rejects `third_party/` changes. |
+| `xqc_vsprintf()` formats | The [Harness check](validation.md#harness-checks) runs the [log format check](../scripts/check_log_format.rb) on every C file: it reads the modifiers and conversions from `xqc_vsprintf()` and reports a conversion that it prints as text, printf syntax such as `%zu` or `%lld`, a format that ends inside a conversion, a part that is not a string literal, such as `PRIu64`, and an integer constant or a cast to another type as the `size_t` length of `%*s`. Review that each conversion reads the type of its argument. |
 
 ## Purpose
 

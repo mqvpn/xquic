@@ -1267,6 +1267,94 @@ xqc_test_new_token_frame_without_save_token(void)
     xqc_engine_destroy(conn->engine);
 }
 
+/* the debug line of a received PATH_RESPONSE frame, and its length */
+typedef struct {
+    unsigned char line[XQC_MAX_LOG_LEN];
+    size_t        len;
+    size_t        lines;
+} xqc_test_path_resp_log_t;
+
+static void
+xqc_test_path_response_log_write(xqc_log_level_t level, const void *buf,
+                                 size_t size, void *user_data)
+{
+    xqc_test_path_resp_log_t *capture = user_data;
+    char                      line[XQC_MAX_LOG_LEN + 1];
+
+    size = xqc_min(size, sizeof(capture->line));
+    memcpy(line, buf, size);
+    line[size] = '\0';
+
+    /* a NUL byte of the data comes after the field name */
+    if (strstr(line, "|RECV path_response_data:") != NULL) {
+        memcpy(capture->line, buf, size);
+        capture->len = size;
+        capture->lines++;
+    }
+}
+
+/*
+ * The debug line of a received PATH_RESPONSE frame shows the 8 bytes of its
+ * data, a NUL byte among them, and ends with the rest of the format:
+ * xqc_vsprintf() reads the length of "%*s" as a size_t.
+ */
+void
+xqc_test_path_response_frame_debug_log(void)
+{
+    /* PATH_RESPONSE, its data with a NUL byte and a byte above 0x7f */
+    unsigned char frame[] = {0x1b, 'r', 'e', 's', 0x00, 'p', 0xff, 'n', 's'};
+
+    static const char        field[] = "|RECV path_response_data:";
+    unsigned char            end[sizeof(field) + XQC_PATH_CHALLENGE_DATA_LEN];
+    size_t                   at;
+    xqc_int_t                ret;
+    xqc_packet_in_t          packet_in;
+    xqc_connection_t        *conn;
+    xqc_log_callbacks_t     *log_callbacks;
+    void                    *log_user_data;
+    xqc_log_callbacks_t      callbacks = {0};
+    xqc_test_path_resp_log_t capture = {0};
+
+    conn = test_engine_connect();
+    CU_ASSERT_PTR_NOT_NULL_FATAL(conn);
+
+    callbacks.xqc_log_write_err = xqc_test_path_response_log_write;
+    log_callbacks = conn->log->log_callbacks;
+    log_user_data = conn->log->user_data;
+    conn->log->log_level = XQC_LOG_DEBUG;
+    conn->log->log_callbacks = &callbacks;
+    conn->log->user_data = &capture;
+
+    memset(&packet_in, 0, sizeof(packet_in));
+    packet_in.pi_pkt.pkt_type = XQC_PTYPE_SHORT_HEADER;
+    packet_in.pi_path_id = XQC_INITIAL_PATH_ID;
+    packet_in.pos = frame;
+    packet_in.last = frame + sizeof(frame);
+    ret = xqc_process_path_response_frame(conn, &packet_in);
+
+    conn->log->log_callbacks = log_callbacks;
+    conn->log->user_data = log_user_data;
+
+    /* it answers no PATH_CHALLENGE, and is ignored */
+    CU_ASSERT_EQUAL(ret, XQC_OK);
+    CU_ASSERT_EQUAL(conn->conn_err, 0);
+
+    /* the field, the 8 bytes of data, then the last '|' of the format */
+    memcpy(end, field, sizeof(field) - 1);
+    memcpy(end + sizeof(field) - 1, frame + 1, XQC_PATH_CHALLENGE_DATA_LEN);
+    end[sizeof(end) - 1] = '|';
+#if !defined(XQC_DISABLE_LOG) && !defined(XQC_ONLY_ERROR_LOG)
+    at = capture.len >= sizeof(end) ? capture.len - sizeof(end) : 0;
+    CU_ASSERT_EQUAL(capture.lines, 1);
+    CU_ASSERT_EQUAL(memcmp(capture.line + at, end, sizeof(end)), 0);
+#else
+    /* the debug line is compiled out */
+    CU_ASSERT_EQUAL(capture.lines, 0);
+#endif
+
+    xqc_engine_destroy(conn->engine);
+}
+
 void
 xqc_test_conn_close_reason_truncated(void)
 {
