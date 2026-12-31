@@ -235,7 +235,7 @@ xqc_test_bbr2_probe_wait_bounds(void)
 }
 
 /*
- * Before the full bandwidth is found, the estimate can come from one sample:
+ * The bandwidth estimate can come from one sample:
  * here 1200 bytes acknowledged 11 seconds after they left, across an outage,
  * with an RTT sample as bad. Loss recovery lowers the pacing rate, but not to
  * that estimate, or the pacing timer of the next packet would hold the path
@@ -301,6 +301,11 @@ xqc_test_bbr2_startup_recovery_pacing_rate_floor(void)
     bbr2->pacing_rate = 1000;
     xqc_bbr2_cb.xqc_cong_ctl_on_ack_multiple_pkts(bbr2, &sampler);
     CU_ASSERT_EQUAL(bbr2->pacing_rate, 1000);
+
+    /* once the bandwidth is known the bound holds in every state */
+    bbr2->full_bandwidth_reached = 1;
+    xqc_bbr2_cb.xqc_cong_ctl_on_ack_multiple_pkts(bbr2, &sampler);
+    CU_ASSERT_EQUAL(bbr2->pacing_rate, 4 * XQC_MSS * 1000000ULL / XQC_kInitialRtt_us);
 
     xqc_engine_destroy(engine);
 #endif
