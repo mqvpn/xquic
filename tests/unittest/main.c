@@ -1711,6 +1711,22 @@ main(int argc, char *argv[])
                         xqc_test_fec_final_scheme)
         || !CU_add_test(pSuite, "xqc_test_fec_final_scheme_out_of_range",
                         xqc_test_fec_final_scheme_out_of_range)
+        || !CU_add_test(pSuite, "xqc_test_fec_block_number_wrap",
+                        xqc_test_fec_block_number_wrap)
+        || !CU_add_test(pSuite, "xqc_test_fec_block_number_wrap_late_block",
+                        xqc_test_fec_block_number_wrap_late_block)
+        || !CU_add_test(pSuite, "xqc_test_fec_block_number_wrap_window",
+                        xqc_test_fec_block_number_wrap_window)
+        || !CU_add_test(pSuite, "xqc_test_fec_block_number_wrap_stale_block",
+                        xqc_test_fec_block_number_wrap_stale_block)
+        || !CU_add_test(pSuite, "xqc_test_fec_block_number_out_of_range",
+                        xqc_test_fec_block_number_out_of_range)
+        || !CU_add_test(pSuite, "xqc_test_fec_repair_before_late_source",
+                        xqc_test_fec_repair_before_late_source)
+        || !CU_add_test(pSuite, "xqc_test_fec_repair_first_across_restart",
+                        xqc_test_fec_repair_first_across_restart)
+        || !CU_add_test(pSuite, "xqc_test_fec_stale_symbols_dropped",
+                        xqc_test_fec_stale_symbols_dropped)
         || !CU_add_test(pSuite, "xqc_test_fec_cc_decoder_symbol_size",
                         xqc_test_fec_cc_decoder_symbol_size)
         || !CU_add_test(pSuite, "xqc_test_fec_cc_decoder_max_symbol_size",

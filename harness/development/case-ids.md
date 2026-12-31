@@ -47,7 +47,7 @@ its case is retired so later changes cannot reuse it.
 | `[1300, 1399]` | Multipath QUIC | `1300-1309`, `1311-1322`, `1330-1331`, `1386-1387` |
 | `[1400, 1499]` | MoQT | `1404-1405` (Track-stream object payload length over/within limit), `1441-1451`, `1453-1456`, `1457-1459` (Native QUIC 0-RTT startup, rejection and flag compatibility), `1466-1484`, `1491-1498` |
 | `[1500, 1599]` | LOC and MSF application protocols | None |
-| `[1600, 1699]` | FEC and experimental transport extensions | None |
+| `[1600, 1699]` | FEC and experimental transport extensions | `1600` |
 | `[1700, 1799]` | Common runtime, public API, and test harness | `1702-1703`, `1706`, `1713-1716`, `1719-1721` |
 
 This fork allocates `1098-1099` to its MASQUE CONNECT-IP e2e cases
