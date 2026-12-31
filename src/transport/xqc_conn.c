@@ -2251,7 +2251,7 @@ xqc_conn_schedule_packets(xqc_connection_t *conn,  xqc_list_head_t *head,
     ssize_t ret;
     uint32_t send_repair_num, src_syb_num;
     uint64_t stream_id;
-    xqc_bool_t cc_blocked, reset_rpr_timer;
+    xqc_bool_t cc_blocked, reset_rpr_timer, no_path = XQC_FALSE;
     xqc_usec_t now, cq_fin_timeout;
     xqc_path_ctx_t *path;
     xqc_list_head_t *pos, *next;
@@ -2288,6 +2288,10 @@ xqc_conn_schedule_packets(xqc_connection_t *conn,  xqc_list_head_t *head,
                     path->path_id, path->path_state, xqc_frame_type_2_str(conn->engine, packet_out->po_frame_types),
                     packet_out->po_stream_id, packet_out->po_stream_offset);
 
+        /* no path would take it: only packets bound to a path still go */
+        } else if (no_path) {
+            continue;
+
         /* 2. schedule packet multipath */
         } else {
             path = conn->scheduler_callback->
@@ -2305,7 +2309,11 @@ xqc_conn_schedule_packets(xqc_connection_t *conn,  xqc_list_head_t *head,
                 if (xqc_timer_is_set(&conn->conn_timer_manager, XQC_TIMER_QUEUE_FIN)) {
                     reset_rpr_timer = 1;
                 }
-                break;
+                if (cc_blocked) {
+                    break;
+                }
+                no_path = XQC_TRUE;
+                continue;
             }
         }
 

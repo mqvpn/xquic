@@ -43,7 +43,6 @@ const char *const xqc_sim_defect_name[XQC_SIM_DEFECT_N] = {
     [XQC_SIM_NEW] = "new",
     [XQC_SIM_BBR2_PACING] = "bbr2-pacing",
     [XQC_SIM_WLB_RESUME] = "wlb-resume",
-    [XQC_SIM_WLB_ACK_BEHIND] = "wlb-ack-behind",
     [XQC_SIM_BACKUP_FEC_DEAD_PATH] = "backup-fec-dead-path",
 };
 
@@ -543,23 +542,6 @@ xqc_sim_usable(void)
     return XQC_FALSE;
 }
 
-/* whether an ACK bound to its path waits in the queue of the connection */
-static xqc_bool_t
-xqc_sim_ack_waits(xqc_connection_t *conn)
-{
-    xqc_list_head_t  *pos;
-    xqc_packet_out_t *po;
-
-    xqc_list_for_each(pos, &conn->conn_send_queue->sndq_send_packets_high_pri)
-    {
-        po = xqc_list_entry(pos, xqc_packet_out_t, po_list);
-        if ((po->po_frame_types & XQC_FRAME_BIT_ACK_MP) && po->po_path_flag) {
-            return XQC_TRUE;
-        }
-    }
-    return XQC_FALSE;
-}
-
 /*
  * backup-fec-dead-path: the end holds an active path that had three PTOs, or
  * whose link was down at some time since from
@@ -601,19 +583,15 @@ xqc_sim_resume_defect(xqc_sim_side_t side, xqc_usec_t from)
     xqc_list_head_t  *pos;
     xqc_path_ctx_t   *path;
 
-    /* two ends whose WLB keeps off every path wait for each other's ACK */
+    /*
+     * wlb-resume: two ends whose WLB keeps off every path wait for each
+     * other's ACK, which WLB is given to place, and holds
+     */
     if (xqc_sim_wlb() && xqc_sim_blackholed(client)
-        && xqc_sim_blackholed(server))
+        && xqc_sim_blackholed(server)
+        && client->conn_settings.mp_ack_on_any_path)
     {
-        /* wlb-resume: which WLB is given to place, and holds */
-        if (client->conn_settings.mp_ack_on_any_path) {
-            return XQC_SIM_WLB_RESUME;
-        }
-
-        /* wlb-ack-behind: which is behind a packet that WLB holds */
-        if (xqc_sim_ack_waits(client) || xqc_sim_ack_waits(server)) {
-            return XQC_SIM_WLB_ACK_BEHIND;
-        }
+        return XQC_SIM_WLB_RESUME;
     }
 
     if (xqc_sim_fec_dead_path(sender, from)) {
