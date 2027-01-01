@@ -599,7 +599,9 @@ xqc_sim_check_download(void)
     }
 
     min_rtt = *xqc_sim_min_rtt();
-    if (strcmp(g_sim.opt.scenario, "sparse") == 0 && min_rtt > rtt * 11 / 10) {
+    if (strcmp(g_sim.opt.scenario, "sparse") == 0
+        && (min_rtt > rtt * 11 / 10 || min_rtt < rtt * 9 / 10))
+    {
         xqc_sim_violation(XQC_SIM_MIN_RTT, XQC_SIM_NEW, XQC_SIM_SERVER, 0,
                           min_rtt, rtt);
     }
@@ -612,7 +614,8 @@ xqc_sim_check_download_end(void)
     const xqc_sim_link_t *link = &g_sim.link[0][XQC_SIM_SERVER];
     uint64_t rate, queue, rtt = g_sim.link[0][0].delay + link->delay;
 
-    if (strcmp(g_sim.opt.scenario, "sparse") == 0) {
+    /* no connection to measure: "connected" has said so */
+    if (strcmp(g_sim.opt.scenario, "sparse") == 0 || g_sim.queue_n < 2) {
         return;
     }
 
@@ -812,6 +815,9 @@ xqc_sim_self_test(void)
     xqc_sim_begin(&opt);
     xqc_sim_traffic(6000 * XQC_SIM_MS);
     *xqc_sim_min_rtt() *= 2;
+    xqc_sim_check_download();
+    missed += xqc_sim_expect(XQC_SIM_MIN_RTT) != XQC_OK;
+    *xqc_sim_min_rtt() /= 8;
     xqc_sim_check_download();
     missed += xqc_sim_expect(XQC_SIM_MIN_RTT) != XQC_OK;
     xqc_sim_end(&result);

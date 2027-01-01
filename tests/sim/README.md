@@ -66,7 +66,7 @@ it: the simulation cannot see whether it holds the PATH_RESPONSE.
 ## Checks on the congestion control
 
 In `sparse`, `longer` and `slower` only the server sends, on one link of 5 to
-20 Mbit/s with an RTT of 10 to 80 ms and a queue of 10 RTTs. They run with WLB
+20 Mbit/s with an RTT of 10 to 80 ms and a queue of 10 times that RTT. They run with WLB
 only, and measure from 5 seconds on.
 
 - `min-rtt`, in `sparse`: 100 bytes every 200 ms. The smallest RTT that the

@@ -376,7 +376,7 @@ main(int argc, char **argv)
                 continue;
             }
             /* one path leaves nothing to schedule, and FEC takes of the rate */
-            if (sched == NULL && xqc_sim_is_download(xqc_sim_scenarios[i])
+            if (xqc_sim_is_download(xqc_sim_scenarios[i])
                 && s->cb != &xqc_wlb_scheduler_cb)
             {
                 continue;
