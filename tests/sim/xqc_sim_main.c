@@ -26,10 +26,10 @@
 
 /*
  * The defects that the fixed runs have to show, so that the change that fixes
- * one also removes what xqc_sim_check.c knows about it.
+ * one also removes what xqc_sim_check.c knows about it. XQC_SIM_NEW ends it.
  */
 static const xqc_sim_defect_t xqc_sim_shown[] = {
-    XQC_SIM_WLB_RESUME,
+    XQC_SIM_NEW,
 };
 
 /* seeds that found something, which the fixed runs keep */
@@ -43,7 +43,6 @@ static const xqc_sim_extra_t xqc_sim_extra[] = {
     {"handshake", 27},
 };
 
-#define XQC_SIM_SHOWN_N (sizeof(xqc_sim_shown) / sizeof(xqc_sim_shown[0]))
 #define XQC_SIM_EXTRA_N (sizeof(xqc_sim_extra) / sizeof(xqc_sim_extra[0]))
 
 typedef struct {
@@ -241,7 +240,7 @@ xqc_sim_report(const char *prog, const xqc_sim_run_t *runs, size_t n,
         }
     }
 
-    for (k = 0; fixed && k < XQC_SIM_SHOWN_N; k++) {
+    for (k = 0; fixed && xqc_sim_shown[k] != XQC_SIM_NEW; k++) {
         if (!(seen & XQC_SIM_BIT(xqc_sim_shown[k]))) {
             failed++;
             printf("FAIL %s: not seen; if it is fixed, remove it from "

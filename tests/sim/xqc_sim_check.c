@@ -41,7 +41,6 @@ const char *const xqc_sim_check_name[XQC_SIM_CHECK_N] = {
 
 const char *const xqc_sim_defect_name[XQC_SIM_DEFECT_N] = {
     [XQC_SIM_NEW] = "new",
-    [XQC_SIM_WLB_RESUME] = "wlb-resume",
 };
 
 /* a packet of the connection, and the copies of it that exist */
@@ -242,36 +241,6 @@ xqc_sim_path_can_send(xqc_path_ctx_t *path)
 {
     return path->path_state == XQC_PATH_STATE_ACTIVE
            && !xqc_send_ctl_check_anti_amplification(path->path_send_ctl, 0);
-}
-
-static xqc_bool_t
-xqc_sim_wlb(void)
-{
-    return strcmp(g_sim.opt.sched->name, "wlb") == 0;
-}
-
-static xqc_bool_t
-xqc_sim_silent(xqc_path_ctx_t *path)
-{
-    return xqc_send_ctl_get_effective_pto_count(path->path_send_ctl) >= 3;
-}
-
-/* whether WLB keeps off every path that could send: three PTOs on each */
-static xqc_bool_t
-xqc_sim_blackholed(xqc_connection_t *conn)
-{
-    xqc_list_head_t *pos;
-    xqc_path_ctx_t  *path;
-
-    xqc_list_for_each(pos, &conn->conn_paths_list)
-    {
-        path = xqc_list_entry(pos, xqc_path_ctx_t, path_list);
-        if (path->path_state == XQC_PATH_STATE_ACTIVE && !xqc_sim_silent(path))
-        {
-            return XQC_FALSE;
-        }
-    }
-    return XQC_TRUE;
 }
 
 /* once a defect is over, what it held still has the usual time to move */
@@ -488,27 +457,6 @@ xqc_sim_usable(void)
     return XQC_FALSE;
 }
 
-/* the known defect that keeps the datagrams from an end, if one does */
-static xqc_sim_defect_t
-xqc_sim_resume_defect(xqc_sim_side_t side)
-{
-    xqc_connection_t *client = g_sim.end[XQC_SIM_CLIENT].conn;
-    xqc_connection_t *server = g_sim.end[XQC_SIM_SERVER].conn;
-
-    /*
-     * wlb-resume: two ends whose WLB keeps off every path wait for each
-     * other's ACK, which WLB is given to place, and holds
-     */
-    if (xqc_sim_wlb() && xqc_sim_blackholed(client)
-        && xqc_sim_blackholed(server)
-        && client->conn_settings.mp_ack_on_any_path)
-    {
-        return XQC_SIM_WLB_RESUME;
-    }
-
-    return XQC_SIM_NEW;
-}
-
 /*
  * Both ends send datagrams all the time, so they arrive all the time, but
  * for the wait after an outage. After one of every path, the probe that finds
@@ -551,8 +499,7 @@ xqc_sim_check_resume(void)
             end->dgram_cause.defect = XQC_SIM_NEW;
 
         } else {
-            xqc_sim_blame(&end->dgram_cause, xqc_sim_resume_defect(side),
-                          limit);
+            xqc_sim_blame(&end->dgram_cause, XQC_SIM_NEW, limit);
             xqc_sim_violation(XQC_SIM_RESUME, end->dgram_cause.defect, side, 0,
                               g_sim.now - from, limit);
         }

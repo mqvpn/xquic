@@ -42,7 +42,6 @@ typedef enum {
  */
 typedef enum {
     XQC_SIM_NEW, /* not known */
-    XQC_SIM_WLB_RESUME,
     XQC_SIM_DEFECT_N,
 } xqc_sim_defect_t;
 
