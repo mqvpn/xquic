@@ -2116,6 +2116,87 @@ xqc_test_linger_sent_packet(xqc_connection_t *conn, xqc_packet_number_t pn,
         po, &sq->sndq_unacked_packets[XQC_PNS_APP_DATA], sq);
 }
 
+/* send a packet that waited for a path, and then on it, for so many ms */
+static void
+xqc_test_dgram_wait_send(xqc_connection_t *conn, xqc_packet_number_t pn,
+                         xqc_frame_type_bit_t frame, xqc_usec_t unassigned,
+                         xqc_usec_t assigned)
+{
+    xqc_path_ctx_t   *path = conn->conn_initial_path;
+    xqc_send_queue_t *sq = conn->conn_send_queue;
+    xqc_packet_out_t *po = xqc_packet_out_get(sq);
+    xqc_usec_t        accept = 1000000;
+
+    CU_ASSERT_FATAL(po != NULL);
+    po->po_pkt.pkt_type = XQC_PTYPE_SHORT_HEADER;
+    po->po_pkt.pkt_pns = XQC_PNS_APP_DATA;
+    po->po_pkt.pkt_num = pn;
+    po->po_path_id = path->path_id;
+    po->po_frame_types = frame & ~XQC_FRAME_BIT_ACK;
+    po->po_used_size = 1200;
+    if (frame & XQC_FRAME_BIT_DATAGRAM) {
+        po->po_dgram_accept_time = accept;
+    }
+    /* XQC_FRAME_BIT_ACK stands for a copy here, as those sent again are */
+    if (frame & XQC_FRAME_BIT_ACK) {
+        xqc_packet_out_t *copy = xqc_packet_out_get(sq);
+
+        CU_ASSERT_FATAL(copy != NULL);
+        xqc_packet_out_copy(copy, po);
+        xqc_send_queue_insert_unacked(
+            po, &sq->sndq_unacked_packets[XQC_PNS_APP_DATA], sq);
+        po = copy;
+    }
+    po->po_sched_time = accept + unassigned * 1000;
+    po->po_sent_time = po->po_sched_time + assigned * 1000;
+    xqc_send_ctl_on_packet_sent(path->path_send_ctl, xqc_get_pn_ctl(conn, path),
+                                po, po->po_sent_time);
+    xqc_send_queue_insert_unacked(
+        po, &sq->sndq_unacked_packets[XQC_PNS_APP_DATA], sq);
+}
+
+/*
+ * The path metrics count the DATAGRAM packets by how long they waited for a
+ * path and then on it: bucket i is less than 2^i ms, the last any longer.
+ * Other packets, and the copies sent again, are not counted.
+ */
+void
+xqc_test_conn_dgram_wait_metrics(void)
+{
+    xqc_connection_t   *conn = test_engine_connect();
+    xqc_conn_stats_t    stats = {0};
+    xqc_path_metrics_t *m;
+    uint32_t            unassigned[XQC_DGRAM_WAIT_BUCKETS] = {0};
+    uint32_t            assigned[XQC_DGRAM_WAIT_BUCKETS] = {0};
+
+    CU_ASSERT_PTR_NOT_NULL_FATAL(conn);
+    conn->conn_initial_path->path_state = XQC_PATH_STATE_ACTIVE;
+
+    xqc_test_dgram_wait_send(conn, 1, XQC_FRAME_BIT_DATAGRAM, 0, 3);
+    xqc_test_dgram_wait_send(conn, 2, XQC_FRAME_BIT_DATAGRAM, 40, 0);
+    xqc_test_dgram_wait_send(conn, 3, XQC_FRAME_BIT_DATAGRAM, 1, 5000);
+    xqc_test_dgram_wait_send(conn, 4, XQC_FRAME_BIT_PING, 40, 40);
+    xqc_test_dgram_wait_send(conn, 5,
+                             XQC_FRAME_BIT_DATAGRAM | XQC_FRAME_BIT_ACK, 40,
+                             40);
+    unassigned[0] = 1;
+    unassigned[1] = 1;
+    unassigned[6] = 1;
+    assigned[0] = 1;
+    assigned[2] = 1;
+    assigned[XQC_DGRAM_WAIT_BUCKETS - 1] = 1;
+
+    xqc_conn_path_metrics_print(conn, &stats);
+    CU_ASSERT_EQUAL_FATAL(stats.paths_info_count, 1);
+    m = &stats.paths_info[0];
+    CU_ASSERT(memcmp(m->path_dgram_wait_unassigned, unassigned,
+                     sizeof(unassigned)) == 0);
+    CU_ASSERT(memcmp(m->path_dgram_wait_assigned, assigned, sizeof(assigned))
+              == 0);
+    xqc_free(stats.paths_info);
+    xqc_engine_destroy(conn->engine);
+}
+
 static void
 xqc_test_linger_ack(xqc_connection_t *conn, xqc_packet_number_t pn,
                     xqc_usec_t recv_time)

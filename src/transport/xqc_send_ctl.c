@@ -756,12 +756,32 @@ xqc_send_ctl_update_cwnd_limited(xqc_send_ctl_t *send_ctl, xqc_usec_t now)
 /**
  * OnPacketSent
  */
+static void
+xqc_send_ctl_count_wait(uint32_t *buckets, xqc_usec_t from, xqc_usec_t to)
+{
+    xqc_usec_t ms = to > from ? (to - from) / 1000 : 0;
+    int        i = 0;
+
+    while (i < XQC_DGRAM_WAIT_BUCKETS - 1 && ms >= ((xqc_usec_t)1 << i)) {
+        i++;
+    }
+    buckets[i]++;
+}
+
 void
 xqc_send_ctl_on_packet_sent(xqc_send_ctl_t *send_ctl, xqc_pn_ctl_t *pn_ctl, xqc_packet_out_t *packet_out, xqc_usec_t now)
 {
     xqc_pkt_num_space_t pns = packet_out->po_pkt.pkt_pns;
 
     xqc_send_queue_dgram_unsent_done(send_ctl->ctl_conn->conn_send_queue, packet_out);
+
+    if (packet_out->po_dgram_accept_time != 0 && packet_out->po_sched_time != 0) {
+        xqc_send_ctl_count_wait(send_ctl->ctl_dgram_wait_unassigned,
+                                packet_out->po_dgram_accept_time,
+                                packet_out->po_sched_time);
+        xqc_send_ctl_count_wait(send_ctl->ctl_dgram_wait_assigned,
+                                packet_out->po_sched_time, now);
+    }
 
     /* a retransmission copied its original's */
     packet_out->po_acked_below = 0;

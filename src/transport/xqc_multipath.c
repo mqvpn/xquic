@@ -1560,6 +1560,12 @@ xqc_conn_path_metrics_print(xqc_connection_t *conn, xqc_conn_stats_t *stats)
              * the path instead
              */
             m->path_lost_count = path->path_send_ctl->ctl_lost_pkts_number;
+            memcpy(m->path_dgram_wait_unassigned,
+                   path->path_send_ctl->ctl_dgram_wait_unassigned,
+                   sizeof(m->path_dgram_wait_unassigned));
+            memcpy(m->path_dgram_wait_assigned,
+                   path->path_send_ctl->ctl_dgram_wait_assigned,
+                   sizeof(m->path_dgram_wait_assigned));
             m->path_state           = path->path_state;
             if (path->path_send_ctl->ctl_cong_callback
                 && path->path_send_ctl->ctl_cong_callback->xqc_cong_ctl_get_cwnd)

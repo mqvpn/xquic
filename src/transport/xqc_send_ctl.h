@@ -216,6 +216,9 @@ typedef struct xqc_send_ctl_s {
     xqc_usec_t                  ctl_delivered_time;     /* time when the current packet was acked */
     xqc_usec_t                  ctl_first_sent_time;    /* Send time of the first packet in the current sampling period */
     uint32_t                    ctl_lost_pkts_number;   /* how many packets have been lost so far */
+    /* see xqc_path_metrics_t */
+    uint32_t                    ctl_dgram_wait_unassigned[XQC_DGRAM_WAIT_BUCKETS];
+    uint32_t                    ctl_dgram_wait_assigned[XQC_DGRAM_WAIT_BUCKETS];
 
     xqc_packet_number_t         ctl_reordering_packet_threshold;
     int32_t                     ctl_reordering_time_threshold_shift;

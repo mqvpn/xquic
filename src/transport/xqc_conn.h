@@ -548,6 +548,7 @@ struct xqc_connection_s {
 
     /* for datagram */
     uint64_t                        next_dgram_id;
+    uint32_t                        dgram_wait_seq; /* DATAGRAM packets written */
     /* WLB scheduler: flow hash hint set by app before datagram_send() */
     uint32_t next_dgram_flow_hash;
     /* conn_settings.defer_send_flush: "a wakeup has been armed for work this

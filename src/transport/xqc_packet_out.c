@@ -169,6 +169,8 @@ xqc_packet_out_copy(xqc_packet_out_t *dst, xqc_packet_out_t *src)
     unsigned int size = dst->po_buf_size;
     xqc_memcpy(dst, src, sizeof(xqc_packet_out_t));
     dst->po_origin_ref_cnt = 0;
+    /* the wait of a copy would hold the time its original was in flight */
+    dst->po_dgram_accept_time = 0;
 
     xqc_packet_out_t *origin = src->po_origin == NULL ? src : src->po_origin;
 
@@ -1484,6 +1486,10 @@ xqc_write_datagram_frame_to_packet(xqc_connection_t *conn, xqc_pkt_type_t pkt_ty
     
     if (dgram_id) {
         *dgram_id = packet_out->po_dgram_id;
+    }
+    /* one in XQC_DGRAM_WAIT_SAMPLE is timed, to spare the others the clock */
+    if (conn->dgram_wait_seq++ % XQC_DGRAM_WAIT_SAMPLE == 0) {
+        packet_out->po_dgram_accept_time = xqc_monotonic_timestamp();
     }
 
     if (pkt_type == XQC_PTYPE_0RTT) {

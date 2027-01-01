@@ -1992,6 +1992,9 @@ _Static_assert(XQC_PATH_HARD_CAP <= (1ULL << 32) - 1,
 #define XQC_CONN_INFO_LEN 400
 #define XQC_EXTERN_CONN_INFO_LEN 128
 
+#define XQC_DGRAM_WAIT_BUCKETS 12
+#define XQC_DGRAM_WAIT_SAMPLE  8
+
 typedef struct xqc_path_metrics_s {
     uint64_t            path_id;
 
@@ -2017,6 +2020,16 @@ typedef struct xqc_path_metrics_s {
     uint64_t path_pacing_rate;     /* pacing rate (bytes/sec) */
     uint32_t path_lost_count;      /* packets lost on this path */
     uint8_t path_state;            /* XQC_PATH_STATE_* */
+
+    /*
+     * How long the DATAGRAM packets sent on this path waited for a path, and
+     * then on the path until sent, measured on one packet in
+     * XQC_DGRAM_WAIT_SAMPLE. Counts of packets: [i] waited less than 2^i ms,
+     * and the last one any longer. The copies that a retransmission or a
+     * reinjection sends are left out.
+     */
+    uint32_t path_dgram_wait_unassigned[XQC_DGRAM_WAIT_BUCKETS];
+    uint32_t path_dgram_wait_assigned[XQC_DGRAM_WAIT_BUCKETS];
 } xqc_path_metrics_t;
 
 /**
