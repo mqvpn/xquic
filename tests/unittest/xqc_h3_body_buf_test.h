@@ -29,6 +29,7 @@ void xqc_test_h3bb_qpack_blocked_replay_resumes(void);
 void xqc_test_h3bb_qpack_blocked_trailer_bounded(void);
 void xqc_test_h3bb_close_paused_drains(void);
 void xqc_test_h3bb_close_no_callbacks_after(void);
+void xqc_test_h3bb_close_error_code(void);
 void xqc_test_h3bb_close_in_body_notify_last_stream(void);
 void xqc_test_h3bb_close_sibling_in_read_walk(void);
 void xqc_test_h3bb_close_before_trailer_notify(void);

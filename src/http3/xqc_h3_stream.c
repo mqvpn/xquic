@@ -49,9 +49,15 @@ xqc_h3_stream_create(xqc_h3_conn_t *h3c, xqc_stream_t *stream, xqc_h3_stream_typ
     return h3s;
 }
 
-/* close h3 stream actively */
 xqc_int_t
 xqc_h3_stream_close(xqc_h3_stream_t *h3s)
+{
+    return xqc_h3_stream_close_with_error(h3s, H3_REQUEST_CANCELLED);
+}
+
+/* close h3 stream actively */
+xqc_int_t
+xqc_h3_stream_close_with_error(xqc_h3_stream_t *h3s, uint64_t err_code)
 {
     h3s->flags |= XQC_HTTP3_STREAM_FLAG_ACTIVELY_CLOSED;
 
@@ -73,7 +79,7 @@ xqc_h3_stream_close(xqc_h3_stream_t *h3s)
          * lifetime of stream and h3 stream synchronizes,
          * will destroy h3 stream during stream close notify
          */
-        return xqc_stream_close(h3s->stream);
+        return xqc_stream_close_with_error(h3s->stream, err_code);
     }
 }
 

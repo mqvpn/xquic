@@ -1477,6 +1477,36 @@ h3bb_test_drain_and_close(h3bb_fx_t *fx, int idx)
     CU_ASSERT_EQUAL(xqc_h3_request_close(fx->req[idx].h3r), XQC_OK);
 }
 
+/*
+ * the close carries the code the application names, and
+ * H3_REQUEST_CANCELLED when it names none
+ */
+void
+xqc_test_h3bb_close_error_code(void)
+{
+    h3bb_fx_t fx;
+    int       named, plain;
+
+    named = h3bb_open_request(&fx, H3BB_LIMIT);
+    plain = h3bb_add_request(&fx);
+    h3bb_feed_headers(&fx, named);
+    h3bb_feed_headers(&fx, plain);
+    h3bb_turn(&fx);
+
+    h3bb_enter_pass(&fx);
+    CU_ASSERT_EQUAL(
+        xqc_h3_request_close_with_error(fx.req[named].h3r, H3_MESSAGE_ERROR),
+        XQC_OK);
+    CU_ASSERT_EQUAL(xqc_h3_request_close(fx.req[plain].h3r), XQC_OK);
+    h3bb_leave_pass(&fx);
+
+    CU_ASSERT_EQUAL(fx.req[named].stream->stream_err, H3_MESSAGE_ERROR);
+    CU_ASSERT_EQUAL(fx.req[plain].stream->stream_err, H3_REQUEST_CANCELLED);
+    CU_ASSERT_EQUAL(fx.conn->conn_err, 0);
+
+    h3bb_teardown(&fx);
+}
+
 void
 xqc_test_h3bb_close_in_body_notify_last_stream(void)
 {

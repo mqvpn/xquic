@@ -132,8 +132,14 @@ xqc_h3_request_destroy(xqc_h3_request_t *h3_request)
     xqc_free(h3_request);
 }
 
-xqc_int_t 
+xqc_int_t
 xqc_h3_request_close(xqc_h3_request_t *h3_request)
+{
+    return xqc_h3_request_close_with_error(h3_request, H3_REQUEST_CANCELLED);
+}
+
+xqc_int_t
+xqc_h3_request_close_with_error(xqc_h3_request_t *h3_request, uint64_t err_code)
 {
     xqc_h3_stream_t *h3s = h3_request->h3_stream;
     xqc_connection_t *conn = h3s->h3c->conn;
@@ -172,7 +178,7 @@ xqc_h3_request_close(xqc_h3_request_t *h3_request)
         }
     }
 
-    ret = xqc_h3_stream_close(h3s);
+    ret = xqc_h3_stream_close_with_error(h3s, err_code);
     if (ret) {
         xqc_log(conn->log, XQC_LOG_ERROR, "|fail|ret:%d|stream_id:%ui|conn:%p|conn_state:%s|"
                 "flag:%s|",

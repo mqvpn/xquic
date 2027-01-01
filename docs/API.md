@@ -978,6 +978,13 @@ xqc_int_t xqc_h3_request_close(xqc_h3_request_t *h3_request);
 Close a http3 request.
 After this interface is invoked, the destruction of http request instance will be notified through  h3_request_close_notify callback function.
 
+#### xqc_h3_request_close_with_error
+```
+xqc_int_t xqc_h3_request_close_with_error(xqc_h3_request_t *h3_request,
+    uint64_t err_code);
+```
+Close a http3 request as xqc_h3_request_close does, with the error code its RESET_STREAM and STOP_SENDING frames carry. xqc_h3_request_close sends H3_REQUEST_CANCELLED.
+
 #### xqc_h3_request_get_stats
 ```
 xqc_request_stats_t xqc_h3_request_get_stats(xqc_h3_request_t *h3_request);
