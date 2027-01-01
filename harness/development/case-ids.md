@@ -37,22 +37,24 @@ its case is retired so later changes cannot reuse it.
 
 | Range | New-case namespace | Allocated IDs |
 |-------|--------------------|---------------|
-| `[705, 799]` | QUIC Transport core | `705-728`, `735-759`, `764-766`, `799` |
-| `[800, 899]` | Recovery and congestion control | `800-811` |
+| `[705, 799]` | QUIC Transport core | `705-729`, `735-759`, `764-766`, `799` |
+| `[800, 899]` | Recovery and congestion control | `800-811`, `816-817` |
 | `[900, 999]` | QUIC-TLS | `900-907`, `909-912`, `947-948`, `999` |
-| `[1000, 1099]` | HTTP/3 framing, streams, and settings | `1000-1021`, `1026-1027`, `1032-1035`, `1098-1099` |
+| `[1000, 1099]` | HTTP/3 framing, streams, and settings | `1000-1021`, `1026-1027`, `1032-1035`, `1089-1099` |
 | `[1100, 1149]` | QPACK | None |
 | `[1150, 1199]` | HTTP priority | None |
 | `[1200, 1299]` | QUIC DATAGRAM | `1200-1205` |
-| `[1300, 1399]` | Multipath QUIC | `1300-1302`, `1305`, `1307-1309`, `1311-1320`, `1386-1387` |
+| `[1300, 1399]` | Multipath QUIC | `1300-1309`, `1311-1322`, `1330-1331`, `1386-1387` |
 | `[1400, 1499]` | MoQT | `1404-1405` (Track-stream object payload length over/within limit), `1441-1451`, `1453-1456`, `1457-1459` (Native QUIC 0-RTT startup, rejection and flag compatibility), `1466-1484`, `1491-1498` |
 | `[1500, 1599]` | LOC and MSF application protocols | None |
-| `[1600, 1699]` | FEC and experimental transport extensions | None |
+| `[1600, 1699]` | FEC and experimental transport extensions | `1600` |
 | `[1700, 1799]` | Common runtime, public API, and test harness | `1702-1703`, `1706`, `1713-1716`, `1719-1721` |
 
 This fork allocates `1098-1099` to its MASQUE CONNECT-IP e2e cases
-(`tests/masque_interop.sh`), taken from the top of the range so that
-upstream's sequential allocation does not reach them. For the same reason
+(`tests/masque_interop.sh`), `1089-1093` to its trailer section and 101
+response cases and `1094-1097` to its interim response cases (`1095` is
+unused), taken from the top of the range so that upstream's
+sequential allocation does not reach them. For the same reason
 it runs `stream_reassembly_cap_happy` as `799` and
 `cert_verify_failed_notify_reject` as `999`: upstream gave `727` and `900`,
 the IDs the cases first had, to other cases.

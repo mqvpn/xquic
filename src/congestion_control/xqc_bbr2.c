@@ -312,7 +312,7 @@ xqc_bbr2_probe_inflight_hi_upward(xqc_bbr2_t *bbr2, xqc_sample_t *sampler)
 
     xqc_log(sampler->send_ctl->ctl_conn->log, XQC_LOG_DEBUG, 
             "|increase_inflight_hi|probe_up_acks:%ud|newlyacked:%ud"
-            "|probe_up_cnt:%udinflight_hi:%uddelta:%udprobe_up_rounds:%u|",
+            "|probe_up_cnt:%ud|inflight_hi:%ud|delta:%ud|probe_up_rounds:%ud|",
             bbr2->bw_probe_up_acks, sampler->acked, bbr2->bw_probe_up_cnt, 
             bbr2->inflight_hi, delta, bbr2->bw_probe_up_rounds);
 
@@ -1056,13 +1056,20 @@ xqc_bbr2_restore_cwnd(xqc_bbr2_t *bbr2)
 static void 
 _xqc_bbr2_set_pacing_rate_helper(xqc_bbr2_t *bbr2, float pacing_gain)
 {
-    uint32_t bandwidth, rate;
+    uint32_t bandwidth, rate, min_rate;
     bandwidth = xqc_bbr2_bw(bbr2);
     rate = bandwidth * pacing_gain * 
         (1.0 - xqc_bbr2_pacing_rate_margin_percent);
-    if (bbr2->full_bandwidth_reached || rate > bbr2->pacing_rate 
-        || bbr2->recovery_mode == BBR2_RECOVERY) {
+    if (bbr2->full_bandwidth_reached || rate > bbr2->pacing_rate) {
         bbr2->pacing_rate = rate;
+
+    } else if (bbr2->recovery_mode == BBR2_RECOVERY) {
+        /*
+         * The estimate can be one sample taken across an outage, and so can
+         * the RTT. Keep the minimum cwnd per initial RTT.
+         */
+        min_rate = (uint64_t)xqc_bbr2_min_cwnd * MSEC2SEC / XQC_kInitialRtt_us;
+        bbr2->pacing_rate = xqc_max(rate, xqc_min(min_rate, bbr2->pacing_rate));
     }
 }
 

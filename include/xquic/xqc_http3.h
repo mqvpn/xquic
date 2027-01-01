@@ -21,7 +21,12 @@ typedef enum {
     /** nothing readable */
     XQC_REQ_NOTIFY_READ_NULL            = 0,
 
-    /** read header section flag, this will be set when the first HEADERS is processed */
+    /**
+     * read header section flag, this will be set when the first HEADERS is
+     * processed. On a client, interim (1xx) responses come first, one at a
+     * time: each sets this flag, and the next response replaces it in the
+     * header section once it has been read
+     */
     XQC_REQ_NOTIFY_READ_HEADER          = 1 << 0,
 
     /** read body flag, this will be set when a DATA frame is processed */
@@ -1065,8 +1070,8 @@ xqc_int_t xqc_h3_ext_datagram_send(xqc_h3_conn_t *conn, void *data,
  *         0 success
  */
 XQC_EXPORT_PUBLIC_API
-xqc_int_t xqc_h3_ext_datagram_send_multiple(xqc_h3_conn_t *conn,
-    struct iovec *iov, uint64_t *dgram_id_list, size_t iov_size,
+xqc_int_t xqc_h3_ext_datagram_send_multiple(xqc_h3_conn_t *conn, 
+    struct iovec *iov, uint64_t *dgram_id_list, size_t iov_size, 
     size_t *sent_cnt, size_t *sent_bytes,
     xqc_data_qos_level_t qos_level);
 

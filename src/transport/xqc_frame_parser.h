@@ -88,6 +88,10 @@ ssize_t xqc_gen_crypto_frame(xqc_packet_out_t *packet_out, uint64_t offset,
 
 xqc_int_t xqc_parse_crypto_frame(xqc_packet_in_t *packet_in, xqc_connection_t *conn, xqc_stream_frame_t * frame);
 
+/* the size xqc_gen_padding_frame() expands a smaller packet_out to */
+size_t xqc_padding_frame_target_size(xqc_connection_t *conn,
+                                     xqc_packet_out_t *packet_out);
+
 void xqc_gen_padding_frame(xqc_connection_t *conn, xqc_packet_out_t *packet_out);
 
 xqc_int_t xqc_gen_padding_frame_with_len(xqc_connection_t *conn, xqc_packet_out_t *packet_out,
@@ -228,8 +232,8 @@ xqc_int_t xqc_gen_repair_frame(xqc_connection_t *conn, xqc_packet_out_t *packet_
 xqc_int_t xqc_parse_repair_frame(xqc_connection_t *conn, xqc_packet_in_t *packet_in,
     xqc_fec_rpr_syb_t *rpr_symbol);
 
-ssize_t xqc_gen_mp_new_conn_id_frame(xqc_connection_t *conn, xqc_packet_out_t *packet_out,
-    xqc_cid_t *new_cid, uint64_t retire_prior_to, const uint8_t *sr_token, uint64_t path_id);
+ssize_t xqc_gen_mp_new_conn_id_frame(xqc_connection_t *conn, xqc_packet_out_t *packet_out, xqc_cid_t *new_cid,
+    uint64_t retire_prior_to, const uint8_t *sr_token, uint64_t path_id);
 
 xqc_int_t xqc_parse_mp_new_conn_id_frame(xqc_packet_in_t *packet_in,
     xqc_cid_t *new_cid, uint64_t *retire_prior_to, uint64_t *path_id, xqc_connection_t *conn);

@@ -558,6 +558,14 @@ main(int argc, char *argv[])
                         xqc_test_conn_idle_timeout)
         || !CU_add_test(pSuite, "xqc_test_conn_next_wakeup_path_timers",
                         xqc_test_conn_next_wakeup_path_timers)
+        || !CU_add_test(pSuite, "xqc_test_conn_gp_timer_expire",
+                        xqc_test_conn_gp_timer_expire)
+        || !CU_add_test(pSuite,
+                        "xqc_test_conn_gp_timer_unregistered_by_its_callback",
+                        xqc_test_conn_gp_timer_unregistered_by_its_callback)
+        || !CU_add_test(pSuite,
+                        "xqc_test_conn_gp_timer_next_unregistered_by_callback",
+                        xqc_test_conn_gp_timer_next_unregistered_by_callback)
         || !CU_add_test(pSuite, "xqc_test_conn_pmtud_deferred_until_handshake",
                         xqc_test_conn_pmtud_deferred_until_handshake)
         || !CU_add_test(pSuite, "xqc_test_conn_pmtud_starts_after_handshake",
@@ -576,10 +584,22 @@ main(int argc, char *argv[])
         || !CU_add_test(pSuite, "xqc_test_conn_early_data_reject_keeps_credit_advertised_before", xqc_test_conn_early_data_reject_keeps_credit_advertised_before)
         || !CU_add_test(pSuite, "xqc_test_conn_early_data_reject_msd_write_fails", xqc_test_conn_early_data_reject_msd_write_fails)
         || !CU_add_test(pSuite, "xqc_test_conn_stream_unsent_cap", xqc_test_conn_stream_unsent_cap)
+        || !CU_add_test(pSuite,
+                        "xqc_test_conn_schedule_bound_packet_behind_unplaced",
+                        xqc_test_conn_schedule_bound_packet_behind_unplaced)
         || !CU_add_test(pSuite, "xqc_test_conn_closed_path_perf_class", xqc_test_conn_closed_path_perf_class)
         || !CU_add_test(pSuite, "xqc_test_conn_open_path_perf_class", xqc_test_conn_open_path_perf_class)
         || !CU_add_test(pSuite, "xqc_test_conn_closed_path_leaves_path_list", xqc_test_conn_closed_path_leaves_path_list)
         || !CU_add_test(pSuite, "xqc_test_conn_closed_path_still_counted", xqc_test_conn_closed_path_still_counted)
+        || !CU_add_test(pSuite,
+                        "xqc_test_conn_path_metrics_count_lost_datagram",
+                        xqc_test_conn_path_metrics_count_lost_datagram)
+        || !CU_add_test(pSuite,
+                        "xqc_test_conn_path_metrics_count_loss_on_losing_path",
+                        xqc_test_conn_path_metrics_count_loss_on_losing_path)
+        || !CU_add_test(pSuite,
+                        "xqc_test_conn_path_metrics_skip_lost_pmtud_probe",
+                        xqc_test_conn_path_metrics_skip_lost_pmtud_probe)
         || !CU_add_test(pSuite, "xqc_test_key_update_old_key_retention",
                         xqc_test_key_update_old_key_retention)
         || !CU_add_test(pSuite, "xqc_test_key_update_ack_on_any_path",
@@ -1025,6 +1045,14 @@ main(int argc, char *argv[])
                         xqc_test_ack_timer_late_event_loop)
         || !CU_add_test(pSuite, "xqc_test_ack_timer_small_max_ack_delay",
                         xqc_test_ack_timer_small_max_ack_delay)
+        || !CU_add_test(pSuite, "xqc_test_ack_initial_before_discard",
+                        xqc_test_ack_initial_before_discard)
+        || !CU_add_test(pSuite, "xqc_test_ack_initial_after_discard",
+                        xqc_test_ack_initial_after_discard)
+        || !CU_add_test(pSuite, "xqc_test_ack_handshake_after_discard",
+                        xqc_test_ack_handshake_after_discard)
+        || !CU_add_test(pSuite, "xqc_test_ack_initial_discarded_once",
+                        xqc_test_ack_initial_discarded_once)
         || !CU_add_test(pSuite, "xqc_test_reno", xqc_test_reno)
         || !CU_add_test(pSuite, "xqc_test_reno_loss_ssthresh",
                         xqc_test_reno_loss_ssthresh)
@@ -1075,6 +1103,9 @@ main(int argc, char *argv[])
                         xqc_test_bbr2_rttvar_compensation_slow_path)
         || !CU_add_test(pSuite, "xqc_test_bbr2_rttvar_compensation_own_queue",
                         xqc_test_bbr2_rttvar_compensation_own_queue)
+        || !CU_add_test(pSuite,
+                        "xqc_test_bbr2_startup_recovery_pacing_rate_floor",
+                        xqc_test_bbr2_startup_recovery_pacing_rate_floor)
         || !CU_add_test(pSuite, "xqc_test_short_header_parse_cid",
                         xqc_test_short_header_packet_parse_cid)
         || !CU_add_test(pSuite, "xqc_test_long_header_parse_cid",
@@ -1142,6 +1173,8 @@ main(int argc, char *argv[])
         || !CU_add_test(pSuite, "xqc_test_packet_encrypt_hp_sample_boundary",
                         xqc_test_packet_encrypt_hp_sample_boundary)
         || !CU_add_test(pSuite, "xqc_test_empty_pkt", xqc_test_empty_pkt)
+        || !CU_add_test(pSuite, "xqc_test_client_hsk_probe_skips_scheduler",
+                        xqc_test_client_hsk_probe_skips_scheduler)
         || !CU_add_test(pSuite, "xqc_test_stateless_reset_parse_boundary", xqc_test_stateless_reset_parse_boundary)
         || !CU_add_test(pSuite, "xqc_test_ack_room_capped_at_mss", xqc_test_ack_room_capped_at_mss)
         || !CU_add_test(pSuite, "xqc_test_ack_refused_by_full_packet_at_cap",
@@ -1338,6 +1371,8 @@ main(int argc, char *argv[])
                         xqc_test_new_token_frame_saved)
         || !CU_add_test(pSuite, "xqc_test_new_token_frame_without_save_token",
                         xqc_test_new_token_frame_without_save_token)
+        || !CU_add_test(pSuite, "xqc_test_path_response_frame_debug_log",
+                        xqc_test_path_response_frame_debug_log)
         || !CU_add_test(pSuite, "xqc_test_conn_close_reason_truncated",
                         xqc_test_conn_close_reason_truncated)
         || !CU_add_test(pSuite, "xqc_test_conn_close_valid_packet_types",
@@ -1502,6 +1537,19 @@ main(int argc, char *argv[])
         || !CU_add_test(pSuite,
                         "xqc_test_h3_headers_capacity_uses_internal_error",
                         xqc_test_h3_headers_capacity_uses_internal_error)
+        || !CU_add_test(pSuite, "xqc_test_h3_trailer_section_accepted",
+                        xqc_test_h3_trailer_section_accepted)
+        || !CU_add_test(pSuite, "xqc_test_h3_status_101_rejected",
+                        xqc_test_h3_status_101_rejected)
+        || !CU_add_test(pSuite, "xqc_test_h3_pseudo_header_in_trailer_rejected",
+                        xqc_test_h3_pseudo_header_in_trailer_rejected)
+        || !CU_add_test(pSuite,
+                        "xqc_test_h3_frame_after_trailer_section_rejected",
+                        xqc_test_h3_frame_after_trailer_section_rejected)
+        || !CU_add_test(pSuite, "xqc_test_h3_rest_of_malformed_message_dropped",
+                        xqc_test_h3_rest_of_malformed_message_dropped)
+        || !CU_add_test(pSuite, "xqc_test_h3_malformed_message_cancels_stream",
+                        xqc_test_h3_malformed_message_cancels_stream)
         || !CU_add_test(pSuite, "xqc_test_h3_valid_headers_smoke",
                         xqc_test_h3_valid_headers_smoke)
         || !CU_add_test(pSuite, "xqc_test_h3_blocked_stream_reject_after_close",
@@ -1557,6 +1605,14 @@ main(int argc, char *argv[])
                         xqc_test_h3_pseudo_header_after_regular_rejected)
         || !CU_add_test(pSuite, "xqc_test_h3_empty_data_fin",
                         xqc_test_h3_empty_data_fin)
+        || !CU_add_test(pSuite, "xqc_test_h3_interim_responses_accepted",
+                        xqc_test_h3_interim_responses_accepted)
+        || !CU_add_test(pSuite, "xqc_test_h3_many_interim_responses_accepted",
+                        xqc_test_h3_many_interim_responses_accepted)
+        || !CU_add_test(pSuite, "xqc_test_h3_interim_response_errors",
+                        xqc_test_h3_interim_response_errors)
+        || !CU_add_test(pSuite, "xqc_test_h3_interim_response_unchanged",
+                        xqc_test_h3_interim_response_unchanged)
         || !CU_add_test(pSuite,
                         "xqc_test_h3_ext_bytestream_refused_keeps_stream_id",
                         xqc_test_h3_ext_bytestream_refused_keeps_stream_id)
@@ -1675,6 +1731,22 @@ main(int argc, char *argv[])
                         xqc_test_fec_final_scheme)
         || !CU_add_test(pSuite, "xqc_test_fec_final_scheme_out_of_range",
                         xqc_test_fec_final_scheme_out_of_range)
+        || !CU_add_test(pSuite, "xqc_test_fec_block_number_wrap",
+                        xqc_test_fec_block_number_wrap)
+        || !CU_add_test(pSuite, "xqc_test_fec_block_number_wrap_late_block",
+                        xqc_test_fec_block_number_wrap_late_block)
+        || !CU_add_test(pSuite, "xqc_test_fec_block_number_wrap_window",
+                        xqc_test_fec_block_number_wrap_window)
+        || !CU_add_test(pSuite, "xqc_test_fec_block_number_wrap_stale_block",
+                        xqc_test_fec_block_number_wrap_stale_block)
+        || !CU_add_test(pSuite, "xqc_test_fec_block_number_out_of_range",
+                        xqc_test_fec_block_number_out_of_range)
+        || !CU_add_test(pSuite, "xqc_test_fec_repair_before_late_source",
+                        xqc_test_fec_repair_before_late_source)
+        || !CU_add_test(pSuite, "xqc_test_fec_repair_first_across_restart",
+                        xqc_test_fec_repair_first_across_restart)
+        || !CU_add_test(pSuite, "xqc_test_fec_stale_symbols_dropped",
+                        xqc_test_fec_stale_symbols_dropped)
         || !CU_add_test(pSuite, "xqc_test_fec_cc_decoder_symbol_size",
                         xqc_test_fec_cc_decoder_symbol_size)
         || !CU_add_test(pSuite, "xqc_test_fec_cc_decoder_max_symbol_size",
@@ -1823,6 +1895,12 @@ main(int argc, char *argv[])
                         xqc_test_send_ctl_pc_lost_close_together)
         || !CU_add_test(pSuite, "xqc_test_send_ctl_pc_loss_timer",
                         xqc_test_send_ctl_pc_loss_timer)
+        || !CU_add_test(pSuite,
+                        "xqc_test_send_ctl_client_probe_skips_scheduler",
+                        xqc_test_send_ctl_client_probe_skips_scheduler)
+        || !CU_add_test(pSuite,
+                        "xqc_test_send_ctl_client_no_probe_after_validation",
+                        xqc_test_send_ctl_client_no_probe_after_validation)
         || !CU_add_test(pSuite, "xqc_test_send_ctl_pc_lost_pmtud_probe",
                         xqc_test_send_ctl_pc_lost_pmtud_probe)
         || !CU_add_test(pSuite, "xqc_test_send_ctl_pc_per_path",
@@ -1966,6 +2044,22 @@ main(int argc, char *argv[])
                         xqc_test_pmtud_ack_spill_losses_make_path_suspect)
         || !CU_add_test(pSuite, "xqc_test_pmtud_smaller_spill_ack_keeps_larger_loss",
                         xqc_test_pmtud_smaller_spill_ack_keeps_larger_loss)
+        || !CU_add_test(pSuite,
+                        "xqc_test_pmtud_blackhole_inflight_probe_and_dgram",
+                        xqc_test_pmtud_blackhole_inflight_probe_and_dgram)
+        || !CU_add_test(pSuite, "xqc_test_pmtud_blackhole_inflight_stream",
+                        xqc_test_pmtud_blackhole_inflight_stream)
+        || !CU_add_test(pSuite, "xqc_test_pmtud_loss_mixed_before_first_rtt",
+                        xqc_test_pmtud_loss_mixed_before_first_rtt)
+        || !CU_add_test(pSuite, "xqc_test_pmtud_loss_blackhole_cancels_retry",
+                        xqc_test_pmtud_loss_blackhole_cancels_retry)
+        || !CU_add_test(pSuite, "xqc_test_pmtud_loss_outage_keeps_retry",
+                        xqc_test_pmtud_loss_outage_keeps_retry)
+        || !CU_add_test(pSuite,
+                        "xqc_test_pmtud_loss_disabled_with_probe_outstanding",
+                        xqc_test_pmtud_loss_disabled_with_probe_outstanding)
+        || !CU_add_test(pSuite, "xqc_test_pmtud_loss_suspect_during_scan",
+                        xqc_test_pmtud_loss_suspect_during_scan)
         || !CU_add_test(pSuite, "xqc_test_quiet_standby_rule",
                         xqc_test_quiet_standby_rule)
         || !CU_add_test(pSuite, "xqc_test_two_backups_not_quiet_without_primary",
@@ -1980,6 +2074,10 @@ main(int argc, char *argv[])
                         xqc_test_idle_timer_keeps_waking_standby)
         || !CU_add_test(pSuite, "xqc_test_woken_standby_gets_idle_period",
                         xqc_test_woken_standby_gets_idle_period)
+        || !CU_add_test(pSuite, "xqc_test_path_health_states",
+                        xqc_test_path_health_states)
+        || !CU_add_test(pSuite, "xqc_test_path_has_live_peer",
+                        xqc_test_path_has_live_peer)
         /* silently failed path: PTO expiries hidden by sends */
         || !CU_add_test(pSuite, "xqc_test_effective_pto_count_silent_path",
                         xqc_test_effective_pto_count_silent_path)
@@ -2020,6 +2118,15 @@ main(int argc, char *argv[])
                         xqc_test_send_ctl_pto_rearm)
         || !CU_add_test(pSuite, "xqc_test_send_ctl_pto_rearm_past_deadline",
                         xqc_test_send_ctl_pto_rearm_past_deadline)
+        || !CU_add_test(pSuite, "xqc_test_send_ctl_amplification_fills_budget",
+                        xqc_test_send_ctl_amplification_fills_budget)
+        || !CU_add_test(pSuite,
+                        "xqc_test_send_ctl_amplification_holds_datagram",
+                        xqc_test_send_ctl_amplification_holds_datagram)
+        || !CU_add_test(pSuite, "xqc_test_send_ctl_amplification_limit_on_pto",
+                        xqc_test_send_ctl_amplification_limit_on_pto)
+        || !CU_add_test(pSuite, "xqc_test_send_ctl_amplification_short_burst",
+                        xqc_test_send_ctl_amplification_short_burst)
         /* RFC 9000 §6.2 Version Negotiation abort suite */
         || !CU_add_test(pSuite, "xqc_test_vn_abort_on_unsupported_version",
                         xqc_test_vn_abort_on_unsupported_version)
@@ -2200,6 +2307,21 @@ main(int argc, char *argv[])
         || !CU_add_test(pSuite, "xqc_test_mp21_gp14_pick_alt_active_path", xqc_test_mp21_gp14_pick_alt_active_path)
         || !CU_add_test(pSuite, "xqc_test_mp21_gp14_pick_alt_active_path_single", xqc_test_mp21_gp14_pick_alt_active_path_single)
         || !CU_add_test(pSuite, "xqc_test_mp21_gen_paths_blocked_frame", xqc_test_mp21_gen_paths_blocked_frame)
+        || !CU_add_test(pSuite,
+                        "xqc_test_mp21_paths_blocked_reports_peer_limit",
+                        xqc_test_mp21_paths_blocked_reports_peer_limit)
+        || !CU_add_test(pSuite,
+                        "xqc_test_mp21_paths_blocked_reports_raised_peer_limit",
+                        xqc_test_mp21_paths_blocked_reports_raised_peer_limit)
+        || !CU_add_test(pSuite, "xqc_test_mp21_max_path_id_grant_adds_cid_sets",
+                        xqc_test_mp21_max_path_id_grant_adds_cid_sets)
+        || !CU_add_test(pSuite, "xqc_test_mp21_path_new_cid_before_max_path_id",
+                        xqc_test_mp21_path_new_cid_before_max_path_id)
+        || !CU_add_test(pSuite, "xqc_test_mp21_path_abandon_before_max_path_id",
+                        xqc_test_mp21_path_abandon_before_max_path_id)
+        || !CU_add_test(pSuite,
+                        "xqc_test_mp21_path_abandon_rejected_without_cid_set",
+                        xqc_test_mp21_path_abandon_rejected_without_cid_set)
         || !CU_add_test(pSuite, "test_path_create_no_heavy_state_on_validation_fail", test_path_create_no_heavy_state_on_validation_fail)
         || !CU_add_test(pSuite, "test_path_create_hard_cap_stress", test_path_create_hard_cap_stress)
         || !CU_add_test(pSuite, "test_conn_stats_dynamic_paths_info", test_conn_stats_dynamic_paths_info)
@@ -2216,12 +2338,16 @@ main(int argc, char *argv[])
         || !CU_add_test(pSuite, "xqc_test_wlb_sym_multiflow_distributes", xqc_test_wlb_sym_multiflow_distributes)
         || !CU_add_test(pSuite, "xqc_test_wlb_recovery_skips_initial_path_addition", xqc_test_wlb_recovery_skips_initial_path_addition)
         || !CU_add_test(pSuite, "xqc_test_wlb_recovery_narrow_return_takes_its_share", xqc_test_wlb_recovery_narrow_return_takes_its_share)
+        || !CU_add_test(pSuite, "xqc_test_wlb_recovery_pass_logs_path_weights",
+                        xqc_test_wlb_recovery_pass_logs_path_weights)
         || !CU_add_test(pSuite, "xqc_test_wlb_recovery_narrow_return_gives_lone_flow_back", xqc_test_wlb_recovery_narrow_return_gives_lone_flow_back)
         || !CU_add_test(pSuite, "xqc_test_wlb_recovery_wide_return_takes_lone_flow", xqc_test_wlb_recovery_wide_return_takes_lone_flow)
         || !CU_add_test(pSuite, "xqc_test_wlb_recovery_equal_paths_split_again", xqc_test_wlb_recovery_equal_paths_split_again)
         || !CU_add_test(pSuite, "xqc_test_wlb_recovery_lossy_return_gets_no_flow", xqc_test_wlb_recovery_lossy_return_gets_no_flow)
         || !CU_add_test(pSuite, "xqc_test_wlb_recovery_return_keeps_repinned_flow", xqc_test_wlb_recovery_return_keeps_repinned_flow)
         || !CU_add_test(pSuite, "xqc_test_wlb_recovery_queued_return_sheds_flow", xqc_test_wlb_recovery_queued_return_sheds_flow)
+        || !CU_add_test(pSuite, "xqc_test_wlb_recovery_light_flow_keeps_drained_return", xqc_test_wlb_recovery_light_flow_keeps_drained_return)
+        || !CU_add_test(pSuite, "xqc_test_wlb_recovery_light_flow_leaves_queued_return", xqc_test_wlb_recovery_light_flow_leaves_queued_return)
         || !CU_add_test(pSuite, "xqc_test_wlb_single_path_does_not_pin", xqc_test_wlb_single_path_does_not_pin)
         || !CU_add_test(pSuite, "xqc_test_wlb_new_path_detected_without_expire_throttle", xqc_test_wlb_new_path_detected_without_expire_throttle)
         || !CU_add_test(pSuite, "xqc_test_wlb_reinject_bypasses_pin", xqc_test_wlb_reinject_bypasses_pin)
@@ -2237,6 +2363,14 @@ main(int argc, char *argv[])
         || !CU_add_test(pSuite, "xqc_test_wlb_acked_path_not_evicted", xqc_test_wlb_acked_path_not_evicted)
         || !CU_add_test(pSuite, "xqc_test_wlb_unacked_path_kept_until_third_hidden_pto", xqc_test_wlb_unacked_path_kept_until_third_hidden_pto)
         || !CU_add_test(pSuite, "xqc_test_wlb_all_paths_silent_recover_on_ack", xqc_test_wlb_all_paths_silent_recover_on_ack)
+        || !CU_add_test(pSuite, "xqc_test_wlb_handshake_keeps_its_only_path",
+                        xqc_test_wlb_handshake_keeps_its_only_path)
+        || !CU_add_test(pSuite, "xqc_test_wlb_handshake_waits_for_live_path",
+                        xqc_test_wlb_handshake_waits_for_live_path)
+        || !CU_add_test(pSuite, "xqc_test_wlb_closing_sends_on_evicted_path",
+                        xqc_test_wlb_closing_sends_on_evicted_path)
+        || !CU_add_test(pSuite, "xqc_test_wlb_closing_avoids_evicted_path",
+                        xqc_test_wlb_closing_avoids_evicted_path)
         || !CU_add_test(pSuite, "xqc_test_wlb_routine_path_event_preserves_round", xqc_test_wlb_routine_path_event_preserves_round)
         || !CU_add_test(pSuite, "xqc_test_wlb_measured_goodput_ignores_loss_penalty", xqc_test_wlb_measured_goodput_ignores_loss_penalty)
         || !CU_add_test(pSuite, "xqc_test_wlb_idle_path_goodput_decays", xqc_test_wlb_idle_path_goodput_decays)
@@ -2355,6 +2489,14 @@ main(int argc, char *argv[])
         || !CU_add_test(pSuite, "xqc_test_h3bb_replay_keeps_block_when_blocked_again", xqc_test_h3bb_replay_keeps_block_when_blocked_again)
         || !CU_add_test(pSuite, "xqc_test_h3bb_body_node_freed_when_append_fails", xqc_test_h3bb_body_node_freed_when_append_fails)
         || !CU_add_test(pSuite, "xqc_test_h3bb_paused_stays_unread_until_low_water", xqc_test_h3bb_paused_stays_unread_until_low_water)
+        || !CU_add_test(pSuite, "xqc_test_h3bb_malformed_paused_drained",
+                        xqc_test_h3bb_malformed_paused_drained)
+        || !CU_add_test(pSuite, "xqc_test_h3bb_malformed_body_without_fin",
+                        xqc_test_h3bb_malformed_body_without_fin)
+        || !CU_add_test(pSuite, "xqc_test_h3bb_fin_with_unknown_frame",
+                        xqc_test_h3bb_fin_with_unknown_frame)
+        || !CU_add_test(pSuite, "xqc_test_h3bb_malformed_closed_cancels",
+                        xqc_test_h3bb_malformed_closed_cancels)
         /* ADD TESTS HERE */)
     {
         CU_cleanup_registry();
