@@ -982,6 +982,51 @@ fi
 grep_err_log
 }
 
+# ── WLB at both ends: the client's only path fails silently for 2 s, long
+# enough for each end to have blackholed it, then comes back (case IDs
+# 1332/1333). Each end then sends only probes, WLB's PINGs and its PTO
+# probes, and gets the path back once the other end acknowledges one. The client sends a datagram
+# every 20 ms and the server echoes it; resume_ms is the time from the end
+# of the outage to the first echo.
+# 1332: ACK_MP frames go on any path, through the scheduler
+# (mp_ack_on_any_path).
+# 1333: ACK_MP frames go on the path they acknowledge, xquic's default.
+wlb_all_paths_silent_case()
+{
+local id=$1 name=$2
+case_test_start_server ${SERVER_BIN} -l d -e -M -Q 65535 -U 1 -x $id > /dev/null
+rm -rf tp_localhost test_session xqc_token
+clear_log
+echo -e "MP WLB at both ends resumes after every path failed silently ($id) ...\c"
+case_test_sudo ${CLIENT_BIN} -l d -t 3 -M -i lo -x $id -Q 65535 -U 1 -T 1 -e 1000 --epoch_timeout 20000 > stdlog
+result=`grep -a "\[dgram\]|silent_path|sent:" stdlog`
+resume=`echo "$result" | sed -n 's/.*|resume_ms:\([0-9-]*\)|.*/\1/p'`
+probe=`grep -a "|wlb|evicted_probe|" clog`
+srv_probe=`grep -a "|wlb|evicted_probe|" slog`
+cli_res=`grep -a -E "xqc_conn_destroy.*mp_enable:1" clog`
+errlog=`grep_err_log`
+if [ -z "$errlog" ] && [ -n "$resume" ] && [ "$resume" -ge 0 ] && [ "$resume" -lt 1500 ] \
+    && [ -n "$probe" ] && [ -n "$srv_probe" ] && [ -n "$cli_res" ]; then
+    echo ">>>>>>>> pass:1"
+    case_print_result "$name" "pass"
+else
+    echo ">>>>>>>> pass:0 (resume:$resume probe:${probe:+y} srv_probe:${srv_probe:+y}" \
+        "errlog:${errlog:+y})"
+    case_print_result "$name" "fail"
+fi
+grep_err_log
+}
+
+case_fork_core_MP_wlb_resumes_after_all_paths_silent_acks_any_path()
+{
+wlb_all_paths_silent_case 1332 "MP_wlb_resumes_after_all_paths_silent_acks_any_path"
+}
+
+case_fork_core_MP_wlb_resumes_after_all_paths_silent()
+{
+wlb_all_paths_silent_case 1333 "MP_wlb_resumes_after_all_paths_silent"
+}
+
 # ── A WLB client's anti-deadlock probes (case IDs 816/817, RFC 9002 Section
 # 6.2.2.1). The server acknowledges the ClientHello, but its ServerHello does
 # not arrive: up to the client's first PTO no datagram from the server
@@ -1211,6 +1256,8 @@ case_test_case "wlb_handshake_close_after_three_ptos" --id 1330 --mode self-repo
 case_test_case "wlb_outage_close_after_three_ptos" --id 1331 --mode self-reporting --run case_fork_core_wlb_outage_close_after_three_ptos
 case_test_case "MP_wlb_takes_path_back_after_silent_outage" --id 1311 --mode self-reporting --run case_fork_core_MP_wlb_takes_path_back_after_silent_outage
 case_test_case "MP_wlb_sends_no_datagram_on_dead_path" --id 1312 --mode self-reporting --run case_fork_core_MP_wlb_sends_no_datagram_on_dead_path
+case_test_case "MP_wlb_resumes_after_all_paths_silent_acks_any_path" --id 1332 --mode self-reporting --run case_fork_core_MP_wlb_resumes_after_all_paths_silent_acks_any_path
+case_test_case "MP_wlb_resumes_after_all_paths_silent" --id 1333 --mode self-reporting --run case_fork_core_MP_wlb_resumes_after_all_paths_silent
 case_test_case "pmtud_path_shrinks_by_8_bytes" --id 811 --mode self-reporting --run case_fork_core_pmtud_path_shrinks_by_8_bytes
 case_test_case "wlb_client_probes_each_pto_until_server_hello" --id 816 --mode self-reporting --run case_fork_core_wlb_client_probes_each_pto_until_server_hello
 case_test_case "wlb_client_probes_until_idle_timeout" --id 817 --mode self-reporting --run case_fork_core_wlb_client_probes_until_idle_timeout
