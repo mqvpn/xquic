@@ -68,6 +68,7 @@ xqc_sim_link_arrival(xqc_sim_link_t *link, size_t len)
         link->busy_until = start;
     }
 
+    link->carried += len;
     return start + link->delay;
 }
 

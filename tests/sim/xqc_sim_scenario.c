@@ -27,6 +27,8 @@ const char *const xqc_sim_scenarios[] = {
     "handshake", /* the handshake meets heavy loss */
     "bigcert",   /* a certificate flight above the anti-amplification limit */
     "close",     /* the client closes during an outage of both links */
+    "idle",      /* one link, and a few bytes twice a second */
+    "steady",    /* one link slower than the bulk data it carries */
     NULL,
 };
 
@@ -44,6 +46,13 @@ static xqc_bool_t
 xqc_sim_is(const char *scenario)
 {
     return strcmp(g_sim.opt.scenario, scenario) == 0;
+}
+
+/* the scenarios of xqc_sim_check_load(): no datagrams, and no second path */
+xqc_bool_t
+xqc_sim_one_link(void)
+{
+    return xqc_sim_is("idle") || xqc_sim_is("steady");
 }
 
 /* between from and to milliseconds */
@@ -71,7 +80,15 @@ xqc_sim_links(void)
     xqc_sim_link_t         *link;
     xqc_usec_t              from, to;
     unsigned                loss;
+    uint64_t                rate = 0;
     int                     i, side;
+
+    /* the other scenarios keep the random numbers they had */
+    if (xqc_sim_one_link()) {
+        rate = 5000000 + xqc_sim_random() % 45000000;
+        g_sim.load_delay = xqc_sim_random_ms(5, 50);
+        g_sim.want_path[1] = XQC_FALSE;
+    }
 
     loss = xqc_sim_is("mix") || xqc_sim_is("deadpath") || xqc_sim_is("readd")
                ? xqc_sim_random() % 8
@@ -87,6 +104,13 @@ xqc_sim_links(void)
             if (xqc_sim_is("narrow")) {
                 link->rate_bps = 1000000 + xqc_sim_random() % 3000000;
                 link->queue = 50 * XQC_SIM_MS;
+            }
+            if (xqc_sim_is("steady")) {
+                link->rate_bps = rate;
+                link->queue = 100 * XQC_SIM_MS;
+            }
+            if (xqc_sim_one_link()) {
+                link->delay = g_sim.load_delay;
             }
         }
     }
@@ -184,7 +208,27 @@ xqc_sim_step(void)
 xqc_usec_t
 xqc_sim_duration(void)
 {
+    if (xqc_sim_is("idle")) {
+        /* BBR keeps a min_rtt for 10 seconds, then looks for a new one */
+        return 32000 * XQC_SIM_MS;
+    }
     return xqc_sim_is("handshake") ? 6 * XQC_SIM_LOSS_END : 12000 * XQC_SIM_MS;
+}
+
+/* the traffic of the scenarios with one link, all of it from the server */
+static void
+xqc_sim_load(xqc_usec_t t)
+{
+    xqc_sim_end_t *server = &g_sim.end[XQC_SIM_SERVER];
+
+    if (xqc_sim_is("idle")) {
+        if (t % (500 * XQC_SIM_MS) == 0) {
+            xqc_sim_host_send_stream(XQC_SIM_SERVER, 100);
+        }
+
+    } else if (server->stream_todo < 1000000) {
+        xqc_sim_host_send_stream(XQC_SIM_SERVER, 1000000);
+    }
 }
 
 /*
@@ -203,6 +247,13 @@ xqc_sim_traffic(xqc_usec_t until)
 
     while ((t = xqc_sim_elapsed()) < until) {
         xqc_sim_step();
+        if (xqc_sim_one_link()) {
+            xqc_sim_load(t);
+            xqc_sim_host_run(g_sim.now + XQC_SIM_TICK);
+            xqc_sim_check_load();
+            continue;
+        }
+
         side = t / XQC_SIM_TICK % XQC_SIM_END_N;
         xqc_sim_host_send_dgram(side, 200 + xqc_sim_random() % 900);
         if (t < XQC_SIM_STREAM_END && t % (50 * XQC_SIM_MS) == 0) {

@@ -8,6 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "src/congestion_control/xqc_bbr2.h"
 #include "src/transport/xqc_multipath.h"
 #include "src/transport/xqc_packet_out.h"
 #include "src/transport/xqc_send_ctl.h"
@@ -36,6 +37,9 @@ const char *const xqc_sim_check_name[XQC_SIM_CHECK_N] = {
     [XQC_SIM_AMPLIFY] = "amplification",
     [XQC_SIM_RESUME] = "resume",
     [XQC_SIM_CONNECTED] = "connected",
+    [XQC_SIM_MIN_RTT] = "min-rtt",
+    [XQC_SIM_RATE] = "rate",
+    [XQC_SIM_QUEUE] = "queue",
     [XQC_SIM_STREAM] = "stream",
 };
 
@@ -561,6 +565,69 @@ xqc_sim_check_connected(void)
     }
 }
 
+/* samples the server's path of the scenarios with one link */
+void
+xqc_sim_check_load(void)
+{
+    xqc_connection_t *server = g_sim.end[XQC_SIM_SERVER].conn;
+    xqc_send_ctl_t   *ctl;
+    xqc_usec_t        t = xqc_sim_elapsed();
+
+    if (server == NULL || t < XQC_SIM_LOAD_FROM) {
+        return;
+    }
+
+    if (g_sim.load_carried == 0) {
+        g_sim.load_carried = g_sim.link[0][XQC_SIM_SERVER].carried;
+    }
+
+    ctl = server->conn_initial_path->path_send_ctl;
+    g_sim.load_srtt = xqc_max(g_sim.load_srtt, ctl->ctl_srtt);
+#ifdef XQC_ENABLE_BBR2
+    g_sim.load_min_rtt
+        = xqc_max(g_sim.load_min_rtt, ((xqc_bbr2_t *)ctl->ctl_cong)->min_rtt);
+#endif
+}
+
+/*
+ * What BBR has to keep to on one link that is free of loss. The link carries
+ * both what arrives and what its queue drops, so the rate is what left it.
+ */
+static void
+xqc_sim_check_load_end(void)
+{
+    const xqc_sim_link_t *link = &g_sim.link[0][XQC_SIM_SERVER];
+    xqc_usec_t            rtt = 2 * g_sim.load_delay, limit;
+    uint64_t              rate;
+
+    if (strcmp(g_sim.opt.scenario, "idle") == 0) {
+        /* a sample that the peer's delayed ACK made longer is not the path */
+        if (g_sim.load_min_rtt > rtt + XQC_SIM_MS) {
+            xqc_sim_violation(XQC_SIM_MIN_RTT, XQC_SIM_NEW, XQC_SIM_SERVER, 0,
+                              g_sim.load_min_rtt, rtt + XQC_SIM_MS);
+        }
+        return;
+    }
+
+    rate = (link->carried - g_sim.load_carried) * 8 * 1000000
+           / (xqc_sim_elapsed() - XQC_SIM_LOAD_FROM);
+    if (rate < link->rate_bps / 5 * 4) {
+        xqc_sim_violation(XQC_SIM_RATE, XQC_SIM_NEW, XQC_SIM_SERVER, 0, rate,
+                          link->rate_bps / 5 * 4);
+    }
+
+    /*
+     * a cwnd of two BDPs queues one of them, a round trip more; a BDP of a
+     * few packets is rounded up, which 8 packets on the link allow for
+     */
+    limit = 2 * rtt + (uint64_t)8 * XQC_MSS * 8 * 1000000 / link->rate_bps;
+    if (g_sim.load_srtt > limit) {
+        xqc_sim_violation(XQC_SIM_QUEUE, XQC_SIM_NEW, XQC_SIM_SERVER, 0,
+                          g_sim.load_srtt, limit);
+    }
+}
+
+
 /*
  * Called at the end of a run, long after the last data on a stream. Links
  * slower than the traffic, and an outage of every link, can still take longer
@@ -583,6 +650,11 @@ xqc_sim_check_end(void)
     }
 
     xqc_sim_check_connected();
+    if (xqc_sim_one_link()) {
+        xqc_sim_check_load_end();
+        return;
+    }
+
     if (strcmp(scenario, "narrow") == 0 || strcmp(scenario, "blackout") == 0) {
         return;
     }
@@ -699,6 +771,7 @@ xqc_sim_self_test(void)
 {
     xqc_sim_opt_t    opt = {1, &xqc_sim_scheds[0], "clean", 0};
     xqc_sim_result_t result;
+    xqc_send_ctl_t  *ctl;
     int              id, missed = 0;
 
     xqc_sim_begin(&opt);
@@ -734,5 +807,26 @@ xqc_sim_self_test(void)
     missed += xqc_sim_expect(XQC_SIM_AMPLIFY) != XQC_OK;
     missed += xqc_sim_expect(XQC_SIM_CONNECTED) != XQC_OK;
     xqc_sim_end(&result);
+
+    /* a path whose BBR and RTT estimator are far off, and that sent nothing */
+    for (id = XQC_SIM_MIN_RTT; id <= XQC_SIM_QUEUE; id++) {
+        opt.scenario = id == XQC_SIM_MIN_RTT ? "idle" : "steady";
+        xqc_sim_begin(&opt);
+        xqc_sim_traffic(4000 * XQC_SIM_MS);
+        ctl = g_sim.end[XQC_SIM_SERVER].conn->conn_initial_path->path_send_ctl;
+        ctl->ctl_srtt *= 10;
+#ifdef XQC_ENABLE_BBR2
+        ((xqc_bbr2_t *)ctl->ctl_cong)->min_rtt *= 10;
+#endif
+        xqc_sim_check_load();
+        g_sim.load_carried = g_sim.link[0][XQC_SIM_SERVER].carried;
+        xqc_sim_check_end();
+#ifndef XQC_ENABLE_BBR2
+        g_sim.violated |= 1u << XQC_SIM_MIN_RTT; /* only BBR2 is looked at */
+#endif
+        missed += xqc_sim_expect(id) != XQC_OK;
+        g_sim.violated = 0;
+        xqc_sim_end(&result);
+    }
     return missed;
 }

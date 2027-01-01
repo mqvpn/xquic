@@ -20,6 +20,9 @@
 #define XQC_SIM_LINKS 2
 #define XQC_SIM_PATH_MAX 256
 
+/* of the scenarios with one link */
+#define XQC_SIM_LOAD_FROM (3000 * XQC_SIM_MS) /* the connection has settled */
+
 typedef enum {
     XQC_SIM_INFLIGHT,     /* bytes in flight == the path's unacked packets */
     XQC_SIM_REFCOUNT,     /* reference count of a packet == its copies */
@@ -33,6 +36,9 @@ typedef enum {
     XQC_SIM_RESUME,       /* datagrams arrive while a path is usable */
     XQC_SIM_CONNECTED,    /* the connection opens, and lasts until closed */
     XQC_SIM_STREAM,       /* the data of the streams arrives */
+    XQC_SIM_MIN_RTT,      /* BBR's min_rtt of a quiet path == its round trip */
+    XQC_SIM_RATE,         /* bulk data fills a steady link */
+    XQC_SIM_QUEUE,        /* bulk data keeps the queue of a steady link short */
     XQC_SIM_CHECK_N,
 } xqc_sim_check_id_t;
 
@@ -61,6 +67,7 @@ typedef struct {
     xqc_usec_t down_from;
     xqc_usec_t down_to;
     xqc_usec_t busy_until;
+    uint64_t   carried; /* bytes */
 } xqc_sim_link_t;
 
 typedef struct xqc_sim_dgram_s {
@@ -164,6 +171,12 @@ typedef struct {
     uint64_t      paths_removed;
     xqc_usec_t    path_retry[XQC_SIM_LINKS]; /* when to create it again */
     xqc_bool_t    want_path[XQC_SIM_LINKS];
+
+    /* of the scenarios with one link, once the connection has settled */
+    uint64_t   load_carried; /* what the link had carried by then */
+    xqc_usec_t load_min_rtt; /* the highest min_rtt of BBR since then */
+    xqc_usec_t load_srtt;    /* the highest smoothed RTT since then */
+    xqc_usec_t load_delay;   /* of the link, one way */
 } xqc_sim_t;
 
 /* the run of this process: the clock callback of the library takes no data */
@@ -196,12 +209,14 @@ void xqc_sim_check(xqc_sim_side_t side);
 void xqc_sim_check_amplification(uint64_t path_id);
 void xqc_sim_check_resume(void);
 void xqc_sim_check_connected(void);
+void xqc_sim_check_load(void);
 void xqc_sim_check_end(void);
 int  xqc_sim_self_test(void);
 
 /* xqc_sim_scenario.c */
 extern const char *const     xqc_sim_scenarios[];
 extern const xqc_sim_sched_t xqc_sim_scheds[];
+xqc_bool_t                   xqc_sim_one_link(void);
 void                         xqc_sim_begin(const xqc_sim_opt_t *opt);
 xqc_usec_t                   xqc_sim_duration(void);
 xqc_int_t                    xqc_sim_traffic(xqc_usec_t until);

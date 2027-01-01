@@ -7,8 +7,9 @@ simulation reads the state of both connections and checks what always has to
 hold. XQUIC itself has no hook for it.
 
 The settings follow mqvpn, which pins this fork: multipath, datagrams, BBR2,
-and XOR FEC when it is built in. A run lasts 12 simulated seconds, and 48 in
-the `handshake` scenario, whose heavy loss backs the retransmissions off.
+and XOR FEC when it is built in. A run lasts 12 simulated seconds, 48 in
+the `handshake` scenario, whose heavy loss backs the retransmissions off, and
+32 in the `idle` scenario, as BBR keeps a min_rtt for 10 seconds.
 The `blackout` scenario also sets `mp_ack_on_any_path`, which mqvpn does not.
 
 ## Run it
@@ -61,6 +62,24 @@ run starts.
 first path, a Handshake or 1-RTT packet of the client validates it. On another
 path, so does any datagram that the client sent after one of the server reached
 it: the simulation cannot see whether it holds the PATH_RESPONSE.
+
+## Checks on one link
+
+The scenarios `idle` and `steady` have one link without loss, and the server
+alone sends, on a stream. The seed sets the rate of the link, from 5 to 50
+Mbit/s, and its delay, from 5 to 50 ms each way. The checks read the server's
+path from the third second on:
+
+- `min-rtt`, in `idle`, where 100 bytes leave twice a second: the min_rtt of
+  BBR2 is never more than 1 ms above the round trip of the link. It is what a
+  delayed ACK of the peer must not change.
+- `rate`, in `steady`, where the stream always has data: the link carries 80%
+  of its rate or more.
+- `queue`, in `steady`: the smoothed RTT is never more than twice the round
+  trip of the link, plus the time that the link takes for 8 packets.
+
+A second path, loss and a delay that changes are not covered. The four
+schedulers all run these scenarios, and with one path they differ little.
 
 ## Known violations
 
