@@ -2277,9 +2277,8 @@ xqc_conn_ack_mp_own_path(xqc_connection_t *conn, xqc_packet_out_t *packet_out)
 }
 
 static void
-xqc_conn_schedule_packets(xqc_connection_t *conn, xqc_list_head_t *head,
-                          xqc_usec_t now, xqc_bool_t packets_are_limited_by_cc,
-                          xqc_send_type_t send_type)
+xqc_conn_schedule_packets(xqc_connection_t *conn,  xqc_list_head_t *head,
+                          xqc_usec_t now, xqc_bool_t  packets_are_limited_by_cc, xqc_send_type_t send_type)
 {
     ssize_t ret;
     uint32_t send_repair_num, src_syb_num;
@@ -3224,7 +3223,9 @@ xqc_conn_schedule_packets_to_paths(xqc_connection_t *conn)
     if (conn->conn_settings.mp_enable_reinjection & XQC_REINJ_UNACK_AFTER_SCHED) {
         xqc_conn_reinject_unack_packets(conn, XQC_REINJ_UNACK_AFTER_SCHED);
     }
+
 }
+
 
 void 
 xqc_conn_transmit_pto_probe_packets(xqc_connection_t *conn)
