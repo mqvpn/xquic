@@ -2371,6 +2371,7 @@ xqc_conn_schedule_packets(xqc_connection_t *conn, xqc_list_head_t *head,
         }
 #endif
 
+        packet_out->po_sched_time = now;
         xqc_path_send_buffer_append(path, packet_out, &path->path_schedule_buf[send_type]);
     }
     if (conn->conn_settings.fec_params.fec_encoder_scheme == XQC_PACKET_MASK_CODE

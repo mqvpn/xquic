@@ -144,6 +144,8 @@ typedef struct xqc_packet_out_s {
 
     /* only meaningful if it contains a DATAGRAM frame */
     uint64_t                po_dgram_id;
+    xqc_usec_t              po_dgram_accept_time; /* a DATAGRAM was written */
+    xqc_usec_t              po_sched_time;        /* a path was chosen */
     uint64_t                po_dgram_payload_size;
 
     /* WLB scheduler: flow hash for datagram flow-affinity scheduling.

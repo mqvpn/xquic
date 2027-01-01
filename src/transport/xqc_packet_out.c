@@ -1486,6 +1486,7 @@ xqc_write_datagram_frame_to_packet(xqc_connection_t *conn, xqc_pkt_type_t pkt_ty
     if (dgram_id) {
         *dgram_id = packet_out->po_dgram_id;
     }
+    packet_out->po_dgram_accept_time = xqc_monotonic_timestamp();
 
     if (pkt_type == XQC_PTYPE_0RTT) {
         conn->zero_rtt_count++;

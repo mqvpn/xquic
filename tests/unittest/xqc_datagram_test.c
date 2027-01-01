@@ -675,6 +675,16 @@ xqc_test_datagram_backlog_cap_renotify_after_send()
     CU_ASSERT(!sq->sndq_dgram_backlog_full);
     CU_ASSERT(g_dp_to_server.n >= 4 * (g_dp_rounds + 1));
 
+    /* each of the 16 is counted once in both waits of its path */
+    xqc_send_ctl_t *ctl = conn->conn_initial_path->path_send_ctl;
+    uint32_t unassigned = 0, assigned = 0;
+    for (int i = 0; i < XQC_DGRAM_WAIT_BUCKETS; i++) {
+        unassigned += ctl->ctl_dgram_wait_unassigned[i];
+        assigned += ctl->ctl_dgram_wait_assigned[i];
+    }
+    CU_ASSERT_EQUAL(unassigned, 4 * (g_dp_rounds + 1));
+    CU_ASSERT_EQUAL(assigned, 4 * (g_dp_rounds + 1));
+
     g_dp_client_conn = NULL;
     xqc_engine_destroy(client);
     xqc_engine_destroy(server);
