@@ -132,7 +132,7 @@ xqc_h3_request_destroy(xqc_h3_request_t *h3_request)
     xqc_free(h3_request);
 }
 
-xqc_int_t
+xqc_int_t 
 xqc_h3_request_close(xqc_h3_request_t *h3_request)
 {
     return xqc_h3_request_close_with_error(h3_request, H3_REQUEST_CANCELLED);
