@@ -775,9 +775,7 @@ xqc_send_ctl_on_packet_sent(xqc_send_ctl_t *send_ctl, xqc_pn_ctl_t *pn_ctl, xqc_
 
     xqc_send_queue_dgram_unsent_done(send_ctl->ctl_conn->conn_send_queue, packet_out);
 
-    if (packet_out->po_dgram_accept_time != 0 && packet_out->po_sched_time != 0
-        && !(packet_out->po_flag & XQC_POF_REINJECTED_REPLICA))
-    {
+    if (packet_out->po_dgram_accept_time != 0 && packet_out->po_sched_time != 0) {
         xqc_send_ctl_count_wait(send_ctl->ctl_dgram_wait_unassigned,
                                 packet_out->po_dgram_accept_time,
                                 packet_out->po_sched_time);

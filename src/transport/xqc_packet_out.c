@@ -169,6 +169,8 @@ xqc_packet_out_copy(xqc_packet_out_t *dst, xqc_packet_out_t *src)
     unsigned int size = dst->po_buf_size;
     xqc_memcpy(dst, src, sizeof(xqc_packet_out_t));
     dst->po_origin_ref_cnt = 0;
+    /* the wait of a copy would hold the time its original was in flight */
+    dst->po_dgram_accept_time = 0;
 
     xqc_packet_out_t *origin = src->po_origin == NULL ? src : src->po_origin;
 

@@ -2025,7 +2025,8 @@ typedef struct xqc_path_metrics_s {
      * How long the DATAGRAM packets sent on this path waited for a path, and
      * then on the path until sent, measured on one packet in
      * XQC_DGRAM_WAIT_SAMPLE. Counts of packets: [i] waited less than 2^i ms,
-     * and the last one any longer. Copies of a reinjection are left out.
+     * and the last one any longer. The copies that a retransmission or a
+     * reinjection sends are left out.
      */
     uint32_t path_dgram_wait_unassigned[XQC_DGRAM_WAIT_BUCKETS];
     uint32_t path_dgram_wait_assigned[XQC_DGRAM_WAIT_BUCKETS];

@@ -2137,9 +2137,15 @@ xqc_test_dgram_wait_send(xqc_connection_t *conn, xqc_packet_number_t pn,
     if (frame & XQC_FRAME_BIT_DATAGRAM) {
         po->po_dgram_accept_time = accept;
     }
-    /* XQC_FRAME_BIT_ACK stands for the copy of a reinjection here */
+    /* XQC_FRAME_BIT_ACK stands for a copy here, as those sent again are */
     if (frame & XQC_FRAME_BIT_ACK) {
-        po->po_flag |= XQC_POF_REINJECTED_REPLICA;
+        xqc_packet_out_t *copy = xqc_packet_out_get(sq);
+
+        CU_ASSERT_FATAL(copy != NULL);
+        xqc_packet_out_copy(copy, po);
+        xqc_send_queue_insert_unacked(
+            po, &sq->sndq_unacked_packets[XQC_PNS_APP_DATA], sq);
+        po = copy;
     }
     po->po_sched_time = accept + unassigned * 1000;
     po->po_sent_time = po->po_sched_time + assigned * 1000;
@@ -2152,7 +2158,7 @@ xqc_test_dgram_wait_send(xqc_connection_t *conn, xqc_packet_number_t pn,
 /*
  * The path metrics count the DATAGRAM packets by how long they waited for a
  * path and then on it: bucket i is less than 2^i ms, the last any longer.
- * Other packets, and the copies of a reinjection, are not counted.
+ * Other packets, and the copies sent again, are not counted.
  */
 void
 xqc_test_conn_dgram_wait_metrics(void)
