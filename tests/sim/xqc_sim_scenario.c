@@ -27,6 +27,11 @@ const char *const xqc_sim_scenarios[] = {
     "handshake", /* the handshake meets heavy loss */
     "bigcert",   /* a certificate flight above the anti-amplification limit */
     "close",     /* the client closes during an outage of both links */
+    "sparse",    /* one link, and the server sends a little now and then */
+    "longer",    /* a download, and the RTT of its link grows to 3 times */
+#ifdef XQC_ENABLE_BBR2
+    "slower", /* a download, and the rate of its link halves */
+#endif
     NULL,
 };
 
@@ -44,6 +49,26 @@ static xqc_bool_t
 xqc_sim_is(const char *scenario)
 {
     return strcmp(g_sim.opt.scenario, scenario) == 0;
+}
+
+/* one path, on which only the server sends */
+xqc_bool_t
+xqc_sim_is_download(const char *scenario)
+{
+    return strcmp(scenario, "sparse") == 0 || strcmp(scenario, "longer") == 0
+           || strcmp(scenario, "slower") == 0;
+}
+
+/* half of the seeds run BBR, but not "slower", which it fails today */
+xqc_bool_t
+xqc_sim_is_bbr(void)
+{
+#ifdef XQC_ENABLE_BBR2
+    return (xqc_sim_is("sparse") || xqc_sim_is("longer"))
+           && g_sim.opt.seed % 2 == 0;
+#else
+    return XQC_TRUE;
+#endif
 }
 
 /* between from and to milliseconds */
@@ -89,6 +114,15 @@ xqc_sim_links(void)
                 link->queue = 50 * XQC_SIM_MS;
             }
         }
+    }
+
+    if (xqc_sim_is_download(g_sim.opt.scenario)) {
+        link = g_sim.link[0];
+        link[0].delay = link[1].delay = xqc_sim_random_ms(5, 40);
+        link[XQC_SIM_SERVER].rate_bps = 5000000 + xqc_sim_random() % 15000000;
+        link[XQC_SIM_SERVER].queue = 20 * link[0].delay;
+        g_sim.want_path[1] = XQC_FALSE;
+        return;
     }
 
     from = xqc_sim_random_ms(1000, 3000);
@@ -178,18 +212,56 @@ xqc_sim_step(void)
 }
 
 /*
+ * The link changes from 3 s on, and the checks measure from 5 s on. The delay
+ * grows slowly, as a jump would look like a loss.
+ */
+static void
+xqc_sim_download(void)
+{
+    static xqc_usec_t step;
+    xqc_sim_link_t   *link = g_sim.link[0];
+    xqc_usec_t        t = xqc_sim_elapsed();
+
+    if (xqc_sim_is("sparse")) {
+        if (t % (200 * XQC_SIM_MS) == 0) {
+            xqc_sim_host_send_stream(XQC_SIM_SERVER, 100);
+        }
+
+    } else if (g_sim.end[XQC_SIM_SERVER].stream_todo < 2000000) {
+        xqc_sim_host_send_stream(XQC_SIM_SERVER, 2000000);
+    }
+
+    if (t == 3000 * XQC_SIM_MS) {
+        step = 2 * link[0].delay / 1000;
+        if (xqc_sim_is("slower")) {
+            link[XQC_SIM_SERVER].rate_bps /= 2;
+        }
+    }
+    if (xqc_sim_is("longer") && t >= 3000 * XQC_SIM_MS && t < 5000 * XQC_SIM_MS)
+    {
+        link[0].delay += step;
+        link[1].delay += step;
+    }
+    xqc_sim_check_download();
+}
+
+/*
  * An ACK that heavy loss delays makes an RTT sample as long as the loss, and
  * the PTO three times that (RFC 9002 Sections 5.3 and 6.2.1)
  */
 xqc_usec_t
 xqc_sim_duration(void)
 {
+    if (xqc_sim_is("sparse")) {
+        return 25000 * XQC_SIM_MS; /* the smallest RTT expires after 10 s */
+    }
     return xqc_sim_is("handshake") ? 6 * XQC_SIM_LOSS_END : 12000 * XQC_SIM_MS;
 }
 
 /*
  * Once its handshake is done, each end sends a datagram every 4 ms, as a
- * tunnel does, and for the first seconds data on a stream
+ * tunnel does, and for the first seconds data on a stream. A scenario with a
+ * download has its own traffic.
  */
 xqc_int_t
 xqc_sim_traffic(xqc_usec_t until)
@@ -203,6 +275,12 @@ xqc_sim_traffic(xqc_usec_t until)
 
     while ((t = xqc_sim_elapsed()) < until) {
         xqc_sim_step();
+        if (xqc_sim_is_download(g_sim.opt.scenario)) {
+            xqc_sim_download();
+            xqc_sim_host_run(g_sim.now + XQC_SIM_TICK);
+            continue;
+        }
+
         side = t / XQC_SIM_TICK % XQC_SIM_END_N;
         xqc_sim_host_send_dgram(side, 200 + xqc_sim_random() % 900);
         if (t < XQC_SIM_STREAM_END && t % (50 * XQC_SIM_MS) == 0) {

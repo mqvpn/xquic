@@ -8,6 +8,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "src/congestion_control/xqc_bbr.h"
+#include "src/congestion_control/xqc_bbr2.h"
 #include "src/transport/xqc_multipath.h"
 #include "src/transport/xqc_packet_out.h"
 #include "src/transport/xqc_send_ctl.h"
@@ -23,6 +25,7 @@
  */
 #define XQC_SIM_RESUME_LIMIT (250 * XQC_SIM_MS)
 #define XQC_SIM_RESUME_LIMIT_LOSS (1000 * XQC_SIM_MS)
+#define XQC_SIM_MEASURE_FROM (5000 * XQC_SIM_MS) /* of a download */
 
 const char *const xqc_sim_check_name[XQC_SIM_CHECK_N] = {
     [XQC_SIM_INFLIGHT] = "inflight",
@@ -37,6 +40,9 @@ const char *const xqc_sim_check_name[XQC_SIM_CHECK_N] = {
     [XQC_SIM_RESUME] = "resume",
     [XQC_SIM_CONNECTED] = "connected",
     [XQC_SIM_STREAM] = "stream",
+    [XQC_SIM_MIN_RTT] = "min-rtt",
+    [XQC_SIM_RATE] = "rate",
+    [XQC_SIM_QUEUE] = "queue",
 };
 
 const char *const xqc_sim_defect_name[XQC_SIM_DEFECT_N] = {
@@ -561,6 +567,69 @@ xqc_sim_check_connected(void)
     }
 }
 
+/* the smallest RTT that the congestion control of the server knows */
+static xqc_usec_t *
+xqc_sim_min_rtt(void)
+{
+    xqc_connection_t *conn = g_sim.end[XQC_SIM_SERVER].conn;
+    void             *cong = conn->conn_initial_path->path_send_ctl->ctl_cong;
+
+    return xqc_sim_is_bbr() ? &((xqc_bbr_t *)cong)->min_rtt
+                            : &((xqc_bbr2_t *)cong)->min_rtt;
+}
+
+/* called with each tick of a download */
+void
+xqc_sim_check_download(void)
+{
+    const xqc_sim_link_t *link = g_sim.link[0];
+    xqc_usec_t            rtt = link[0].delay + link[1].delay, min_rtt;
+
+    if (xqc_sim_elapsed() < XQC_SIM_MEASURE_FROM
+        || g_sim.end[XQC_SIM_SERVER].conn == NULL)
+    {
+        return;
+    }
+
+    if (g_sim.queue_n++ == 0) {
+        g_sim.rate_recv = g_sim.end[XQC_SIM_CLIENT].stream_recv;
+    }
+    if (link[XQC_SIM_SERVER].busy_until > g_sim.now) {
+        g_sim.queue_sum += link[XQC_SIM_SERVER].busy_until - g_sim.now;
+    }
+
+    min_rtt = *xqc_sim_min_rtt();
+    if (strcmp(g_sim.opt.scenario, "sparse") == 0 && min_rtt > rtt * 11 / 10) {
+        xqc_sim_violation(XQC_SIM_MIN_RTT, XQC_SIM_NEW, XQC_SIM_SERVER, 0,
+                          min_rtt, rtt);
+    }
+}
+
+/* the rate, and the RTT with the queue, over the whole of the measurement */
+static void
+xqc_sim_check_download_end(void)
+{
+    const xqc_sim_link_t *link = &g_sim.link[0][XQC_SIM_SERVER];
+    uint64_t rate, queue, rtt = g_sim.link[0][0].delay + link->delay;
+
+    if (strcmp(g_sim.opt.scenario, "sparse") == 0) {
+        return;
+    }
+
+    rate = (g_sim.end[XQC_SIM_CLIENT].stream_recv - g_sim.rate_recv) * 8
+           * 1000000 / (xqc_sim_elapsed() - XQC_SIM_MEASURE_FROM);
+    if (rate < link->rate_bps * 8 / 10) {
+        xqc_sim_violation(XQC_SIM_RATE, XQC_SIM_NEW, XQC_SIM_SERVER, 0, rate,
+                          link->rate_bps * 8 / 10);
+    }
+
+    queue = g_sim.queue_sum / g_sim.queue_n;
+    if (queue > 2 * rtt) {
+        xqc_sim_violation(XQC_SIM_QUEUE, XQC_SIM_NEW, XQC_SIM_SERVER, 0, queue,
+                          2 * rtt);
+    }
+}
+
 /*
  * Called at the end of a run, long after the last data on a stream. Links
  * slower than the traffic, and an outage of every link, can still take longer
@@ -583,6 +652,10 @@ xqc_sim_check_end(void)
     }
 
     xqc_sim_check_connected();
+    if (xqc_sim_is_download(scenario)) {
+        xqc_sim_check_download_end();
+        return;
+    }
     if (strcmp(scenario, "narrow") == 0 || strcmp(scenario, "blackout") == 0) {
         return;
     }
@@ -733,6 +806,25 @@ xqc_sim_self_test(void)
     xqc_sim_check_end();
     missed += xqc_sim_expect(XQC_SIM_AMPLIFY) != XQC_OK;
     missed += xqc_sim_expect(XQC_SIM_CONNECTED) != XQC_OK;
+    xqc_sim_end(&result);
+
+    opt.scenario = "sparse";
+    xqc_sim_begin(&opt);
+    xqc_sim_traffic(6000 * XQC_SIM_MS);
+    *xqc_sim_min_rtt() *= 2;
+    xqc_sim_check_download();
+    missed += xqc_sim_expect(XQC_SIM_MIN_RTT) != XQC_OK;
+    xqc_sim_end(&result);
+
+    /* as if nothing had arrived, and every packet had waited */
+    opt.scenario = "longer";
+    xqc_sim_begin(&opt);
+    xqc_sim_traffic(6000 * XQC_SIM_MS);
+    g_sim.rate_recv = g_sim.end[XQC_SIM_CLIENT].stream_recv;
+    g_sim.queue_sum = g_sim.queue_n * 1000 * XQC_SIM_MS;
+    xqc_sim_check_end();
+    missed += xqc_sim_expect(XQC_SIM_RATE) != XQC_OK;
+    missed += xqc_sim_expect(XQC_SIM_QUEUE) != XQC_OK;
     xqc_sim_end(&result);
     return missed;
 }
