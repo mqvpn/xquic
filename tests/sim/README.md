@@ -8,7 +8,8 @@ hold. XQUIC itself has no hook for it.
 
 The settings follow mqvpn, which pins this fork: multipath, datagrams, BBR2,
 and XOR FEC when it is built in. A run lasts 12 simulated seconds, and 48 in
-the `handshake` scenario, whose heavy loss backs the retransmissions off.
+the `handshake` scenario, whose heavy loss backs the retransmissions off, and
+25 in `sparse`, as the smallest RTT that BBR knows expires after 10.
 The `blackout` scenario also sets `mp_ack_on_any_path`, which mqvpn does not.
 
 ## Run it
@@ -54,13 +55,28 @@ run starts.
 - `connected`: the connection is open at the end of the run, or until the
   client closes it.
 - `stream`: all the data of the streams has arrived by the end of the run. The
-  scenarios `close`, `narrow` and `blackout` are left out: the links may not
-  have had the time.
+  scenarios `close`, `narrow` and `blackout`, and those with a download, are
+  left out: the links may not have had the time.
 
 `amplification` does not ask XQUIC whether an address is validated. On the
 first path, a Handshake or 1-RTT packet of the client validates it. On another
 path, so does any datagram that the client sent after one of the server reached
 it: the simulation cannot see whether it holds the PATH_RESPONSE.
+
+## Checks on the congestion control
+
+In `sparse` and `longer` only the server sends, on one link of 5 to 20 Mbit/s
+with an RTT of 10 to 80 ms and a queue of 10 times that RTT. They run with WLB
+only, and measure from 5 seconds on.
+
+- `min-rtt`, in `sparse`: 100 bytes every 200 ms. The smallest RTT that the
+  congestion control knows stays within 10% of the RTT of the link. An ACK
+  that the client delays must not raise it.
+- `rate`, in `longer`: the RTT grows to 3 times between 3 and 5 seconds, and
+  the stream still gets 80% of the rate of the link.
+- `queue`, in `longer`: on average, the queue of the link holds 2 RTTs at most.
+
+The even seeds run BBR, the rest BBR2.
 
 ## Known violations
 
