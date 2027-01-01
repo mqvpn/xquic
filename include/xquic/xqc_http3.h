@@ -827,7 +827,8 @@ xqc_int_t xqc_h3_request_close(xqc_h3_request_t *h3_request);
  *
  * @param h3_request handler of http3 request
  * @param err_code HTTP/3 error code (xqc_h3_err_code_t or an extension's)
- * @return XQC_OK for success, others for error
+ * @return XQC_OK for success, -XQC_EPARAM for a code a varint cannot carry
+ * (the request is left as it was), others for error
  */
 XQC_EXPORT_PUBLIC_API
 xqc_int_t xqc_h3_request_close_with_error(xqc_h3_request_t *h3_request,

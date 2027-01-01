@@ -146,6 +146,11 @@ xqc_h3_request_close_with_error(xqc_h3_request_t *h3_request, uint64_t err_code)
     xqc_stream_id_t stream_id = h3s->stream_id;
     xqc_int_t ret;
 
+    /* the frames carry the code as a varint */
+    if (err_code > XQC_VINT_MAX) {
+        return -XQC_EPARAM;
+    }
+
     /*
      * With a body limit the request enters the discard state: its own read
      * turn drops the rest. Return before xqc_stream_close() requeues a dying
