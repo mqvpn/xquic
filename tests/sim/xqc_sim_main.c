@@ -26,8 +26,7 @@
 
 /*
  * The defects that the fixed runs have to show, so that the change that fixes
- * one also removes what xqc_sim_check.c knows about it. bbr2-pacing is too
- * rare for it: any other change can hide it.
+ * one also removes what xqc_sim_check.c knows about it.
  */
 static const xqc_sim_defect_t xqc_sim_shown[] = {
     XQC_SIM_WLB_RESUME,

@@ -4269,7 +4269,9 @@ xqc_test_sched_no_path(void *scheduler, xqc_connection_t *conn,
     xqc_packet_out_t *packet_out, int check_cwnd, int reinject,
     xqc_bool_t *cc_blocked)
 {
-    *cc_blocked = XQC_FALSE;
+    if (cc_blocked) {
+        *cc_blocked = XQC_FALSE;
+    }
     return NULL;
 }
 

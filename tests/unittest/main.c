@@ -1099,6 +1099,9 @@ main(int argc, char *argv[])
                         xqc_test_bbr2_probe_wait_bounds)
         || !CU_add_test(pSuite, "xqc_test_bbr2_probe_up_log",
                         xqc_test_bbr2_probe_up_log)
+        || !CU_add_test(pSuite,
+                        "xqc_test_bbr2_startup_recovery_pacing_rate_floor",
+                        xqc_test_bbr2_startup_recovery_pacing_rate_floor)
         || !CU_add_test(pSuite, "xqc_test_short_header_parse_cid",
                         xqc_test_short_header_packet_parse_cid)
         || !CU_add_test(pSuite, "xqc_test_long_header_parse_cid",

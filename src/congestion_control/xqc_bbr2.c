@@ -1056,13 +1056,20 @@ xqc_bbr2_restore_cwnd(xqc_bbr2_t *bbr2)
 static void 
 _xqc_bbr2_set_pacing_rate_helper(xqc_bbr2_t *bbr2, float pacing_gain)
 {
-    uint32_t bandwidth, rate;
+    uint32_t bandwidth, rate, min_rate;
     bandwidth = xqc_bbr2_bw(bbr2);
     rate = bandwidth * pacing_gain * 
         (1.0 - xqc_bbr2_pacing_rate_margin_percent);
-    if (bbr2->full_bandwidth_reached || rate > bbr2->pacing_rate 
-        || bbr2->recovery_mode == BBR2_RECOVERY) {
+    if (bbr2->full_bandwidth_reached || rate > bbr2->pacing_rate) {
         bbr2->pacing_rate = rate;
+
+    } else if (bbr2->recovery_mode == BBR2_RECOVERY) {
+        /*
+         * The estimate can be one sample taken across an outage, and so can
+         * the RTT. Keep the minimum cwnd per initial RTT.
+         */
+        min_rate = (uint64_t)xqc_bbr2_min_cwnd * MSEC2SEC / XQC_kInitialRtt_us;
+        bbr2->pacing_rate = xqc_max(rate, xqc_min(min_rate, bbr2->pacing_rate));
     }
 }
 

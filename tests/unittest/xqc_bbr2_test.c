@@ -235,6 +235,83 @@ xqc_test_bbr2_probe_wait_bounds(void)
 }
 
 /*
+ * Before the full bandwidth is found, the estimate can come from one sample:
+ * here 1200 bytes acknowledged 11 seconds after they left, across an outage,
+ * with an RTT sample as bad. Loss recovery lowers the pacing rate, but not to
+ * that estimate, or the pacing timer of the next packet would hold the path
+ * for seconds.
+ */
+void
+xqc_test_bbr2_startup_recovery_pacing_rate_floor(void)
+{
+#ifdef XQC_ENABLE_BBR2
+    xqc_conn_settings_t    settings;
+    xqc_conn_ssl_config_t  ssl_config;
+    xqc_engine_t          *engine;
+    xqc_connection_t      *conn;
+    xqc_send_ctl_t        *ctl;
+    xqc_bbr2_t            *bbr2;
+    xqc_sample_t           sampler;
+    const xqc_cid_t       *cid;
+    uint32_t               rate;
+
+    engine = test_create_engine();
+    CU_ASSERT_PTR_NOT_NULL_FATAL(engine);
+
+    memset(&settings, 0, sizeof(settings));
+    settings.proto_version = XQC_VERSION_V1;
+    settings.cong_ctrl_callback = xqc_bbr2_cb;
+
+    memset(&ssl_config, 0, sizeof(ssl_config));
+    cid = xqc_connect(engine, &settings, NULL, 0, "", 0, &ssl_config,
+                      NULL, 0, "transport", NULL);
+    CU_ASSERT_PTR_NOT_NULL_FATAL(cid);
+    conn = xqc_engine_conns_hash_find(engine, cid, 's');
+    CU_ASSERT_PTR_NOT_NULL_FATAL(conn);
+
+    ctl = conn->conn_initial_path->path_send_ctl;
+    bbr2 = (xqc_bbr2_t *)ctl->ctl_cong;
+    CU_ASSERT_EQUAL_FATAL(bbr2->mode, BBR2_STARTUP);
+    CU_ASSERT_FALSE_FATAL(bbr2->full_bandwidth_reached);
+
+    memset(&sampler, 0, sizeof(sampler));
+    sampler.send_ctl = ctl;
+    sampler.now = xqc_monotonic_timestamp();
+    sampler.rtt = 2600000;
+    sampler.srtt = 2600000;
+    sampler.acked = 1200;
+    sampler.delivered = 1200;
+    sampler.interval = 11000000;
+
+    /* the packet left before the recovery started: it does not end it */
+    bbr2->recovery_mode = BBR2_RECOVERY;
+    bbr2->recovery_start_time = sampler.now;
+    bbr2->has_srtt = 1;
+    bbr2->pacing_rate = 100000;
+    rate = bbr2->pacing_rate;
+
+    xqc_bbr2_cb.xqc_cong_ctl_on_ack_multiple_pkts(bbr2, &sampler);
+
+    CU_ASSERT_EQUAL(bbr2->recovery_mode, BBR2_RECOVERY);
+    CU_ASSERT_FALSE(bbr2->full_bandwidth_reached);
+    CU_ASSERT(bbr2->pacing_rate < rate);
+    CU_ASSERT(bbr2->pacing_rate >= 4 * XQC_MSS * 1000000ULL / XQC_kInitialRtt_us);
+
+    /* a rate already below the bound is not raised to it */
+    bbr2->pacing_rate = 1000;
+    xqc_bbr2_cb.xqc_cong_ctl_on_ack_multiple_pkts(bbr2, &sampler);
+    CU_ASSERT_EQUAL(bbr2->pacing_rate, 1000);
+
+    /* no bound after STARTUP: it would overrun a slower link */
+    bbr2->full_bandwidth_reached = 1;
+    xqc_bbr2_cb.xqc_cong_ctl_on_ack_multiple_pkts(bbr2, &sampler);
+    CU_ASSERT(bbr2->pacing_rate < 1000);
+
+    xqc_engine_destroy(engine);
+#endif
+}
+
+/*
  * The PROBE_UP_GO debug line shows whether a queue was found, and the
  * bandwidth.
  */
