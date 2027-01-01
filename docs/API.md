@@ -685,6 +685,8 @@ Read header section flag, this will be set when there is nothing to read.
 #### XQC_REQ_NOTIFY_READ_HEADER
 Read header section flag, this will be set when the first HEADERS is processed.
 
+On a client, interim (1xx) responses precede the final response ([RFC 9114 Section 4.1](https://www.rfc-editor.org/rfc/rfc9114.html#section-4.1)). Each one sets this flag; once the application has read it, the next response replaces it in the header section, so the final response is also read with this flag. The next response reuses the memory of an interim response it replaces: copy what is needed from one before control returns to xquic. An interim response that is still unread when the next one arrives stays in the header section, and the next response is read with XQC_REQ_NOTIFY_READ_TRAILER. A 101 is not an interim response, as HTTP/3 does not support it ([RFC 9114 Section 4.5](https://www.rfc-editor.org/rfc/rfc9114.html#section-4.5)). xquic sets no limit on the number of interim responses: the application sees each one, and can close the request if it wants no more.
+
 
 #### XQC_REQ_NOTIFY_READ_BODY
 Read body flag, this will be set when a DATA frame is processed.
@@ -1020,7 +1022,11 @@ xqc_http_headers_t *xqc_h3_request_recv_headers(xqc_h3_request_t *h3_request, ui
 ```
 Receive headers from a request. This function shall be invoked after h3_request_read_notify was triggered and XQC_REQ_NOTIFY_READ_HEADER or XQC_REQ_NOTIFY_READ_TRAILER flags are set.
 
-As there will be only Header Section and Trailer Section on a h3 request stream, there will be at most 2 HEADERS frame, hence at most 2 headers can be received by application.
+A request stream carries a Header Section and a Trailer Section, so at most 2 headers can be held for the application. On a client, interim responses come before them, one at a time in the header section (see XQC_REQ_NOTIFY_READ_HEADER). DATA after an interim response, before the final response, closes the connection with H3_FRAME_UNEXPECTED ([RFC 9114 Section 4.1](https://www.rfc-editor.org/rfc/rfc9114.html#section-4.1)). A stream that ends after an interim response, without a final response, carries a malformed response: the request fails with the stream error H3_MESSAGE_ERROR ([RFC 9114 Section 4.1.2](https://www.rfc-editor.org/rfc/rfc9114.html#section-4.1.2)).
+
+The trailer section ends the message: a HEADERS or DATA frame after it closes the connection with H3_FRAME_UNEXPECTED ([RFC 9114 Section 4.1](https://www.rfc-editor.org/rfc/rfc9114.html#section-4.1)). A trailer section that carries a pseudo-header field, as a response after the final response does, is malformed ([RFC 9114 Section 4.3](https://www.rfc-editor.org/rfc/rfc9114.html#section-4.3)): the request fails with the stream error H3_MESSAGE_ERROR, and the application does not receive the section.
+
+A response with the status 101, which HTTP/3 does not support ([RFC 9114 Section 4.5](https://www.rfc-editor.org/rfc/rfc9114.html#section-4.5)), is malformed: the request fails with the stream error H3_MESSAGE_ERROR, and the application does not receive the response.
 
 #### xqc_h3_request_recv_body
 ```

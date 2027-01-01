@@ -2247,6 +2247,35 @@ static void xqc_conn_schedule_packets(xqc_connection_t *conn,
                                       xqc_list_head_t *head, xqc_usec_t now,
                                       xqc_bool_t cc, xqc_send_type_t send_type);
 
+/*
+ * With mp_ack_on_any_path, the scheduler picks the path of an ACK_MP packet.
+ * One that it places on no path, as WLB does while every path is
+ * blackholed, goes on the path whose packets it acknowledges, where it goes
+ * without that setting: an ACK takes no congestion window, and the peer
+ * needs it to get its own paths back.
+ */
+static xqc_path_ctx_t *
+xqc_conn_ack_mp_own_path(xqc_connection_t *conn, xqc_packet_out_t *packet_out)
+{
+    xqc_path_ctx_t *path;
+
+    if (!conn->conn_settings.mp_ack_on_any_path
+        || !(packet_out->po_frame_types & XQC_FRAME_BIT_ACK_MP)
+        || XQC_CAN_IN_FLIGHT(packet_out->po_frame_types))
+    {
+        return NULL;
+    }
+
+    path = xqc_conn_find_path_by_path_id(conn, packet_out->po_path_id);
+    if (path == NULL || path->path_state >= XQC_PATH_STATE_CLOSING
+        || path->app_path_status == XQC_APP_PATH_STATUS_FROZEN)
+    {
+        return NULL;
+    }
+
+    return path;
+}
+
 static void
 xqc_conn_schedule_packets(xqc_connection_t *conn, xqc_list_head_t *head,
                           xqc_usec_t now, xqc_bool_t packets_are_limited_by_cc,
@@ -2290,9 +2319,13 @@ xqc_conn_schedule_packets(xqc_connection_t *conn, xqc_list_head_t *head,
                     path->path_id, path->path_state, xqc_frame_type_2_str(conn->engine, packet_out->po_frame_types),
                     packet_out->po_stream_id, packet_out->po_stream_offset);
 
-        /* no path would take it: only packets bound to a path still go */
+        /* no path would take it: only packets bound to a path, and an
+         * ACK_MP on the path it acknowledges, still go */
         } else if (no_path) {
-            continue;
+            path = xqc_conn_ack_mp_own_path(conn, packet_out);
+            if (path == NULL) {
+                continue;
+            }
 
         /* 2. schedule packet multipath */
         } else {
@@ -2301,6 +2334,9 @@ xqc_conn_schedule_packets(xqc_connection_t *conn, xqc_list_head_t *head,
                                           conn, packet_out, 
                                           packets_are_limited_by_cc, 
                                           0, &cc_blocked);
+            if (path == NULL) {
+                path = xqc_conn_ack_mp_own_path(conn, packet_out);
+            }
             if (path == NULL) {
                 if (cc_blocked) {
                     conn->sched_cc_blocked++;

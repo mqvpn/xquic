@@ -61,5 +61,9 @@ void xqc_test_h3bb_walk_skips_stream_below_ric(void);
 void xqc_test_h3bb_replay_keeps_block_when_blocked_again(void);
 void xqc_test_h3bb_body_node_freed_when_append_fails(void);
 void xqc_test_h3bb_paused_stays_unread_until_low_water(void);
+void xqc_test_h3bb_malformed_paused_drained(void);
+void xqc_test_h3bb_malformed_body_without_fin(void);
+void xqc_test_h3bb_fin_with_unknown_frame(void);
+void xqc_test_h3bb_malformed_closed_cancels(void);
 
 #endif

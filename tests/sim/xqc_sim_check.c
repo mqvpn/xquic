@@ -8,6 +8,8 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "src/congestion_control/xqc_bbr.h"
+#include "src/congestion_control/xqc_bbr2.h"
 #include "src/transport/xqc_multipath.h"
 #include "src/transport/xqc_packet_out.h"
 #include "src/transport/xqc_send_ctl.h"
@@ -23,6 +25,7 @@
  */
 #define XQC_SIM_RESUME_LIMIT (250 * XQC_SIM_MS)
 #define XQC_SIM_RESUME_LIMIT_LOSS (1000 * XQC_SIM_MS)
+#define XQC_SIM_MEASURE_FROM (5000 * XQC_SIM_MS) /* of a download */
 
 const char *const xqc_sim_check_name[XQC_SIM_CHECK_N] = {
     [XQC_SIM_INFLIGHT] = "inflight",
@@ -37,12 +40,13 @@ const char *const xqc_sim_check_name[XQC_SIM_CHECK_N] = {
     [XQC_SIM_RESUME] = "resume",
     [XQC_SIM_CONNECTED] = "connected",
     [XQC_SIM_STREAM] = "stream",
+    [XQC_SIM_MIN_RTT] = "min-rtt",
+    [XQC_SIM_RATE] = "rate",
+    [XQC_SIM_QUEUE] = "queue",
 };
 
 const char *const xqc_sim_defect_name[XQC_SIM_DEFECT_N] = {
     [XQC_SIM_NEW] = "new",
-    [XQC_SIM_BBR2_PACING] = "bbr2-pacing",
-    [XQC_SIM_WLB_RESUME] = "wlb-resume",
 };
 
 /* a packet of the connection, and the copies of it that exist */
@@ -245,75 +249,6 @@ xqc_sim_path_can_send(xqc_path_ctx_t *path)
            && !xqc_send_ctl_check_anti_amplification(path->path_send_ctl, 0);
 }
 
-static void
-xqc_sim_watch_pace(xqc_sim_side_t side, xqc_path_ctx_t *path)
-{
-    xqc_sim_pace_t *pace = &g_sim.end[side].pace[path->path_id];
-    xqc_timer_t    *timer
-        = &path->path_send_ctl->path_timer_manager.timer[XQC_TIMER_PACING];
-
-    if (!timer->timer_is_set) {
-        pace->expire = 0;
-
-    } else if (pace->expire != timer->expire_time) {
-        pace->expire = timer->expire_time;
-        pace->since = g_sim.now;
-    }
-}
-
-/*
- * bbr2-pacing: the path waits for a pacing timer that was set to more than
- * the stall limit, and that is still to fire
- */
-static xqc_bool_t
-xqc_sim_paced(xqc_sim_side_t side, xqc_path_ctx_t *path)
-{
-    const xqc_sim_pace_t *pace = &g_sim.end[side].pace[path->path_id];
-
-    return pace->expire > g_sim.now
-           && pace->expire - pace->since > XQC_SIM_STALL_LIMIT;
-}
-
-/* whether what the path was given to send leaves no window for more */
-static xqc_bool_t
-xqc_sim_full(xqc_path_ctx_t *path)
-{
-    xqc_send_ctl_t *ctl = path->path_send_ctl;
-
-    return path->path_schedule_bytes + XQC_MSS
-           > ctl->ctl_cong_callback->xqc_cong_ctl_get_cwnd(ctl->ctl_cong);
-}
-
-static xqc_bool_t
-xqc_sim_wlb(void)
-{
-    return strcmp(g_sim.opt.sched->name, "wlb") == 0;
-}
-
-static xqc_bool_t
-xqc_sim_silent(xqc_path_ctx_t *path)
-{
-    return xqc_send_ctl_get_effective_pto_count(path->path_send_ctl) >= 3;
-}
-
-/* whether WLB keeps off every path that could send: three PTOs on each */
-static xqc_bool_t
-xqc_sim_blackholed(xqc_connection_t *conn)
-{
-    xqc_list_head_t *pos;
-    xqc_path_ctx_t  *path;
-
-    xqc_list_for_each(pos, &conn->conn_paths_list)
-    {
-        path = xqc_list_entry(pos, xqc_path_ctx_t, path_list);
-        if (path->path_state == XQC_PATH_STATE_ACTIVE && !xqc_sim_silent(path))
-        {
-            return XQC_FALSE;
-        }
-    }
-    return XQC_TRUE;
-}
-
 /* once a defect is over, what it held still has the usual time to move */
 static void
 xqc_sim_blame(xqc_sim_cause_t *cause, xqc_sim_defect_t defect, xqc_usec_t limit)
@@ -364,9 +299,8 @@ xqc_sim_check_stall(xqc_sim_side_t side, xqc_connection_t *conn, size_t queued)
 {
     xqc_sim_end_t   *end = &g_sim.end[side];
     xqc_bool_t       closing = conn->conn_state >= XQC_CONN_STATE_CLOSING;
-    xqc_bool_t       idle = XQC_TRUE, usable = XQC_FALSE, full = XQC_FALSE;
-    xqc_sim_defect_t defect = XQC_SIM_NEW;
-    size_t           waiting, paced = 0;
+    xqc_bool_t       idle = XQC_TRUE, usable = XQC_FALSE;
+    size_t           waiting;
     xqc_list_head_t *pos;
     xqc_path_ctx_t  *path;
     int              type;
@@ -374,33 +308,21 @@ xqc_sim_check_stall(xqc_sim_side_t side, xqc_connection_t *conn, size_t queued)
     xqc_list_for_each(pos, &conn->conn_paths_list)
     {
         path = xqc_list_entry(pos, xqc_path_ctx_t, path_list);
-        xqc_sim_watch_pace(side, path);
         waiting = 0;
         for (type = 0; type < XQC_SEND_TYPE_N; type++) {
             waiting += xqc_sim_length(&path->path_schedule_buf[type]);
         }
-        paced += xqc_sim_paced(side, path) ? waiting : 0;
-        full |= xqc_sim_paced(side, path) && xqc_sim_full(path);
-
         usable |= xqc_sim_path_can_send(path);
         idle &= path->path_send_ctl->ctl_bytes_in_flight == 0;
         xqc_sim_stall(side, &end->path_stall[path->path_id], path->path_id,
                       waiting > 0 && xqc_sim_path_can_send(path)
                           && path->path_send_ctl->ctl_bytes_in_flight == 0,
-                      path->path_send_ctl->ctl_bytes_send,
-                      xqc_sim_paced(side, path) ? XQC_SIM_BBR2_PACING
-                                                : XQC_SIM_NEW);
+                      path->path_send_ctl->ctl_bytes_send, XQC_SIM_NEW);
     }
 
-    /*
-     * it has to account for all the packets: those without a path wait for
-     * the window of one that is full
-     */
-    if (paced == queued || full) {
-        defect = XQC_SIM_BBR2_PACING;
-    }
     xqc_sim_stall(side, &end->stall, 0,
-                  queued > 0 && usable && (idle || closing), end->sent, defect);
+                  queued > 0 && usable && (idle || closing), end->sent,
+                  XQC_SIM_NEW);
 }
 
 static xqc_usec_t
@@ -541,40 +463,6 @@ xqc_sim_usable(void)
     return XQC_FALSE;
 }
 
-/* the known defect that keeps the datagrams from an end, if one does */
-static xqc_sim_defect_t
-xqc_sim_resume_defect(xqc_sim_side_t side, xqc_usec_t from)
-{
-    xqc_connection_t *client = g_sim.end[XQC_SIM_CLIENT].conn;
-    xqc_connection_t *server = g_sim.end[XQC_SIM_SERVER].conn;
-    xqc_connection_t *sender = g_sim.end[!side].conn;
-    xqc_list_head_t  *pos;
-    xqc_path_ctx_t   *path;
-
-    /*
-     * wlb-resume: two ends whose WLB keeps off every path wait for each
-     * other's ACK, which WLB is given to place, and holds
-     */
-    if (xqc_sim_wlb() && xqc_sim_blackholed(client)
-        && xqc_sim_blackholed(server)
-        && client->conn_settings.mp_ack_on_any_path)
-    {
-        return XQC_SIM_WLB_RESUME;
-    }
-
-    /* bbr2-pacing: what the sender may use is held by its pacing timer */
-    xqc_list_for_each(pos, &sender->conn_paths_list)
-    {
-        path = xqc_list_entry(pos, xqc_path_ctx_t, path_list);
-        if (path->path_state == XQC_PATH_STATE_ACTIVE
-            && !xqc_sim_paced(!side, path))
-        {
-            return XQC_SIM_NEW;
-        }
-    }
-    return XQC_SIM_BBR2_PACING;
-}
-
 /*
  * Both ends send datagrams all the time, so they arrive all the time, but
  * for the wait after an outage. After one of every path, the probe that finds
@@ -617,8 +505,7 @@ xqc_sim_check_resume(void)
             end->dgram_cause.defect = XQC_SIM_NEW;
 
         } else {
-            xqc_sim_blame(&end->dgram_cause, xqc_sim_resume_defect(side, from),
-                          limit);
+            xqc_sim_blame(&end->dgram_cause, XQC_SIM_NEW, limit);
             xqc_sim_violation(XQC_SIM_RESUME, end->dgram_cause.defect, side, 0,
                               g_sim.now - from, limit);
         }
@@ -680,6 +567,72 @@ xqc_sim_check_connected(void)
     }
 }
 
+/* the smallest RTT that the congestion control of the server knows */
+static xqc_usec_t *
+xqc_sim_min_rtt(void)
+{
+    xqc_connection_t *conn = g_sim.end[XQC_SIM_SERVER].conn;
+    void             *cong = conn->conn_initial_path->path_send_ctl->ctl_cong;
+
+    return xqc_sim_is_bbr() ? &((xqc_bbr_t *)cong)->min_rtt
+                            : &((xqc_bbr2_t *)cong)->min_rtt;
+}
+
+/* called with each tick of a download */
+void
+xqc_sim_check_download(void)
+{
+    const xqc_sim_link_t *link = g_sim.link[0];
+    xqc_usec_t            rtt = link[0].delay + link[1].delay, min_rtt;
+
+    if (xqc_sim_elapsed() < XQC_SIM_MEASURE_FROM
+        || g_sim.end[XQC_SIM_SERVER].conn == NULL)
+    {
+        return;
+    }
+
+    if (g_sim.queue_n++ == 0) {
+        g_sim.rate_recv = g_sim.end[XQC_SIM_CLIENT].stream_recv;
+    }
+    if (link[XQC_SIM_SERVER].busy_until > g_sim.now) {
+        g_sim.queue_sum += link[XQC_SIM_SERVER].busy_until - g_sim.now;
+    }
+
+    min_rtt = *xqc_sim_min_rtt();
+    if (strcmp(g_sim.opt.scenario, "sparse") == 0
+        && (min_rtt > rtt * 11 / 10 || min_rtt < rtt * 9 / 10))
+    {
+        xqc_sim_violation(XQC_SIM_MIN_RTT, XQC_SIM_NEW, XQC_SIM_SERVER, 0,
+                          min_rtt, rtt);
+    }
+}
+
+/* the rate, and the RTT with the queue, over the whole of the measurement */
+static void
+xqc_sim_check_download_end(void)
+{
+    const xqc_sim_link_t *link = &g_sim.link[0][XQC_SIM_SERVER];
+    uint64_t rate, queue, rtt = g_sim.link[0][0].delay + link->delay;
+
+    /* no connection to measure: "connected" has said so */
+    if (strcmp(g_sim.opt.scenario, "sparse") == 0 || g_sim.queue_n < 2) {
+        return;
+    }
+
+    rate = (g_sim.end[XQC_SIM_CLIENT].stream_recv - g_sim.rate_recv) * 8
+           * 1000000 / (xqc_sim_elapsed() - XQC_SIM_MEASURE_FROM);
+    if (rate < link->rate_bps * 8 / 10) {
+        xqc_sim_violation(XQC_SIM_RATE, XQC_SIM_NEW, XQC_SIM_SERVER, 0, rate,
+                          link->rate_bps * 8 / 10);
+    }
+
+    queue = g_sim.queue_sum / g_sim.queue_n;
+    if (queue > 2 * rtt) {
+        xqc_sim_violation(XQC_SIM_QUEUE, XQC_SIM_NEW, XQC_SIM_SERVER, 0, queue,
+                          2 * rtt);
+    }
+}
+
 /*
  * Called at the end of a run, long after the last data on a stream. Links
  * slower than the traffic, and an outage of every link, can still take longer
@@ -702,6 +655,10 @@ xqc_sim_check_end(void)
     }
 
     xqc_sim_check_connected();
+    if (xqc_sim_is_download(scenario)) {
+        xqc_sim_check_download_end();
+        return;
+    }
     if (strcmp(scenario, "narrow") == 0 || strcmp(scenario, "blackout") == 0) {
         return;
     }
@@ -852,6 +809,28 @@ xqc_sim_self_test(void)
     xqc_sim_check_end();
     missed += xqc_sim_expect(XQC_SIM_AMPLIFY) != XQC_OK;
     missed += xqc_sim_expect(XQC_SIM_CONNECTED) != XQC_OK;
+    xqc_sim_end(&result);
+
+    opt.scenario = "sparse";
+    xqc_sim_begin(&opt);
+    xqc_sim_traffic(6000 * XQC_SIM_MS);
+    *xqc_sim_min_rtt() *= 2;
+    xqc_sim_check_download();
+    missed += xqc_sim_expect(XQC_SIM_MIN_RTT) != XQC_OK;
+    *xqc_sim_min_rtt() /= 8;
+    xqc_sim_check_download();
+    missed += xqc_sim_expect(XQC_SIM_MIN_RTT) != XQC_OK;
+    xqc_sim_end(&result);
+
+    /* as if nothing had arrived, and every packet had waited */
+    opt.scenario = "longer";
+    xqc_sim_begin(&opt);
+    xqc_sim_traffic(6000 * XQC_SIM_MS);
+    g_sim.rate_recv = g_sim.end[XQC_SIM_CLIENT].stream_recv;
+    g_sim.queue_sum = g_sim.queue_n * 1000 * XQC_SIM_MS;
+    xqc_sim_check_end();
+    missed += xqc_sim_expect(XQC_SIM_RATE) != XQC_OK;
+    missed += xqc_sim_expect(XQC_SIM_QUEUE) != XQC_OK;
     xqc_sim_end(&result);
     return missed;
 }

@@ -350,6 +350,11 @@ xqc_sim_settings(xqc_conn_settings_t *settings)
 #else
     settings->cong_ctrl_callback = xqc_bbr_cb;
 #endif
+    if (xqc_sim_is_bbr()) {
+        settings->cong_ctrl_callback = xqc_bbr_cb;
+        settings->cc_params.cc_optimization_flags
+            = XQC_BBR_FLAG_RTTVAR_COMPENSATION;
+    }
     if (strcmp(g_sim.opt.scenario, "mtu") == 0) {
         settings->enable_pmtud = 3;
         settings->max_pkt_out_size = 1300;

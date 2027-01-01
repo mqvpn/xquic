@@ -58,6 +58,11 @@
 #define XQC_TEST_CASE_RESET_0RTT_DISABLED 911
 #define XQC_TEST_CASE_RESET_0RTT_ENABLED 912
 #define XQC_TEST_CASE_RESUME_WITHOUT_EARLY_DATA 947
+/* the client's min_rtt window cases, see test_client.c */
+#define XQC_TEST_CASE_BBR_MIN_RTT_REPORTED_HOLD 818
+#define XQC_TEST_CASE_BBR_MIN_RTT_UNREPORTED_HOLD 819
+#define XQC_TEST_CASE_BBR2_MIN_RTT_REPORTED_HOLD 820
+#define XQC_TEST_CASE_BBR2_MIN_RTT_UNREPORTED_HOLD 821
 int
 printf_null(const char *format, ...)
 {
@@ -97,6 +102,11 @@ printf_null(const char *format, ...)
 #define XQC_TEST_CASE_H3_DATA_BEFORE_HEADERS 1021
 #define XQC_TEST_CASE_H3_CUSTOM_SETTINGS_ACCEPT 1026
 #define XQC_TEST_CASE_H3_CUSTOM_SETTINGS_REJECT 1027
+#define XQC_TEST_CASE_H3_DATA_AFTER_REQUEST_TRAILER 1089
+#define XQC_TEST_CASE_H3_HEADERS_AFTER_TRAILER 1090
+#define XQC_TEST_CASE_H3_RESPONSE_AFTER_FINAL 1091
+#define XQC_TEST_CASE_H3_STATUS_101 1092
+#define XQC_TEST_CASE_H3_RESPONSE_TRAILER 1093
 #define XQC_TEST_CASE_AEAD_CONFIDENTIALITY_BELOW_LIMIT 902
 #define XQC_TEST_CASE_AEAD_CONFIDENTIALITY_AT_LIMIT 903
 #define XQC_TEST_CASE_AEAD_CONFIDENTIALITY_EARLY_UPDATE 906
@@ -154,11 +164,16 @@ typedef struct user_stream_s {
     xqc_h3_ext_bytestream_t *h3_ext_bs;
     int recv_fin;
     int echo_fin;
+    /* cases 1090, 1091 and 1093: the sections after the content were sent */
+    int after_content_sent;
 
     int                      snd_times;
     int                      rcv_times;
     struct event            *ev_timeout;
     xqc_test_h3_split_fin_t   split_fin;
+
+    /* cases 1094, 1096 and 1097: the interim responses were sent */
+    int interim_sent;
 } user_stream_t;
 
 typedef struct user_conn_s {
@@ -231,6 +246,9 @@ double g_copa_ai = 1.0;
 double g_copa_delta = 0.05;
 int g_enable_h3_ext = 1;
 int g_mp_backup_mode = 0;
+#define XQC_TEST_CASE_H3_END_AFTER_INTERIM 1094
+#define XQC_TEST_CASE_H3_DATA_AFTER_INTERIM 1096
+#define XQC_TEST_CASE_H3_INTERIM_RESPONSES 1097
 #define XQC_TEST_CASE_MASQUE_CONNECT_IP 1098
 #define XQC_TEST_CASE_MASQUE_CONNECT_IP_MP 1099
 int g_masque_mode = 0; /* 0=off, 1=connect-ip proxy */
@@ -1379,6 +1397,23 @@ xqc_server_h3_conn_create_notify(xqc_h3_conn_t *h3_conn, const xqc_cid_t *cid,
     }
 
     /*
+     * Cases 818-821: advertise a max_ack_delay of 100 ms, so that the
+     * client's PTO, that delay plus its RTT terms, cannot fire before the
+     * ACK timer of 50 ms that acknowledges a lone packet (see
+     * xqc_server_h3_conn_handshake_finished), and send a probe that would
+     * be acknowledged at once.
+     */
+    if (g_test_case >= XQC_TEST_CASE_BBR_MIN_RTT_REPORTED_HOLD
+        && g_test_case <= XQC_TEST_CASE_BBR2_MIN_RTT_UNREPORTED_HOLD)
+    {
+        xqc_connection_t *conn = xqc_h3_conn_get_xqc_conn(h3_conn);
+        if (conn != NULL) {
+            conn->local_settings.max_ack_delay = 100;
+            conn->conn_flag |= XQC_CONN_FLAG_LOCAL_TP_UPDATED;
+        }
+    }
+
+    /*
      * RFC 9000 Section 18: a parameter's length must not run past the end of
      * the transport parameters. These cases end the server's parameters with
      * a reserved parameter (31 * N + 27): case 764 with a length of exactly
@@ -1471,7 +1506,8 @@ xqc_server_h3_conn_close_notify(xqc_h3_conn_t *h3_conn, const xqc_cid_t *cid,
 
     if (g_test_case == XQC_TEST_CASE_H3_RESERVED_REQUEST_FRAME
         || g_test_case == XQC_TEST_CASE_H3_H2_RESERVED_REQUEST_FRAME
-        || g_test_case == XQC_TEST_CASE_H3_DATA_BEFORE_HEADERS)
+        || g_test_case == XQC_TEST_CASE_H3_DATA_BEFORE_HEADERS
+        || g_test_case == XQC_TEST_CASE_H3_DATA_AFTER_REQUEST_TRAILER)
     {
         const char *kind = "data-before-headers";
         if (g_test_case == XQC_TEST_CASE_H3_RESERVED_REQUEST_FRAME) {
@@ -1481,6 +1517,9 @@ xqc_server_h3_conn_close_notify(xqc_h3_conn_t *h3_conn, const xqc_cid_t *cid,
                    == XQC_TEST_CASE_H3_H2_RESERVED_REQUEST_FRAME)
         {
             kind = "http2-reserved";
+
+        } else if (g_test_case == XQC_TEST_CASE_H3_DATA_AFTER_REQUEST_TRAILER) {
+            kind = "data-after-trailer";
         }
         printf("[h3-request-frame-test]|%s|conn_err:%d|\n", kind,
                stats.conn_err);
@@ -1596,6 +1635,26 @@ xqc_server_h3_conn_handshake_finished(xqc_h3_conn_t *h3_conn, void *conn_user_da
     if (g_test_case == 48) {
         printf("[initial-salt-test] server handshake ok, conn_err:%d\n",
                stats.conn_err);
+    }
+
+    /*
+     * Cases 818-821: once the transport parameters advertised 100 ms (see
+     * xqc_server_h3_conn_create_notify), hold the ACK of a lone packet for
+     * 49 ms, the ACK timer of a 50 ms max_ack_delay: far above the RTT of
+     * the loopback, also on a loaded host, and below half the 100 ms between
+     * the client's PINGs. Cases 819 and 821 then write the ACK Delay field
+     * with an exponent 3 above the advertised one, which the client decodes
+     * it with, so that the client reads an eighth of the hold.
+     */
+    if (g_test_case >= XQC_TEST_CASE_BBR_MIN_RTT_REPORTED_HOLD
+        && g_test_case <= XQC_TEST_CASE_BBR2_MIN_RTT_UNREPORTED_HOLD)
+    {
+        h3_conn->conn->local_settings.max_ack_delay = 50;
+    }
+    if (g_test_case == XQC_TEST_CASE_BBR_MIN_RTT_UNREPORTED_HOLD
+        || g_test_case == XQC_TEST_CASE_BBR2_MIN_RTT_UNREPORTED_HOLD)
+    {
+        h3_conn->conn->local_settings.ack_delay_exponent += 3;
     }
 
     if (g_test_case == XQC_TEST_CASE_H3_MAX_PUSH_ID_WRONG_ROLE) {
@@ -1988,6 +2047,98 @@ xqc_server_masque_send_response(xqc_h3_request_t *h3_request, user_stream_t *use
     return 0;
 }
 
+/* cases 1090, 1091 and 1093 end the response with sections after its content */
+static int
+xqc_server_sends_after_content(void)
+{
+    return g_test_case == XQC_TEST_CASE_H3_HEADERS_AFTER_TRAILER
+           || g_test_case == XQC_TEST_CASE_H3_RESPONSE_AFTER_FINAL
+           || g_test_case == XQC_TEST_CASE_H3_RESPONSE_TRAILER;
+}
+
+/*
+ * What follows the content of the final response (RFC 9114 Section 4.1):
+ * 1093 sends a trailer section, 1091 an interim response in its place, and
+ * 1090 a trailer section and one more HEADERS frame. The last ends the
+ * stream.
+ */
+static ssize_t
+xqc_server_send_after_content(xqc_h3_request_t *h3_request)
+{
+    xqc_http_header_t trailer = {
+        .name = {.iov_base = "x-trailer", .iov_len = 9},
+        .value = {.iov_base = "1", .iov_len = 1},
+        .flags = 0,
+    };
+    xqc_http_header_t interim = {
+        .name = {.iov_base = ":status", .iov_len = 7},
+        .value = {.iov_base = "103", .iov_len = 3},
+        .flags = 0,
+    };
+    xqc_http_headers_t headers = {.headers = &trailer, .count = 1};
+    int                sections = 1;
+    ssize_t            ret;
+
+    if (g_test_case == XQC_TEST_CASE_H3_RESPONSE_AFTER_FINAL) {
+        headers.headers = &interim;
+
+    } else if (g_test_case == XQC_TEST_CASE_H3_HEADERS_AFTER_TRAILER) {
+        sections = 2;
+    }
+
+    for (int i = 0; i < sections; i++) {
+        ret = xqc_h3_request_send_headers(h3_request, &headers,
+                                          i == sections - 1);
+        if (ret < 0) {
+            return ret;
+        }
+    }
+
+    printf("[h3-trailer-test]|case:%d|sections_sent:%d|\n", g_test_case,
+           sections);
+    fflush(stdout);
+    return 0;
+}
+
+/*
+ * Cases 1094, 1096 and 1097: interim responses before the final response
+ * (RFC 9114 Section 4.1). 1097 sends 100 and 103, then the final response;
+ * 1096 sends 103 and then the content, without a final response; 1094
+ * sends 103 and ends the stream with it.
+ */
+static ssize_t
+xqc_server_send_interim_responses(xqc_h3_request_t *h3_request)
+{
+    xqc_http_header_t status = {
+        .name = {.iov_base = ":status", .iov_len = 7},
+        .value = {.iov_base = "103", .iov_len = 3},
+        .flags = 0,
+    };
+    xqc_http_headers_t headers = {.headers = &status, .count = 1};
+    uint8_t            fin = g_test_case == XQC_TEST_CASE_H3_END_AFTER_INTERIM;
+    int                sent = 0;
+    ssize_t            ret;
+
+    if (g_test_case == XQC_TEST_CASE_H3_INTERIM_RESPONSES) {
+        status.value.iov_base = "100";
+        ret = xqc_h3_request_send_headers(h3_request, &headers, 0);
+        if (ret < 0) {
+            return ret;
+        }
+        sent++;
+        status.value.iov_base = "103";
+    }
+
+    ret = xqc_h3_request_send_headers(h3_request, &headers, fin);
+    if (ret < 0) {
+        return ret;
+    }
+    sent++;
+
+    printf("[h3-interim-test]|case:%d|interim_sent:%d|\n", g_test_case, sent);
+    fflush(stdout);
+    return 0;
+}
 
 #define MAX_HEADER 100
 
@@ -2150,6 +2301,15 @@ xqc_server_request_send(xqc_h3_request_t *h3_request, user_stream_t *user_stream
         send_fin = 0;
     }
 
+    if (xqc_server_sends_after_content()) {
+        send_fin = 0;
+    }
+
+    if (g_test_case == XQC_TEST_CASE_H3_STATUS_101) {
+        /* HTTP/3 has no 101 (RFC 9114 Section 4.5): the client rejects it */
+        header[5].value.iov_base = "101";
+    }
+
     if (g_echo && user_stream->recv_body_len == 0) {
         header_only = 1;
     }
@@ -2162,6 +2322,28 @@ xqc_server_request_send(xqc_h3_request_t *h3_request, user_stream_t *user_stream
         tv.tv_usec = 0;
         event_add(user_stream->ev_timeout, &tv);
         send_fin = 0;
+    }
+
+    if (!user_stream->interim_sent
+        && (g_test_case == XQC_TEST_CASE_H3_INTERIM_RESPONSES
+            || g_test_case == XQC_TEST_CASE_H3_DATA_AFTER_INTERIM
+            || g_test_case == XQC_TEST_CASE_H3_END_AFTER_INTERIM))
+    {
+        ret = xqc_server_send_interim_responses(h3_request);
+        if (ret < 0) {
+            printf("xqc_server_send_interim_responses error %zd\n", ret);
+            return ret;
+        }
+        user_stream->interim_sent = 1;
+        if (g_test_case != XQC_TEST_CASE_H3_INTERIM_RESPONSES) {
+            /* no final response: the content follows */
+            user_stream->header_sent = 1;
+        }
+    }
+
+    if (g_test_case == XQC_TEST_CASE_H3_END_AFTER_INTERIM) {
+        /* the interim response ended the stream */
+        return 0;
     }
 
     if (user_stream->header_sent == 0) {
@@ -2249,6 +2431,17 @@ xqc_server_request_send(xqc_h3_request_t *h3_request, user_stream_t *user_stream
             // printf("xqc_h3_request_send_body sent:%zd, offset=%"PRIu64"\n", ret,
             // user_stream->send_offset);
         }
+    }
+
+    if (xqc_server_sends_after_content() && !user_stream->after_content_sent
+        && user_stream->send_offset == user_stream->send_body_len)
+    {
+        ret = xqc_server_send_after_content(h3_request);
+        if (ret < 0) {
+            printf("xqc_server_send_after_content error %zd\n", ret);
+            return ret;
+        }
+        user_stream->after_content_sent = 1;
     }
 
     if (xqc_test_h3_split_fin_case(g_test_case)
@@ -3692,6 +3885,12 @@ main(int argc, char *argv[])
 
     if (g_enable_fec) {
         conn_settings.scheduler_callback = xqc_backup_fec_scheduler_cb;
+    }
+
+    /* cases 1332-1333: WLB at both ends; 1332 sends ACK_MP on any path */
+    if (g_test_case == 1332 || g_test_case == 1333) {
+        conn_settings.scheduler_callback = xqc_wlb_scheduler_cb;
+        conn_settings.mp_ack_on_any_path = g_test_case == 1332;
     }
 
     if (g_enable_fec) {
