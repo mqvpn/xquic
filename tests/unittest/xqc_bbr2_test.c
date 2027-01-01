@@ -352,6 +352,26 @@ xqc_test_bbr2_min_rtt_rise_ack_delay(void)
 }
 
 /*
+ * The window ends while the sender's own queue holds the RTT at 40 ms:
+ * min_rtt keeps the path's 10 ms, which sets the cwnd of PROBE_RTT, until
+ * PROBE_RTT has drained that queue.
+ */
+void
+xqc_test_bbr2_min_rtt_expires_on_queue(void)
+{
+#ifdef XQC_ENABLE_BBR2
+    xqc_test_cc_path_t p;
+
+    CU_ASSERT_EQUAL_FATAL(xqc_test_cc_path_init(&p, &xqc_bbr2_cb), XQC_OK);
+    xqc_test_cc_path_bursts(&p, XQC_BBR2_TEST_SEC, 24000, 2,
+                            XQC_BBR2_TEST_PATH_RTT, 0);
+    xqc_test_cc_path_bursts(&p, 2600000, 24000, 2, XQC_BBR2_TEST_RISEN_RTT, 0);
+    CU_ASSERT_EQUAL(xqc_test_cc_path_min_rtt(&p), XQC_BBR2_TEST_PATH_RTT);
+    xqc_test_cc_path_free(&p);
+#endif
+}
+
+/*
  * Fast convergence probes again after a few round trips. The wait was
  * computed and dropped, so it stayed 0 and PROBE_BW went back to REFILL
  * on the next ACK.
