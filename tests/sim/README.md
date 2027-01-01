@@ -65,18 +65,20 @@ it: the simulation cannot see whether it holds the PATH_RESPONSE.
 
 ## Checks on the congestion control
 
-In `sparse` and `longer` only the server sends, on one link of 5 to 20 Mbit/s
-with an RTT of 10 to 80 ms and a queue of 10 times that RTT. They run with WLB
+In `sparse`, `longer` and `slower` only the server sends, on one link of 5 to
+20 Mbit/s with an RTT of 10 to 80 ms and a queue of 10 times that RTT. They run with WLB
 only, and measure from 5 seconds on.
 
 - `min-rtt`, in `sparse`: 100 bytes every 200 ms. The smallest RTT that the
   congestion control knows stays within 10% of the RTT of the link. An ACK
   that the client delays must not raise it.
-- `rate`, in `longer`: the RTT grows to 3 times between 3 and 5 seconds, and
-  the stream still gets 80% of the rate of the link.
-- `queue`, in `longer`: on average, the queue of the link holds 2 RTTs at most.
+- `rate`, in `longer` and `slower`: the stream gets 80% of the rate of the
+  link. In `longer` the RTT grows to 3 times between 3 and 5 seconds.
+- `queue`, in `longer` and `slower`: on average, a packet waits 2 RTTs at most
+  in the queue of the link. In `slower` the rate halves after 3 seconds.
 
-The even seeds run BBR, the rest BBR2.
+The even seeds of `sparse` and `longer` run BBR, the rest BBR2. `slower` runs
+BBR2 only: BBR keeps a queue of several RTTs there.
 
 ## Known violations
 

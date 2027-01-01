@@ -30,6 +30,7 @@ const char *const xqc_sim_scenarios[] = {
     "sparse",    /* one link, and the server sends a little now and then */
     "longer",    /* a download, and the RTT of its link grows to 3 times */
 #ifdef XQC_ENABLE_BBR2
+    "slower", /* a download, and the rate of its link halves */
 #endif
     NULL,
 };
@@ -54,15 +55,17 @@ xqc_sim_is(const char *scenario)
 xqc_bool_t
 xqc_sim_is_download(const char *scenario)
 {
-    return strcmp(scenario, "sparse") == 0 || strcmp(scenario, "longer") == 0;
+    return strcmp(scenario, "sparse") == 0 || strcmp(scenario, "longer") == 0
+           || strcmp(scenario, "slower") == 0;
 }
 
-/* half of the seeds run BBR */
+/* half of the seeds run BBR, but not "slower", which it fails today */
 xqc_bool_t
 xqc_sim_is_bbr(void)
 {
 #ifdef XQC_ENABLE_BBR2
-    return xqc_sim_is_download(g_sim.opt.scenario) && g_sim.opt.seed % 2 == 0;
+    return (xqc_sim_is("sparse") || xqc_sim_is("longer"))
+           && g_sim.opt.seed % 2 == 0;
 #else
     return XQC_TRUE;
 #endif
@@ -230,6 +233,9 @@ xqc_sim_download(void)
 
     if (t == 3000 * XQC_SIM_MS) {
         step = 2 * link[0].delay / 1000;
+        if (xqc_sim_is("slower")) {
+            link[XQC_SIM_SERVER].rate_bps /= 2;
+        }
     }
     if (xqc_sim_is("longer") && t >= 3000 * XQC_SIM_MS && t < 5000 * XQC_SIM_MS)
     {

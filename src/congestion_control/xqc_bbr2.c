@@ -989,7 +989,11 @@ xqc_bbr2_update_min_rtt(xqc_bbr2_t *bbr2, xqc_sample_t *sampler)
     min_rtt_expired = sampler->now > 
                       (bbr2->min_rtt_stamp + xqc_bbr2_minrtt_win_size_us);
     bbr2->min_rtt_expired = min_rtt_expired;
-    if (bbr2->probe_rtt_min_us <= bbr2->min_rtt || min_rtt_expired) {
+    /* an expired min_rtt waits for what PROBE_RTT measures, its queue drained */
+    if (bbr2->probe_rtt_min_us <= bbr2->min_rtt
+        || (min_rtt_expired && !probe_rtt_expired
+            && bbr2->mode != BBR2_PROBE_RTT))
+    {
         bbr2->min_rtt = bbr2->probe_rtt_min_us;
         bbr2->min_rtt_stamp = bbr2->probe_rtt_min_us_stamp;
     }
