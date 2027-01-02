@@ -157,7 +157,22 @@ xqc_sim_dgram_read(xqc_connection_t *conn, void *user_data, const void *data,
                                                              : XQC_SIM_CLIENT];
 
     end->dgram_recv++;
+    end->dgram_recv_bytes += data_len;
     end->dgram_last = g_sim.now;
+}
+
+/*
+ * As mqvpn writes again once the backlog drains. It runs inside the engine,
+ * whose wakeup is not set yet: the host checks the state once it returns.
+ */
+static void
+xqc_sim_dgram_write(xqc_connection_t *conn, void *user_data)
+{
+    if (strcmp(g_sim.opt.scenario, "tunnel") == 0
+        && conn == g_sim.end[XQC_SIM_SERVER].conn)
+    {
+        xqc_sim_host_fill_dgram(XQC_SIM_SERVER, XQC_FALSE);
+    }
 }
 
 static void
@@ -311,6 +326,7 @@ xqc_sim_engine(xqc_sim_side_t side)
     ap.conn_cbs.conn_create_notify = xqc_sim_conn_create;
     ap.conn_cbs.conn_close_notify = xqc_sim_conn_close;
     ap.dgram_cbs.datagram_read_notify = xqc_sim_dgram_read;
+    ap.dgram_cbs.datagram_write_notify = xqc_sim_dgram_write;
     ap.stream_cbs.stream_create_notify = xqc_sim_stream_create;
     ap.stream_cbs.stream_close_notify = xqc_sim_stream_close;
     ap.stream_cbs.stream_read_notify = xqc_sim_stream_read;
@@ -340,6 +356,7 @@ xqc_sim_settings(xqc_conn_settings_t *settings)
     settings->idle_time_out = 120000;
     settings->max_stream_unsent_packets = 1024;
     settings->max_dgram_unsent_packets = 256;
+    settings->path_send_ahead_ms = 5;
     settings->so_sndbuf = 8 * 1024 * 1024;
     settings->sndq_packets_used_max = 16384;
     settings->max_path_id_grant_max_value = XQC_SIM_PATH_MAX - 1;
@@ -449,15 +466,15 @@ xqc_sim_host_create_path(int link)
                                 link == 1 && g_sim.opt.sched->standby);
 }
 
-void
-xqc_sim_host_send_dgram(xqc_sim_side_t side, size_t len)
+static xqc_bool_t
+xqc_sim_dgram_send(xqc_sim_side_t side, size_t len)
 {
     static unsigned char data[XQC_CONN_MAX_UDP_PAYLOAD_SIZE];
     xqc_sim_end_t       *end = &g_sim.end[side];
     uint64_t             id;
 
     if (end->conn == NULL || end->conn->conn_state != XQC_CONN_STATE_ESTABED) {
-        return;
+        return XQC_FALSE;
     }
 
     if (end->dgram_start == 0) {
@@ -467,11 +484,30 @@ xqc_sim_host_send_dgram(xqc_sim_side_t side, size_t len)
     /* four flows, for the schedulers that keep a flow on its path */
     xqc_conn_set_dgram_flow_hash(end->conn, 1 + xqc_sim_random() % 4);
     if (xqc_datagram_send(end->conn, data, len, &id, XQC_DATA_QOS_HIGH)
-        == XQC_OK)
+        != XQC_OK)
     {
-        end->dgram_sent++;
+        return XQC_FALSE;
     }
+    end->dgram_sent++;
+    return XQC_TRUE;
+}
+
+void
+xqc_sim_host_send_dgram(xqc_sim_side_t side, size_t len)
+{
+    xqc_sim_dgram_send(side, len);
     xqc_sim_check(side);
+}
+
+/* inner packets of 1100 bytes, as a tunnel writes them, until one is refused */
+void
+xqc_sim_host_fill_dgram(xqc_sim_side_t side, xqc_bool_t check)
+{
+    while (xqc_sim_dgram_send(side, 1100)) {
+    }
+    if (check) {
+        xqc_sim_check(side);
+    }
 }
 
 void

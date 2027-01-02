@@ -2116,6 +2116,8 @@ main(int argc, char *argv[])
                         xqc_test_path_health_states)
         || !CU_add_test(pSuite, "xqc_test_path_has_live_peer",
                         xqc_test_path_has_live_peer)
+        || !CU_add_test(pSuite, "xqc_test_dgram_cap_skips_dead_path",
+                        xqc_test_dgram_cap_skips_dead_path)
         /* silently failed path: PTO expiries hidden by sends */
         || !CU_add_test(pSuite, "xqc_test_effective_pto_count_silent_path",
                         xqc_test_effective_pto_count_silent_path)
@@ -2293,6 +2295,8 @@ main(int argc, char *argv[])
         || !CU_add_test(pSuite, "xqc_test_datagram_send_on_path", xqc_test_datagram_send_on_path)
         || !CU_add_test(pSuite, "xqc_test_datagram_frame_path_pinning", xqc_test_datagram_frame_path_pinning)
         || !CU_add_test(pSuite, "xqc_test_datagram_backlog_cap", xqc_test_datagram_backlog_cap)
+        || !CU_add_test(pSuite, "xqc_test_datagram_backlog_cap_send_ahead", xqc_test_datagram_backlog_cap_send_ahead)
+        || !CU_add_test(pSuite, "xqc_test_datagram_send_ahead_burst", xqc_test_datagram_send_ahead_burst)
         || !CU_add_test(pSuite, "xqc_test_datagram_backlog_cap_ignores_stream",
                         xqc_test_datagram_backlog_cap_ignores_stream)
         || !CU_add_test(pSuite, "xqc_test_datagram_backlog_cap_skips_0rtt_resend",
@@ -2466,6 +2470,8 @@ main(int argc, char *argv[])
         || !CU_add_test(pSuite, "xqc_test_applimit_pacing_held_packet", xqc_test_applimit_pacing_held_packet)
         || !CU_add_test(pSuite, "xqc_test_applimit_pacing_held_packet_wlb", xqc_test_applimit_pacing_held_packet_wlb)
         || !CU_add_test(pSuite, "xqc_test_applimit_cwnd_full", xqc_test_applimit_cwnd_full)
+        || !CU_add_test(pSuite, "xqc_test_applimit_send_ahead", xqc_test_applimit_send_ahead)
+        || !CU_add_test(pSuite, "xqc_test_applimit_send_ahead_unfed_path", xqc_test_applimit_send_ahead_unfed_path)
         || !CU_add_test(pSuite, "xqc_test_applimit_sndbuf_full", xqc_test_applimit_sndbuf_full)
         || !CU_add_test(pSuite, "xqc_test_applimit_lingering_ack_only", xqc_test_applimit_lingering_ack_only)
         || !CU_add_test(pSuite, "xqc_test_applimit_marker_value", xqc_test_applimit_marker_value)
