@@ -10,6 +10,7 @@
 #include "src/transport/xqc_send_ctl.h"
 #include "src/transport/xqc_utils.h"
 #include "src/transport/xqc_engine.h"
+#include "src/transport/xqc_path_health.h"
 
 
 /*
@@ -32,7 +33,10 @@ xqc_datagram_backlog_cap(xqc_connection_t *conn)
     xqc_list_for_each(pos, &conn->conn_paths_list) {
         path = xqc_list_entry(pos, xqc_path_ctx_t, path_list);
         ahead = xqc_path_send_ahead_bytes(path);
-        if (path->path_state != XQC_PATH_STATE_ACTIVE || ahead == 0) {
+        /* the schedulers skip a dead path */
+        if (path->path_state != XQC_PATH_STATE_ACTIVE || ahead == 0
+            || xqc_path_is_dead_with_alternative(path))
+        {
             continue;
         }
         if (path->app_path_status == XQC_APP_PATH_STATUS_AVAILABLE) {

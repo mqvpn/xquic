@@ -2116,6 +2116,8 @@ main(int argc, char *argv[])
                         xqc_test_path_health_states)
         || !CU_add_test(pSuite, "xqc_test_path_has_live_peer",
                         xqc_test_path_has_live_peer)
+        || !CU_add_test(pSuite, "xqc_test_dgram_cap_skips_dead_path",
+                        xqc_test_dgram_cap_skips_dead_path)
         /* silently failed path: PTO expiries hidden by sends */
         || !CU_add_test(pSuite, "xqc_test_effective_pto_count_silent_path",
                         xqc_test_effective_pto_count_silent_path)

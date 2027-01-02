@@ -14,6 +14,7 @@
 #include "src/transport/xqc_send_queue.h"
 #include "src/transport/xqc_multipath.h"
 #include "src/transport/xqc_path_health.h"
+#include "src/transport/xqc_datagram.h"
 #include "src/transport/scheduler/xqc_scheduler_minrtt.h"
 #include "src/transport/scheduler/xqc_scheduler_backup.h"
 #include "src/transport/scheduler/xqc_scheduler_backup_fec.h"
@@ -1152,6 +1153,44 @@ xqc_test_path_has_live_peer(void)
     peer->path_flag |= XQC_PATH_FLAG_SOCKET_ERROR;
     CU_ASSERT_FALSE(xqc_path_has_live_peer(t.dead, XQC_FALSE));
     CU_ASSERT_FALSE(xqc_path_has_live_peer(t.dead, XQC_TRUE));
+
+    requeue_test_teardown(&t);
+}
+
+/* the DATAGRAM cap counts only the paths the schedulers send on: not a dead
+ * one, here 2 * XQC_PATH_SEND_AHEAD_MIN_PKTS for the one that works */
+void
+xqc_test_dgram_cap_skips_dead_path(void)
+{
+    requeue_test_t t;
+    unsigned char  data[100] = {0};
+    uint64_t       id;
+    CU_ASSERT_FATAL(requeue_test_setup(&t) == 0);
+    xqc_path_ctx_t *alt = requeue_test_add_path(&t, 0);
+    CU_ASSERT_FATAL(alt != NULL);
+    xqc_connection_t *conn = t.conn;
+
+    conn->conn_flag |= XQC_CONN_FLAG_CAN_SEND_1RTT | XQC_CONN_FLAG_UPPER_CONN_EXIST;
+    conn->remote_settings.max_datagram_frame_size = 1200;
+    conn->dgram_mss = 1200;
+    conn->conn_settings.max_dgram_unsent_packets = 256;
+    conn->conn_settings.path_send_ahead_ms = 1;
+    conn->conn_settings.pacing_on = 1;
+    xqc_set_path_state(t.dead, XQC_PATH_STATE_ACTIVE);
+    t.dead->path_send_ctl->ctl_pto_count = XQC_PATH_SILENT_PTO_COUNT;
+    CU_ASSERT_FATAL(xqc_path_is_dead_with_alternative(t.dead));
+    CU_ASSERT_FATAL(xqc_path_send_ahead_bytes(alt)
+                    == XQC_PATH_SEND_AHEAD_MIN_PKTS * conn->pkt_out_size);
+
+    /* more than half of a cap of 8 */
+    for (int i = 0; i < XQC_PATH_SEND_AHEAD_MIN_PKTS + 1; i++) {
+        CU_ASSERT_EQUAL(xqc_write_datagram_frame_to_packet(conn, XQC_PTYPE_SHORT_HEADER,
+                            data, sizeof(data), &id, XQC_FALSE, XQC_DATA_QOS_HIGH, 0,
+                            XQC_FALSE),
+                        XQC_OK);
+    }
+    conn->conn_send_queue->sndq_dgram_backlog_full = XQC_TRUE;
+    CU_ASSERT_EQUAL(xqc_datagram_notify_backlog_drained(conn), XQC_FALSE);
 
     requeue_test_teardown(&t);
 }
