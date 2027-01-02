@@ -207,6 +207,8 @@ struct xqc_path_ctx_s {
     /* path send buffer, used to store packets scheduled to this path */
     xqc_list_head_t     path_schedule_buf[XQC_SEND_TYPE_N];
     uint32_t            path_schedule_bytes;
+    /* in this pass, the path refused a packet at its send-ahead */
+    xqc_bool_t          path_send_ahead_full;
     uint32_t            path_schedule_copies;
     xqc_list_head_t     path_reinj_tmp_buf;
 
@@ -338,6 +340,9 @@ xqc_int_t xqc_path_closed(xqc_path_ctx_t *path);
 /* find path */
 xqc_path_ctx_t *xqc_conn_find_path_by_path_id(xqc_connection_t *conn, uint64_t path_id);
 xqc_path_ctx_t *xqc_conn_find_path_by_scid(xqc_connection_t *conn, xqc_cid_t *scid);
+
+/* what the path takes from the send queue (path_send_ahead_ms), 0: no limit */
+uint64_t xqc_path_send_ahead_bytes(xqc_path_ctx_t *path);
 
 void xqc_path_send_buffer_append(xqc_path_ctx_t *path, xqc_packet_out_t *packet_out, xqc_list_head_t *head);
 void xqc_path_send_buffer_remove(xqc_path_ctx_t *path, xqc_packet_out_t *packet_out);

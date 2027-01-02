@@ -188,6 +188,7 @@ xqc_server_set_conn_settings(xqc_engine_t *engine, const xqc_conn_settings_t *se
         settings->max_stream_unsent_packets;
     engine->default_conn_settings.max_dgram_unsent_packets =
         settings->max_dgram_unsent_packets;
+    engine->default_conn_settings.path_send_ahead_ms = settings->path_send_ahead_ms;
     engine->default_conn_settings.max_stream_frame_buffered_cnt =
         settings->max_stream_frame_buffered_cnt;
     engine->default_conn_settings.linger    = settings->linger;
@@ -3171,6 +3172,18 @@ xqc_conn_drop_obsolete_scheduled_packets(xqc_connection_t *conn)
     }
 }
 
+static void
+xqc_conn_clear_send_ahead_full(xqc_connection_t *conn)
+{
+    xqc_list_head_t *pos;
+    xqc_path_ctx_t  *path;
+
+    xqc_list_for_each(pos, &conn->conn_paths_list) {
+        path = xqc_list_entry(pos, xqc_path_ctx_t, path_list);
+        path->path_send_ahead_full = XQC_FALSE;
+    }
+}
+
 void
 xqc_conn_schedule_packets_to_paths(xqc_connection_t *conn)
 {
@@ -3178,6 +3191,7 @@ xqc_conn_schedule_packets_to_paths(xqc_connection_t *conn)
     xqc_list_head_t *head;
 
     xqc_conn_drop_obsolete_scheduled_packets(conn);
+    xqc_conn_clear_send_ahead_full(conn);
     xqc_conn_schedule_start(conn);
 
     /*

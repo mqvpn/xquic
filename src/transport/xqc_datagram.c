@@ -12,11 +12,50 @@
 #include "src/transport/xqc_engine.h"
 
 
-/* The DATAGRAM backlog cap (max_dgram_unsent_packets) is reached. */
+/*
+ * The DATAGRAM backlog cap: max_dgram_unsent_packets, or with
+ * path_send_ahead_ms twice what the paths in use take, if that is less. The
+ * half that the paths do not hold keeps each of them fed.
+ */
+static uint32_t
+xqc_datagram_backlog_cap(xqc_connection_t *conn)
+{
+    uint32_t         cap = conn->conn_settings.max_dgram_unsent_packets;
+    uint64_t         available = 0, standby = 0, ahead;
+    xqc_list_head_t *pos;
+    xqc_path_ctx_t  *path;
+
+    if (cap == 0 || conn->conn_settings.path_send_ahead_ms == 0) {
+        return cap;
+    }
+
+    xqc_list_for_each(pos, &conn->conn_paths_list) {
+        path = xqc_list_entry(pos, xqc_path_ctx_t, path_list);
+        ahead = xqc_path_send_ahead_bytes(path);
+        if (path->path_state != XQC_PATH_STATE_ACTIVE || ahead == 0) {
+            continue;
+        }
+        if (path->app_path_status == XQC_APP_PATH_STATUS_AVAILABLE) {
+            available += ahead;
+
+        } else if (path->app_path_status == XQC_APP_PATH_STATUS_STANDBY) {
+            standby += ahead;
+        }
+    }
+
+    /* standby paths carry the traffic when no path is available */
+    ahead = available != 0 ? available : standby;
+    if (ahead == 0) {
+        return cap;
+    }
+    return xqc_min(cap, 2 * ahead / conn->pkt_out_size);
+}
+
+/* The DATAGRAM backlog cap is reached. */
 static xqc_bool_t
 xqc_datagram_backlog_full(xqc_connection_t *conn)
 {
-    uint32_t cap = conn->conn_settings.max_dgram_unsent_packets;
+    uint32_t cap = xqc_datagram_backlog_cap(conn);
 
     if (cap && xqc_send_queue_get_dgram_unsent_num(conn->conn_send_queue) >= cap) {
         xqc_log(conn->log, XQC_LOG_DEBUG, "|datagram backlog full|dgram_unsent:%ui|cap:%ud|",
@@ -33,7 +72,7 @@ xqc_bool_t
 xqc_datagram_notify_backlog_drained(xqc_connection_t *conn)
 {
     xqc_send_queue_t *sq = conn->conn_send_queue;
-    uint32_t cap = conn->conn_settings.max_dgram_unsent_packets;
+    uint32_t cap = xqc_datagram_backlog_cap(conn);
 
     if (!sq->sndq_dgram_backlog_full) {
         return XQC_FALSE;

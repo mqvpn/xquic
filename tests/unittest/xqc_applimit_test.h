@@ -15,6 +15,8 @@ void xqc_test_applimit_next_packet_flagged(void);
 void xqc_test_applimit_pacing_held_packet(void);
 void xqc_test_applimit_pacing_held_packet_wlb(void);
 void xqc_test_applimit_cwnd_full(void);
+void xqc_test_applimit_send_ahead(void);
+void xqc_test_applimit_send_ahead_unfed_path(void);
 void xqc_test_applimit_sndbuf_full(void);
 void xqc_test_applimit_lingering_ack_only(void);
 void xqc_test_applimit_marker_value(void);

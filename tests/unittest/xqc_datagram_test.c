@@ -267,6 +267,55 @@ xqc_test_write_dgram(xqc_connection_t *conn)
                     XQC_OK);
 }
 
+/* with path_send_ahead_ms the cap is twice what the paths in use take, up to
+ * max_dgram_unsent_packets, here 2 * XQC_PATH_SEND_AHEAD_MIN_PKTS; standby
+ * paths count when no path is available */
+void
+xqc_test_datagram_backlog_cap_send_ahead()
+{
+    xqc_connection_t *conn = test_engine_connect();
+    CU_ASSERT_FATAL(conn != NULL);
+    xqc_send_queue_t *sq = conn->conn_send_queue;
+    xqc_path_ctx_t *path = conn->conn_initial_path;
+    unsigned char data[100] = {0};
+    uint64_t id;
+    int i;
+
+    conn->conn_flag |= XQC_CONN_FLAG_CAN_SEND_1RTT | XQC_CONN_FLAG_UPPER_CONN_EXIST;
+    conn->remote_settings.max_datagram_frame_size = 1200;
+    conn->dgram_mss = 1200;
+    conn->conn_settings.max_dgram_unsent_packets = 256;
+    conn->conn_settings.path_send_ahead_ms = 1;
+    conn->conn_settings.pacing_on = 1;
+    conn->app_proto_cbs.dgram_cbs.datagram_write_notify = xqc_test_dgram_write_notify_cb;
+    xqc_set_path_state(path, XQC_PATH_STATE_ACTIVE);
+    CU_ASSERT_FATAL(xqc_path_send_ahead_bytes(path)
+                    == XQC_PATH_SEND_AHEAD_MIN_PKTS * conn->pkt_out_size);
+
+    /* more than half of a cap of 8: no notify, as a cap of 256 would */
+    for (i = 0; i < 5; i++) {
+        xqc_test_write_dgram(conn);
+    }
+    sq->sndq_dgram_backlog_full = XQC_TRUE;
+    CU_ASSERT_EQUAL(xqc_datagram_notify_backlog_drained(conn), XQC_FALSE);
+
+    for (; i < 2 * XQC_PATH_SEND_AHEAD_MIN_PKTS; i++) {
+        xqc_test_write_dgram(conn);
+    }
+    CU_ASSERT_EQUAL(xqc_datagram_send(conn, data, sizeof(data), &id, XQC_DATA_QOS_HIGH),
+                    -XQC_EAGAIN);
+    path->app_path_status = XQC_APP_PATH_STATUS_STANDBY;
+    CU_ASSERT_EQUAL(xqc_datagram_send(conn, data, sizeof(data), &id, XQC_DATA_QOS_HIGH),
+                    -XQC_EAGAIN);
+
+    /* 0 keeps max_dgram_unsent_packets */
+    conn->conn_settings.path_send_ahead_ms = 0;
+    CU_ASSERT_NOT_EQUAL(xqc_datagram_send(conn, data, sizeof(data), &id, XQC_DATA_QOS_HIGH),
+                        -XQC_EAGAIN);
+
+    xqc_engine_destroy(conn->engine);
+}
+
 /* max_dgram_unsent_packets: at the cap a DATAGRAM write gets -XQC_EAGAIN;
  * only unsent DATAGRAM packets count, a sent or freed one stops counting,
  * a copy is not counted again, and dgram_write_notify comes once half of

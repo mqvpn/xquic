@@ -1768,6 +1768,19 @@ xqc_stream_path_metrics_on_recv(xqc_connection_t *conn, xqc_stream_t *stream, xq
 }
 
 
+uint64_t
+xqc_path_send_ahead_bytes(xqc_path_ctx_t *path)
+{
+    xqc_connection_t *conn = path->parent_conn;
+    uint32_t          ms = conn->conn_settings.path_send_ahead_ms;
+
+    if (ms == 0 || !conn->conn_settings.pacing_on) {
+        return 0;
+    }
+    return xqc_max(xqc_send_ctl_get_pacing_rate(path->path_send_ctl) * ms / 1000,
+                   (uint64_t)XQC_PATH_SEND_AHEAD_MIN_PKTS * conn->pkt_out_size);
+}
+
 void
 xqc_path_send_buffer_append(xqc_path_ctx_t *path, xqc_packet_out_t *packet_out, xqc_list_head_t *head)
 {

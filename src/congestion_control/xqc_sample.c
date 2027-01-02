@@ -258,6 +258,11 @@ xqc_sample_check_app_limited_after_send(xqc_send_ctl_t *send_ctl)
         return;
     }
 
+    /* the scheduler had more for the path than its send-ahead */
+    if (send_ctl->ctl_path->path_send_ahead_full) {
+        return;
+    }
+
     send_ctl->ctl_app_limited = xqc_max(send_ctl->ctl_delivered
                                         + send_ctl->ctl_bytes_in_flight, 1);
 
