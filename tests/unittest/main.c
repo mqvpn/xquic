@@ -2497,6 +2497,8 @@ main(int argc, char *argv[])
         || !CU_add_test(pSuite, "xqc_test_h3bb_qpack_blocked_trailer_bounded", xqc_test_h3bb_qpack_blocked_trailer_bounded)
         || !CU_add_test(pSuite, "xqc_test_h3bb_close_paused_drains", xqc_test_h3bb_close_paused_drains)
         || !CU_add_test(pSuite, "xqc_test_h3bb_close_no_callbacks_after", xqc_test_h3bb_close_no_callbacks_after)
+        || !CU_add_test(pSuite, "xqc_test_h3bb_close_error_code",
+                        xqc_test_h3bb_close_error_code)
         || !CU_add_test(pSuite, "xqc_test_h3bb_close_in_body_notify_last_stream", xqc_test_h3bb_close_in_body_notify_last_stream)
         || !CU_add_test(pSuite, "xqc_test_h3bb_close_sibling_in_read_walk", xqc_test_h3bb_close_sibling_in_read_walk)
         || !CU_add_test(pSuite, "xqc_test_h3bb_close_before_trailer_notify", xqc_test_h3bb_close_before_trailer_notify)

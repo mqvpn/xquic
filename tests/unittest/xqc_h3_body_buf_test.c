@@ -1477,6 +1477,107 @@ h3bb_test_drain_and_close(h3bb_fx_t *fx, int idx)
     CU_ASSERT_EQUAL(xqc_h3_request_close(fx->req[idx].h3r), XQC_OK);
 }
 
+/*
+ * the error codes of the RESET_STREAM and STOP_SENDING frames queued for
+ * `stream_id`: their count, and whether each one is `want`
+ */
+static unsigned
+h3bb_close_codes(xqc_connection_t *conn, xqc_stream_id_t stream_id,
+                 uint64_t want, int *all_match)
+{
+    xqc_list_head_t *heads[] = {
+        &conn->conn_send_queue->sndq_send_packets,
+        &conn->conn_send_queue->sndq_send_packets_high_pri,
+    };
+    unsigned count = 0;
+    size_t   k;
+
+    *all_match = 1;
+    for (k = 0; k < sizeof(heads) / sizeof(heads[0]); k++) {
+        xqc_list_head_t *pos;
+
+        xqc_list_for_each(pos, heads[k])
+        {
+            xqc_packet_out_t *po
+                = xqc_list_entry(pos, xqc_packet_out_t, po_list);
+            xqc_packet_in_t pi;
+            xqc_stream_id_t sid = 0;
+            uint64_t        code = 0, final_size;
+            xqc_int_t       ret;
+
+            if (!(po->po_frame_types
+                  & (XQC_FRAME_BIT_RESET_STREAM | XQC_FRAME_BIT_STOP_SENDING)))
+            {
+                continue;
+            }
+            memset(&pi, 0, sizeof(pi));
+            pi.pos = po->po_payload;
+            pi.last = po->po_buf + po->po_used_size;
+            if (po->po_frame_types & XQC_FRAME_BIT_RESET_STREAM) {
+                ret = xqc_parse_reset_stream_frame(&pi, &sid, &code,
+                                                   &final_size, conn);
+
+            } else {
+                ret = xqc_parse_stop_sending_frame(&pi, &sid, &code, conn);
+            }
+            CU_ASSERT_EQUAL(ret, XQC_OK);
+            if (sid == stream_id) {
+                count++;
+                *all_match &= code == want;
+            }
+        }
+    }
+    return count;
+}
+
+/*
+ * the close carries the code the application names, and
+ * H3_REQUEST_CANCELLED when it names none
+ */
+void
+xqc_test_h3bb_close_error_code(void)
+{
+    h3bb_fx_t fx;
+    int       named, plain, match;
+
+    named = h3bb_open_request(&fx, H3BB_LIMIT);
+    plain = h3bb_add_request(&fx);
+    h3bb_feed_headers(&fx, named);
+    h3bb_feed_headers(&fx, plain);
+    h3bb_turn(&fx);
+
+    /* a code no varint carries is refused and the request stays open */
+    CU_ASSERT_EQUAL(
+        xqc_h3_request_close_with_error(fx.req[named].h3r, XQC_VINT_MAX + 1),
+        -XQC_EPARAM);
+    CU_ASSERT_EQUAL(
+        fx.req[named].h3s->flags & XQC_HTTP3_STREAM_FLAG_ACTIVELY_CLOSED, 0);
+    CU_ASSERT_EQUAL(fx.req[named].stream->stream_err, 0);
+
+    h3bb_enter_pass(&fx);
+    CU_ASSERT_EQUAL(
+        xqc_h3_request_close_with_error(fx.req[named].h3r, H3_MESSAGE_ERROR),
+        XQC_OK);
+    CU_ASSERT_EQUAL(xqc_h3_request_close(fx.req[plain].h3r), XQC_OK);
+
+    /* on the wire: the frames of each request, both kinds */
+    CU_ASSERT_EQUAL(h3bb_close_codes(fx.conn, fx.req[named].stream->stream_id,
+                                     H3_MESSAGE_ERROR, &match),
+                    2);
+    CU_ASSERT(match);
+    CU_ASSERT_EQUAL(h3bb_close_codes(fx.conn, fx.req[plain].stream->stream_id,
+                                     H3_REQUEST_CANCELLED, &match),
+                    2);
+    CU_ASSERT(match);
+    h3bb_leave_pass(&fx);
+
+    CU_ASSERT_EQUAL(fx.req[named].stream->stream_err, H3_MESSAGE_ERROR);
+    CU_ASSERT_EQUAL(fx.req[plain].stream->stream_err, H3_REQUEST_CANCELLED);
+    CU_ASSERT_EQUAL(fx.conn->conn_err, 0);
+
+    h3bb_teardown(&fx);
+}
+
 void
 xqc_test_h3bb_close_in_body_notify_last_stream(void)
 {
