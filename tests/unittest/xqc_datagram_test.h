@@ -12,6 +12,7 @@ void xqc_test_receive_dgram_at_valid_encryption_level();
 void xqc_test_reject_dgram_at_invalid_encryption_level();
 void xqc_test_datagram_backlog_cap();
 void xqc_test_datagram_backlog_cap_send_ahead();
+void xqc_test_datagram_send_ahead_burst();
 void xqc_test_datagram_backlog_cap_ignores_stream();
 void xqc_test_datagram_backlog_cap_skips_0rtt_resend();
 void xqc_test_datagram_backlog_cap_renotify_after_send();

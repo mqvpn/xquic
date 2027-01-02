@@ -18,6 +18,8 @@
 #include "src/transport/xqc_multipath.h"
 #include "src/transport/xqc_send_queue.h"
 #include "xqc_common_test.h"
+#include "src/congestion_control/xqc_cubic.h"
+#include "src/common/xqc_time.h"
 
 static void xqc_test_init_dgram_packet(xqc_packet_in_t *packet_in,
     xqc_packet_out_t *packet_out, xqc_pkt_type_t pkt_type);
@@ -314,6 +316,52 @@ xqc_test_datagram_backlog_cap_send_ahead()
                         -XQC_EAGAIN);
 
     xqc_engine_destroy(conn->engine);
+}
+
+/* a path that refused packets at its send-ahead and then sent all it had
+ * within its pacing budget takes the rest at once, not at the next ACK */
+void
+xqc_test_datagram_send_ahead_burst()
+{
+    xqc_conn_settings_t settings;
+    xqc_test_pair_t    *pair;
+    xqc_connection_t   *conn;
+    xqc_send_ctl_t     *ctl;
+    unsigned char       data[1000] = {0};
+    uint64_t            id;
+    int                 i;
+
+    memset(&settings, 0, sizeof(settings));
+    settings.proto_version = XQC_VERSION_V1;
+    settings.cong_ctrl_callback = xqc_cubic_cb;
+    settings.pacing_on = 1;
+    settings.max_datagram_frame_size = 1400;
+    settings.max_dgram_unsent_packets = 256;
+    settings.path_send_ahead_ms = 5;
+    settings.defer_send_flush = 1;
+    pair = xqc_test_pair_connect(&settings);
+    CU_ASSERT_PTR_NOT_NULL_FATAL(pair);
+    conn = pair->client.conn;
+    ctl = conn->conn_initial_path->path_send_ctl;
+
+    pair->client.out_cnt = 0;
+    for (i = 0; i < 12; i++) {
+        CU_ASSERT_EQUAL(xqc_datagram_send(conn, data, sizeof(data), &id, XQC_DATA_QOS_HIGH),
+                        XQC_OK);
+    }
+    /* 1.4 MB/s: the send-ahead, 7 packets, is below the pacer's burst of 10 */
+    ((xqc_cubic_t *)ctl->ctl_cong)->cwnd = 70000;
+    ctl->ctl_srtt = 100000;
+    ctl->ctl_pacing.last_sent_time = 0;
+    CU_ASSERT_FATAL(xqc_path_send_ahead_bytes(conn->conn_initial_path) == 7000);
+
+    xqc_engine_conn_logic(conn->engine, conn);
+    CU_ASSERT(pair->client.out_cnt < 12);
+    CU_ASSERT(conn->next_tick_time <= xqc_monotonic_timestamp());
+    xqc_engine_conn_logic(conn->engine, conn);
+    CU_ASSERT_EQUAL(pair->client.out_cnt, 12);
+
+    xqc_test_pair_destroy(pair);
 }
 
 /* max_dgram_unsent_packets: at the cap a DATAGRAM write gets -XQC_EAGAIN;

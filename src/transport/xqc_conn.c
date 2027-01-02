@@ -2244,8 +2244,8 @@ xqc_check_acked_or_dropped_pkt(xqc_connection_t *conn,
     return XQC_FALSE;
 }
 
-static void xqc_conn_schedule_packets(xqc_connection_t *conn,
-                                      xqc_list_head_t *head, xqc_usec_t now,
+static void
+xqc_conn_schedule_packets(xqc_connection_t *conn,  xqc_list_head_t *head, xqc_usec_t now,
                                       xqc_bool_t cc, xqc_send_type_t send_type);
 
 /*
@@ -5291,6 +5291,7 @@ xqc_conn_next_wakeup_time(xqc_connection_t *conn)
     xqc_usec_t min_time = XQC_MAX_UINT64_VALUE;
     xqc_usec_t wakeup_time;
     xqc_timer_t *timer;
+    xqc_bool_t due_now = XQC_FALSE;
 
     for (xqc_timer_type_t type = 0; type < XQC_TIMER_N; ++type) {
         timer = &conn->conn_timer_manager.timer[type];
@@ -5338,6 +5339,13 @@ xqc_conn_next_wakeup_time(xqc_connection_t *conn)
             continue;
         }
 
+        /* it refused packets at its send-ahead and has sent them: due now */
+        if (path->path_send_ahead_full
+            && path->path_schedule_bytes < xqc_path_send_ahead_bytes(path))
+        {
+            due_now = XQC_TRUE;
+        }
+
         for (xqc_timer_type_t type = 0; type < XQC_TIMER_N; ++type) {
             timer = &path->path_send_ctl->path_timer_manager.timer[type];
             if (timer->timer_is_set) {
@@ -5354,7 +5362,7 @@ xqc_conn_next_wakeup_time(xqc_connection_t *conn)
      * the packets are scheduled, it asks for another pass: the connection
      * is due at once, or what it queued would wait for its next timer.
      */
-    if (wakeup_time != 0 && (conn->conn_flag & XQC_CONN_FLAG_NEED_RUN)) {
+    if (wakeup_time != 0 && (due_now || (conn->conn_flag & XQC_CONN_FLAG_NEED_RUN))) {
         wakeup_time = xqc_min(wakeup_time, xqc_monotonic_timestamp());
     }
 

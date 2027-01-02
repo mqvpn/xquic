@@ -2294,6 +2294,7 @@ main(int argc, char *argv[])
         || !CU_add_test(pSuite, "xqc_test_datagram_frame_path_pinning", xqc_test_datagram_frame_path_pinning)
         || !CU_add_test(pSuite, "xqc_test_datagram_backlog_cap", xqc_test_datagram_backlog_cap)
         || !CU_add_test(pSuite, "xqc_test_datagram_backlog_cap_send_ahead", xqc_test_datagram_backlog_cap_send_ahead)
+        || !CU_add_test(pSuite, "xqc_test_datagram_send_ahead_burst", xqc_test_datagram_send_ahead_burst)
         || !CU_add_test(pSuite, "xqc_test_datagram_backlog_cap_ignores_stream",
                         xqc_test_datagram_backlog_cap_ignores_stream)
         || !CU_add_test(pSuite, "xqc_test_datagram_backlog_cap_skips_0rtt_resend",
