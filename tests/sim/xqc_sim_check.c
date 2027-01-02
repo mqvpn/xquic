@@ -26,6 +26,8 @@
 #define XQC_SIM_RESUME_LIMIT (250 * XQC_SIM_MS)
 #define XQC_SIM_RESUME_LIMIT_LOSS (1000 * XQC_SIM_MS)
 #define XQC_SIM_MEASURE_FROM (5000 * XQC_SIM_MS) /* of a download */
+/* 1% of the datagrams may wait this long for a path: 2^7 ms */
+#define XQC_SIM_DGRAM_WAIT_LATE 7
 
 const char *const xqc_sim_check_name[XQC_SIM_CHECK_N] = {
     [XQC_SIM_INFLIGHT] = "inflight",
@@ -43,6 +45,7 @@ const char *const xqc_sim_check_name[XQC_SIM_CHECK_N] = {
     [XQC_SIM_MIN_RTT] = "min-rtt",
     [XQC_SIM_RATE] = "rate",
     [XQC_SIM_QUEUE] = "queue",
+    [XQC_SIM_DGRAM_WAIT] = "dgram-wait",
 };
 
 const char *const xqc_sim_defect_name[XQC_SIM_DEFECT_N] = {
@@ -578,12 +581,42 @@ xqc_sim_min_rtt(void)
                             : &((xqc_bbr2_t *)cong)->min_rtt;
 }
 
+/* what the client has received of a download */
+static uint64_t
+xqc_sim_download_recv(void)
+{
+    const xqc_sim_end_t *client = &g_sim.end[XQC_SIM_CLIENT];
+
+    return client->stream_recv + client->dgram_recv_bytes;
+}
+
+/* the datagrams of the server that have waited for a path, by time */
+static void
+xqc_sim_dgram_wait(uint64_t *wait)
+{
+    xqc_list_head_t *pos;
+    xqc_path_ctx_t  *path;
+    xqc_send_ctl_t  *ctl;
+    int              i;
+
+    memset(wait, 0, XQC_DGRAM_WAIT_BUCKETS * sizeof(*wait));
+    xqc_list_for_each(pos, &g_sim.end[XQC_SIM_SERVER].conn->conn_paths_list)
+    {
+        path = xqc_list_entry(pos, xqc_path_ctx_t, path_list);
+        ctl = path->path_send_ctl;
+        for (i = 0; i < XQC_DGRAM_WAIT_BUCKETS; i++) {
+            wait[i] += ctl->ctl_dgram_wait_unassigned[i];
+        }
+    }
+}
+
 /* called with each tick of a download */
 void
 xqc_sim_check_download(void)
 {
     const xqc_sim_link_t *link = g_sim.link[0];
     xqc_usec_t            rtt = link[0].delay + link[1].delay, min_rtt;
+    int                   i;
 
     if (xqc_sim_elapsed() < XQC_SIM_MEASURE_FROM
         || g_sim.end[XQC_SIM_SERVER].conn == NULL)
@@ -592,10 +625,14 @@ xqc_sim_check_download(void)
     }
 
     if (g_sim.queue_n++ == 0) {
-        g_sim.rate_recv = g_sim.end[XQC_SIM_CLIENT].stream_recv;
+        g_sim.rate_recv = xqc_sim_download_recv();
+        xqc_sim_dgram_wait(g_sim.dgram_wait);
     }
-    if (link[XQC_SIM_SERVER].busy_until > g_sim.now) {
-        g_sim.queue_sum += link[XQC_SIM_SERVER].busy_until - g_sim.now;
+    for (i = 0; i < xqc_sim_download_links(); i++) {
+        link = g_sim.link[i];
+        if (link[XQC_SIM_SERVER].busy_until > g_sim.now) {
+            g_sim.queue_sum[i] += link[XQC_SIM_SERVER].busy_until - g_sim.now;
+        }
     }
 
     min_rtt = *xqc_sim_min_rtt();
@@ -607,29 +644,53 @@ xqc_sim_check_download(void)
     }
 }
 
-/* the rate, and the RTT with the queue, over the whole of the measurement */
+/*
+ * Over the whole of the measurement: the rate of the links added up, the RTT
+ * with the queue of each link, and the wait of the datagrams for a path.
+ */
 static void
 xqc_sim_check_download_end(void)
 {
-    const xqc_sim_link_t *link = &g_sim.link[0][XQC_SIM_SERVER];
-    uint64_t rate, queue, rtt = g_sim.link[0][0].delay + link->delay;
+    const xqc_sim_link_t *link;
+    uint64_t              rate, queue, rtt, link_rate = 0, late = 0, all = 0;
+    uint64_t              wait[XQC_DGRAM_WAIT_BUCKETS];
+    int                   i;
 
     /* no connection to measure: "connected" has said so */
-    if (strcmp(g_sim.opt.scenario, "sparse") == 0 || g_sim.queue_n < 2) {
+    if (strcmp(g_sim.opt.scenario, "sparse") == 0 || g_sim.queue_n < 2
+        || g_sim.end[XQC_SIM_SERVER].conn == NULL)
+    {
         return;
     }
 
-    rate = (g_sim.end[XQC_SIM_CLIENT].stream_recv - g_sim.rate_recv) * 8
-           * 1000000 / (xqc_sim_elapsed() - XQC_SIM_MEASURE_FROM);
-    if (rate < link->rate_bps * 8 / 10) {
-        xqc_sim_violation(XQC_SIM_RATE, XQC_SIM_NEW, XQC_SIM_SERVER, 0, rate,
-                          link->rate_bps * 8 / 10);
+    for (i = 0; i < xqc_sim_download_links(); i++) {
+        link = g_sim.link[i];
+        link_rate += link[XQC_SIM_SERVER].rate_bps;
+        rtt = link[0].delay + link[1].delay;
+        queue = g_sim.queue_sum[i] / g_sim.queue_n;
+        if (queue > 2 * rtt) {
+            xqc_sim_violation(XQC_SIM_QUEUE, XQC_SIM_NEW, XQC_SIM_SERVER, i,
+                              queue, 2 * rtt);
+        }
     }
 
-    queue = g_sim.queue_sum / g_sim.queue_n;
-    if (queue > 2 * rtt) {
-        xqc_sim_violation(XQC_SIM_QUEUE, XQC_SIM_NEW, XQC_SIM_SERVER, 0, queue,
-                          2 * rtt);
+    rate = (xqc_sim_download_recv() - g_sim.rate_recv) * 8 * 1000000
+           / (xqc_sim_elapsed() - XQC_SIM_MEASURE_FROM);
+    if (rate < link_rate * 8 / 10) {
+        xqc_sim_violation(XQC_SIM_RATE, XQC_SIM_NEW, XQC_SIM_SERVER, 0, rate,
+                          link_rate * 8 / 10);
+    }
+
+    xqc_sim_dgram_wait(wait);
+    for (i = 0; i < XQC_DGRAM_WAIT_BUCKETS; i++) {
+        all += wait[i] - g_sim.dgram_wait[i];
+        if (i >= XQC_SIM_DGRAM_WAIT_LATE) {
+            late += wait[i] - g_sim.dgram_wait[i];
+        }
+    }
+    if (late * 100 > all) {
+        xqc_sim_violation(XQC_SIM_DGRAM_WAIT, XQC_SIM_NEW, XQC_SIM_SERVER, 0,
+                          late, all / 100);
     }
 }
 
@@ -775,6 +836,7 @@ xqc_sim_self_test(void)
 {
     xqc_sim_opt_t    opt = {1, &xqc_sim_scheds[0], "clean", 0};
     xqc_sim_result_t result;
+    xqc_send_ctl_t  *ctl;
     int              id, missed = 0;
 
     xqc_sim_begin(&opt);
@@ -826,11 +888,23 @@ xqc_sim_self_test(void)
     opt.scenario = "longer";
     xqc_sim_begin(&opt);
     xqc_sim_traffic(6000 * XQC_SIM_MS);
-    g_sim.rate_recv = g_sim.end[XQC_SIM_CLIENT].stream_recv;
-    g_sim.queue_sum = g_sim.queue_n * 1000 * XQC_SIM_MS;
+    g_sim.rate_recv = xqc_sim_download_recv();
+    g_sim.queue_sum[0] = g_sim.queue_n * 1000 * XQC_SIM_MS;
     xqc_sim_check_end();
     missed += xqc_sim_expect(XQC_SIM_RATE) != XQC_OK;
     missed += xqc_sim_expect(XQC_SIM_QUEUE) != XQC_OK;
     xqc_sim_end(&result);
+
+#ifdef XQC_ENABLE_BBR2
+    /* as if many datagrams had waited 2 s for a path */
+    opt.scenario = "tunnel";
+    xqc_sim_begin(&opt);
+    xqc_sim_traffic(6000 * XQC_SIM_MS);
+    ctl = g_sim.end[XQC_SIM_SERVER].conn->conn_initial_path->path_send_ctl;
+    ctl->ctl_dgram_wait_unassigned[XQC_DGRAM_WAIT_BUCKETS - 1] += 1000000;
+    xqc_sim_check_end();
+    missed += xqc_sim_expect(XQC_SIM_DGRAM_WAIT) != XQC_OK;
+    xqc_sim_end(&result);
+#endif
     return missed;
 }

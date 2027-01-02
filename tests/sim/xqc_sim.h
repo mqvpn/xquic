@@ -36,6 +36,7 @@ typedef enum {
     XQC_SIM_MIN_RTT,      /* the smallest RTT known is that of the link */
     XQC_SIM_RATE,         /* a download uses the rate of the link */
     XQC_SIM_QUEUE,        /* a download does not fill the queue of the link */
+    XQC_SIM_DGRAM_WAIT,   /* datagrams wait little for a path to take them */
     XQC_SIM_CHECK_N,
 } xqc_sim_check_id_t;
 
@@ -116,6 +117,7 @@ typedef struct {
     uint64_t      stream_recv;
     uint64_t      dgram_sent;
     uint64_t      dgram_recv;
+    uint64_t      dgram_recv_bytes;
     xqc_usec_t    dgram_start; /* when this end began to send them */
     xqc_usec_t    dgram_last;  /* arrival of the last one */
     xqc_usec_t    dgram_gap;   /* the longest wait while a path is usable */
@@ -170,8 +172,11 @@ typedef struct {
 
     /* what a scenario with a download measures */
     uint64_t rate_recv; /* received before the measurement */
-    uint64_t queue_sum; /* the wait in the queue, added up over the ticks */
+    /* the wait in the queue of each link, added up over the ticks */
+    uint64_t queue_sum[XQC_SIM_LINKS];
     uint64_t queue_n;
+    /* datagrams that had waited, by time, when the measurement began */
+    uint64_t dgram_wait[XQC_DGRAM_WAIT_BUCKETS];
 } xqc_sim_t;
 
 /* the run of this process: the clock callback of the library takes no data */
@@ -198,6 +203,7 @@ void      xqc_sim_host_run(xqc_usec_t until);
 xqc_int_t xqc_sim_host_create_path(int link);
 void      xqc_sim_host_send_dgram(xqc_sim_side_t side, size_t len);
 void      xqc_sim_host_send_stream(xqc_sim_side_t side, size_t len);
+void      xqc_sim_host_fill_dgram(xqc_sim_side_t side, xqc_bool_t check);
 
 /* xqc_sim_check.c */
 void xqc_sim_check(xqc_sim_side_t side);
@@ -215,6 +221,7 @@ void                         xqc_sim_begin(const xqc_sim_opt_t *opt);
 xqc_usec_t                   xqc_sim_duration(void);
 xqc_bool_t                   xqc_sim_is_download(const char *scenario);
 xqc_bool_t                   xqc_sim_is_bbr(void);
+int                          xqc_sim_download_links(void);
 xqc_int_t                    xqc_sim_traffic(xqc_usec_t until);
 void                         xqc_sim_end(xqc_sim_result_t *result);
 

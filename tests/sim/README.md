@@ -7,7 +7,7 @@ simulation reads the state of both connections and checks what always has to
 hold. XQUIC itself has no hook for it.
 
 The settings follow mqvpn, which pins this fork: multipath, datagrams, BBR2,
-and XOR FEC when it is built in. A run lasts 12 simulated seconds, and 48 in
+a send-ahead of 5 ms (`path_send_ahead_ms`), and XOR FEC when it is built in. A run lasts 12 simulated seconds, and 48 in
 the `handshake` scenario, whose heavy loss backs the retransmissions off, and
 25 in `sparse`, as the smallest RTT that BBR knows expires after 10.
 The `blackout` scenario also sets `mp_ack_on_any_path`, which mqvpn does not.
@@ -65,20 +65,29 @@ it: the simulation cannot see whether it holds the PATH_RESPONSE.
 
 ## Checks on the congestion control
 
-In `sparse`, `longer` and `slower` only the server sends, on one link of 5 to
-20 Mbit/s with an RTT of 10 to 80 ms and a queue of 10 times that RTT. They run with WLB
-only, and measure from 5 seconds on.
+In `sparse`, `longer`, `slower` and `tunnel` only the server sends, on one link
+of 5 to 20 Mbit/s with an RTT of 10 to 80 ms and a queue of 10 times that RTT.
+In `tunnel`, the odd seeds add a second link of its own rate and RTT, and the
+server writes datagrams of 1100 bytes until one is refused, as mqvpn does,
+again when XQUIC says it can write. They run with WLB only, and measure from
+5 seconds on.
 
 - `min-rtt`, in `sparse`: 100 bytes every 200 ms. The smallest RTT that the
   congestion control knows stays within 10% of the RTT of the link. An ACK
   that the client delays must not raise it.
-- `rate`, in `longer` and `slower`: the stream gets 80% of the rate of the
-  link. In `longer` the RTT grows to 3 times between 3 and 5 seconds.
-- `queue`, in `longer` and `slower`: on average, a packet waits 2 RTTs at most
-  in the queue of the link. In `slower` the rate halves after 3 seconds.
+- `rate`, in `longer`, `slower` and `tunnel`: the stream or the datagrams get
+  80% of the rates of the links added up. In `longer` the RTT grows to 3 times
+  between 3 and 5 seconds.
+- `queue`, in `longer`, `slower` and `tunnel`: on average, a packet waits 2
+  RTTs at most in the queue of each link. In `slower` and `tunnel` the rate of
+  link 0 halves after 3 seconds.
+- `dgram-wait`, in `tunnel`: 1% of the datagrams at most wait 128 ms or more
+  before a path takes them, as XQUIC measures it
+  (`path_dgram_wait_unassigned`).
 
-The even seeds of `sparse` and `longer` run BBR, the rest BBR2. `slower` runs
-BBR2 only: BBR keeps a queue of several RTTs there.
+The even seeds of `sparse` and `longer` run BBR, the rest BBR2. `slower` and
+`tunnel` run BBR2 only, which mqvpn runs: BBR keeps a queue of several RTTs
+in `slower`.
 
 ## Known violations
 

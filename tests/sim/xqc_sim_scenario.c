@@ -31,6 +31,7 @@ const char *const xqc_sim_scenarios[] = {
     "longer",    /* a download, and the RTT of its link grows to 3 times */
 #ifdef XQC_ENABLE_BBR2
     "slower", /* a download, and the rate of its link halves */
+    "tunnel", /* datagrams as fast as one or two links take them */
 #endif
     NULL,
 };
@@ -51,12 +52,20 @@ xqc_sim_is(const char *scenario)
     return strcmp(g_sim.opt.scenario, scenario) == 0;
 }
 
-/* one path, on which only the server sends */
+/* only the server sends, on one link, or in "tunnel" on two */
 xqc_bool_t
 xqc_sim_is_download(const char *scenario)
 {
     return strcmp(scenario, "sparse") == 0 || strcmp(scenario, "longer") == 0
-           || strcmp(scenario, "slower") == 0;
+           || strcmp(scenario, "slower") == 0
+           || strcmp(scenario, "tunnel") == 0;
+}
+
+/* "tunnel" runs on two links with the odd seeds */
+int
+xqc_sim_download_links(void)
+{
+    return xqc_sim_is("tunnel") && g_sim.opt.seed % 2 == 1 ? 2 : 1;
 }
 
 /* half of the seeds run BBR, but not "slower", which it fails today */
@@ -117,11 +126,14 @@ xqc_sim_links(void)
     }
 
     if (xqc_sim_is_download(g_sim.opt.scenario)) {
-        link = g_sim.link[0];
-        link[0].delay = link[1].delay = xqc_sim_random_ms(5, 40);
-        link[XQC_SIM_SERVER].rate_bps = 5000000 + xqc_sim_random() % 15000000;
-        link[XQC_SIM_SERVER].queue = 20 * link[0].delay;
-        g_sim.want_path[1] = XQC_FALSE;
+        for (i = 0; i < xqc_sim_download_links(); i++) {
+            link = g_sim.link[i];
+            link[0].delay = link[1].delay = xqc_sim_random_ms(5, 40);
+            link[XQC_SIM_SERVER].rate_bps
+                = 5000000 + xqc_sim_random() % 15000000;
+            link[XQC_SIM_SERVER].queue = 20 * link[0].delay;
+        }
+        g_sim.want_path[1] = xqc_sim_download_links() == 2;
         return;
     }
 
@@ -227,13 +239,16 @@ xqc_sim_download(void)
             xqc_sim_host_send_stream(XQC_SIM_SERVER, 100);
         }
 
+    } else if (xqc_sim_is("tunnel")) {
+        xqc_sim_host_fill_dgram(XQC_SIM_SERVER, XQC_TRUE);
+
     } else if (g_sim.end[XQC_SIM_SERVER].stream_todo < 2000000) {
         xqc_sim_host_send_stream(XQC_SIM_SERVER, 2000000);
     }
 
     if (t == 3000 * XQC_SIM_MS) {
         step = 2 * link[0].delay / 1000;
-        if (xqc_sim_is("slower")) {
+        if (xqc_sim_is("slower") || xqc_sim_is("tunnel")) {
             link[XQC_SIM_SERVER].rate_bps /= 2;
         }
     }

@@ -375,7 +375,10 @@ main(int argc, char **argv)
             if (sched != NULL && strcmp(sched, s->name) != 0) {
                 continue;
             }
-            /* one path leaves nothing to schedule, and FEC takes of the rate */
+            /*
+             * WLB, which mqvpn runs: one path leaves the others nothing
+             * else to schedule, and FEC takes of the rate
+             */
             if (xqc_sim_is_download(xqc_sim_scenarios[i])
                 && s->cb != &xqc_wlb_scheduler_cb)
             {
