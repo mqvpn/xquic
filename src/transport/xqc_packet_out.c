@@ -23,6 +23,9 @@
 
 static xqc_int_t xqc_generate_new_scid(xqc_connection_t *conn, uint64_t path_id,
                                        xqc_cid_t *cid);
+static inline xqc_packet_out_t *
+xqc_write_packet_for_stream(xqc_connection_t *conn, xqc_pkt_type_t pkt_type,
+                            unsigned need, xqc_stream_t *stream);
 
 xqc_packet_out_t *
 xqc_packet_out_create(size_t po_buf_size)
@@ -166,6 +169,8 @@ xqc_packet_out_copy(xqc_packet_out_t *dst, xqc_packet_out_t *src)
     unsigned int size = dst->po_buf_size;
     xqc_memcpy(dst, src, sizeof(xqc_packet_out_t));
     dst->po_origin_ref_cnt = 0;
+    /* the wait of a copy would hold the time its original was in flight */
+    dst->po_dgram_accept_time = 0;
 
     xqc_packet_out_t *origin = src->po_origin == NULL ? src : src->po_origin;
 
@@ -391,7 +396,7 @@ error:
     return NULL;
 }
 
-xqc_packet_out_t *
+static inline xqc_packet_out_t *
 xqc_write_packet_for_stream(xqc_connection_t *conn, xqc_pkt_type_t pkt_type, unsigned need, xqc_stream_t *stream)
 {
     int ret;
@@ -1461,6 +1466,7 @@ xqc_write_stream_frame_to_packet(xqc_connection_t *conn,
         xqc_maybe_recycle_packet_out(packet_out, conn);
         return n_written;
     }
+    xqc_log_mp_frame(conn, packet_out, NULL, .type = XQC_FRAME_STREAM);
     stream->stream_send_offset += *send_data_written;
     stream->stream_conn->conn_flow_ctl.fc_data_sent += *send_data_written;
     packet_out->po_used_size += n_written;
@@ -1527,6 +1533,10 @@ xqc_write_datagram_frame_to_packet(xqc_connection_t *conn, xqc_pkt_type_t pkt_ty
     
     if (dgram_id) {
         *dgram_id = packet_out->po_dgram_id;
+    }
+    /* one in XQC_DGRAM_WAIT_SAMPLE is timed, to spare the others the clock */
+    if (conn->dgram_wait_seq++ % XQC_DGRAM_WAIT_SAMPLE == 0) {
+        packet_out->po_dgram_accept_time = xqc_monotonic_timestamp();
     }
 
     if (pkt_type == XQC_PTYPE_0RTT) {
@@ -2154,6 +2164,9 @@ xqc_write_mp_new_conn_id_frame_to_packet(xqc_connection_t *conn, uint64_t retire
         xqc_log(conn->log, XQC_LOG_ERROR, "|xqc_gen_mp_new_conn_id_frame error|");
         goto error;
     }
+    xqc_log_mp_frame(conn, packet_out, NULL,
+                     .type = XQC_FRAME_MP_NEW_CONNECTION_ID, .path_id = path_id,
+                     .cid = &new_conn_cid, .retire_prior_to = retire_prior_to);
     packet_out->po_used_size += ret;
     packet_out->po_new_cid_seq = new_conn_cid.cid_seq_num;
     packet_out->po_new_cid_path = path_id;
@@ -2229,6 +2242,9 @@ xqc_write_mp_retire_conn_id_frame_to_packet(xqc_connection_t *conn, uint64_t seq
         xqc_maybe_recycle_packet_out(packet_out, conn);
         return ret;
     }
+    xqc_log_mp_frame(conn, packet_out, NULL,
+                     .type = XQC_FRAME_MP_RETIRE_CONNECTION_ID,
+                     .path_id = path_id, .sequence = seq_num);
 
     packet_out->po_used_size += ret;
     xqc_send_queue_move_to_high_pri(&packet_out->po_list, conn->conn_send_queue);
@@ -2254,6 +2270,8 @@ xqc_write_max_path_id_to_packet(xqc_connection_t *conn, uint64_t max_path_id)
         xqc_log(conn->log, XQC_LOG_ERROR, "|xqc_gen_max_streams_frame error|");
         goto error;
     }
+    xqc_log_mp_frame(conn, packet_out, NULL, .type = XQC_FRAME_MAX_PATH_ID,
+                     .maximum = max_path_id);
     packet_out->po_used_size += ret;
     xqc_send_queue_move_to_high_pri(&packet_out->po_list, conn->conn_send_queue);
     xqc_log(conn->log, XQC_LOG_DEBUG, "|max_path_id:%ui|", max_path_id);

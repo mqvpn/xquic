@@ -144,6 +144,8 @@ typedef struct xqc_packet_out_s {
 
     /* only meaningful if it contains a DATAGRAM frame */
     uint64_t                po_dgram_id;
+    xqc_usec_t              po_dgram_accept_time; /* a DATAGRAM was written */
+    xqc_usec_t              po_sched_time;        /* a path was chosen */
     uint64_t                po_dgram_payload_size;
 
     /* WLB scheduler: flow hash for datagram flow-affinity scheduling.
@@ -153,6 +155,7 @@ typedef struct xqc_packet_out_s {
     /* Multipath */
     uint16_t                po_path_flag;
     uint64_t                po_path_id;
+    uint64_t                po_qlog_frame;
     unsigned int            po_cc_size; /* TODO: check cc size != send size */
 
     /* Reinjection */
@@ -206,9 +209,6 @@ void xqc_maybe_recycle_packet_out(xqc_packet_out_t *packet_out, xqc_connection_t
 xqc_packet_out_t *xqc_write_new_packet(xqc_connection_t *conn, xqc_pkt_type_t pkt_type);
 
 xqc_packet_out_t *xqc_write_packet(xqc_connection_t *conn, xqc_pkt_type_t pkt_type, unsigned need);
-
-xqc_packet_out_t *xqc_write_packet_for_stream(xqc_connection_t *conn, xqc_pkt_type_t pkt_type, unsigned need,
-    xqc_stream_t *stream);
 
 int xqc_write_packet_header(xqc_connection_t *conn, xqc_packet_out_t *packet_out);
 

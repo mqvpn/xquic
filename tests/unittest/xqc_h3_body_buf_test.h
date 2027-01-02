@@ -29,6 +29,7 @@ void xqc_test_h3bb_qpack_blocked_replay_resumes(void);
 void xqc_test_h3bb_qpack_blocked_trailer_bounded(void);
 void xqc_test_h3bb_close_paused_drains(void);
 void xqc_test_h3bb_close_no_callbacks_after(void);
+void xqc_test_h3bb_close_error_code(void);
 void xqc_test_h3bb_close_in_body_notify_last_stream(void);
 void xqc_test_h3bb_close_sibling_in_read_walk(void);
 void xqc_test_h3bb_close_before_trailer_notify(void);
@@ -61,5 +62,9 @@ void xqc_test_h3bb_walk_skips_stream_below_ric(void);
 void xqc_test_h3bb_replay_keeps_block_when_blocked_again(void);
 void xqc_test_h3bb_body_node_freed_when_append_fails(void);
 void xqc_test_h3bb_paused_stays_unread_until_low_water(void);
+void xqc_test_h3bb_malformed_paused_drained(void);
+void xqc_test_h3bb_malformed_body_without_fin(void);
+void xqc_test_h3bb_fin_with_unknown_frame(void);
+void xqc_test_h3bb_malformed_closed_cancels(void);
 
 #endif

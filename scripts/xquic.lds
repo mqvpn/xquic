@@ -25,6 +25,7 @@ XQUIC_VERS_1.0 {
         xqc_h3_get_conn_user_data_by_request;
         xqc_h3_stream_id;
         xqc_h3_request_close;
+        xqc_h3_request_close_with_error;
         xqc_h3_request_send_headers;
         xqc_h3_request_send_body;
         xqc_h3_request_recv_headers;

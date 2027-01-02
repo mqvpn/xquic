@@ -50,6 +50,7 @@ xqc_generate_sample(xqc_sample_t *sampler, xqc_send_ctl_t *send_ctl,
      */
     sampler->now = now;
     sampler->rtt = send_ctl->ctl_latest_rtt;
+    sampler->rtt_ack_delay = send_ctl->ctl_latest_rtt_ack_delay;
     sampler->srtt = send_ctl->ctl_srtt;
     sampler->bytes_inflight = send_ctl->ctl_bytes_in_flight;
     sampler->prior_inflight = send_ctl->ctl_prior_bytes_in_flight;
@@ -254,6 +255,11 @@ xqc_sample_check_app_limited_after_send(xqc_send_ctl_t *send_ctl)
     if (send_ctl->ctl_path->path_schedule_bytes > 0
         || send_ctl->ctl_bytes_in_flight + mss > cwnd)
     {
+        return;
+    }
+
+    /* the scheduler had more for the path than its send-ahead */
+    if (send_ctl->ctl_path->path_send_ahead_full) {
         return;
     }
 

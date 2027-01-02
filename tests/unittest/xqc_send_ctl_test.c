@@ -3505,6 +3505,208 @@ xqc_test_send_ctl_frozen_path_obsolete_copies_dropped(void)
 }
 
 /*
+ * A client with WLB and mp_ack_on_any_path, connected in memory with a
+ * second active path; each path is blackholed (WLB_PTO_EVICT_THRESH, 3,
+ * PTOs) when its pto_count is set.
+ */
+static xqc_test_pair_t *
+xqc_test_send_ctl_wlb_ack_any_pair(void)
+{
+    xqc_conn_settings_t settings;
+    xqc_test_pair_t    *pair;
+    xqc_connection_t   *conn;
+    xqc_path_ctx_t     *path;
+
+    memset(&settings, 0, sizeof(settings));
+    settings.proto_version = XQC_VERSION_V1;
+    settings.enable_multipath = 1;
+    settings.multipath_version = XQC_MULTIPATH_10;
+    settings.init_max_path_id = 1;
+    settings.scheduler_callback = xqc_wlb_scheduler_cb;
+    settings.mp_ack_on_any_path = 1;
+
+    pair = xqc_test_pair_connect(&settings);
+    CU_ASSERT_PTR_NOT_NULL_FATAL(pair);
+    conn = pair->client.conn;
+    CU_ASSERT_FATAL(conn->enable_multipath == XQC_CONN_MP_ENABLED);
+    CU_ASSERT_FATAL(conn->conn_settings.mp_ack_on_any_path == 1);
+
+    path = xqc_conn_create_path_inner(conn, NULL, NULL,
+                                      XQC_APP_PATH_STATUS_AVAILABLE, 1);
+    CU_ASSERT_PTR_NOT_NULL_FATAL(path);
+    xqc_path_validate(path);
+    CU_ASSERT_FATAL(path->path_state == XQC_PATH_STATE_ACTIVE);
+    return pair;
+}
+
+/* an ACK_MP for the packets of acked_path, as the ACK writer queues it */
+static xqc_packet_out_t *
+xqc_test_send_ctl_ack_mp_packet(xqc_connection_t *conn,
+                                xqc_path_ctx_t   *acked_path)
+{
+    xqc_packet_out_t *po;
+
+    po = xqc_write_new_packet(conn, XQC_PTYPE_SHORT_HEADER);
+    CU_ASSERT_FATAL(po != NULL);
+    po->po_frame_types |= XQC_FRAME_BIT_ACK_MP;
+    po->po_used_size += 16;
+    po->po_path_flag |= XQC_PATH_SPECIFIED_BY_ACK;
+    po->po_path_id = acked_path->path_id;
+    xqc_send_queue_move_to_high_pri(&po->po_list, conn->conn_send_queue);
+    return po;
+}
+
+/* is po on the list head? */
+static xqc_bool_t
+xqc_test_send_ctl_on_list(xqc_list_head_t *head, xqc_packet_out_t *po)
+{
+    xqc_list_head_t *pos;
+
+    xqc_list_for_each(pos, head)
+    {
+        if (xqc_list_entry(pos, xqc_packet_out_t, po_list) == po) {
+            return XQC_TRUE;
+        }
+    }
+    return XQC_FALSE;
+}
+
+/* is po on the schedule buffer of type send_type of path? */
+static xqc_bool_t
+xqc_test_send_ctl_scheduled_on(xqc_path_ctx_t *path, xqc_send_type_t send_type,
+                               xqc_packet_out_t *po)
+{
+    return xqc_test_send_ctl_on_list(&path->path_schedule_buf[send_type], po);
+}
+
+/*
+ * With mp_ack_on_any_path, the scheduler places ACK_MP packets. WLB places
+ * none while every path is blackholed, and an ACK it held waited for one of
+ * this end's paths to come back, which needs the peer's ACK of a probe: a
+ * peer with every path blackholed as well, waiting for this ACK in turn,
+ * never sent it. The ACK now goes on the path whose packets it
+ * acknowledges, as it goes without the setting. A packet that takes
+ * congestion window still waits for a path to come back.
+ */
+void
+xqc_test_send_ctl_ack_mp_any_path_all_blackholed(void)
+{
+    xqc_test_pair_t  *pair = xqc_test_send_ctl_wlb_ack_any_pair();
+    xqc_connection_t *conn = pair->client.conn;
+    xqc_path_ctx_t   *p0 = conn->conn_initial_path;
+    xqc_path_ctx_t   *p1 = xqc_conn_find_path_by_path_id(conn, 1);
+    xqc_packet_out_t *ack, *ping;
+
+    CU_ASSERT_PTR_NOT_NULL_FATAL(p1);
+    p0->path_send_ctl->ctl_pto_count = 3;
+    p1->path_send_ctl->ctl_pto_count = 3;
+
+    ack = xqc_test_send_ctl_ack_mp_packet(conn, p1);
+    ping = xqc_test_send_ctl_fresh_packet(conn);
+    xqc_conn_schedule_packets_to_paths(conn);
+
+    CU_ASSERT(
+        xqc_test_send_ctl_scheduled_on(p1, XQC_SEND_TYPE_NORMAL_HIGH_PRI, ack));
+    CU_ASSERT(ack->po_path_id == p1->path_id);
+    CU_ASSERT(!xqc_test_send_ctl_scheduled_on(p0, XQC_SEND_TYPE_NORMAL, ping));
+    CU_ASSERT(!xqc_test_send_ctl_scheduled_on(p1, XQC_SEND_TYPE_NORMAL, ping));
+
+    xqc_test_pair_destroy(pair);
+}
+
+/*
+ * An ACK_MP for the packets of a frozen path, with the other path
+ * blackholed, stays queued: no packet goes on a frozen path, with or
+ * without mp_ack_on_any_path.
+ */
+void
+xqc_test_send_ctl_ack_mp_any_path_frozen_path(void)
+{
+    xqc_test_pair_t  *pair = xqc_test_send_ctl_wlb_ack_any_pair();
+    xqc_connection_t *conn = pair->client.conn;
+    xqc_path_ctx_t   *p0 = conn->conn_initial_path;
+    xqc_path_ctx_t   *p1 = xqc_conn_find_path_by_path_id(conn, 1);
+    xqc_packet_out_t *ack;
+
+    CU_ASSERT_PTR_NOT_NULL_FATAL(p1);
+    CU_ASSERT_FATAL(xqc_set_application_path_status(
+                        p1, XQC_APP_PATH_STATUS_FROZEN, XQC_TRUE)
+                    == XQC_OK);
+    p0->path_send_ctl->ctl_pto_count = 3;
+
+    ack = xqc_test_send_ctl_ack_mp_packet(conn, p1);
+    xqc_conn_schedule_packets_to_paths(conn);
+
+    CU_ASSERT(xqc_test_send_ctl_on_list(
+        &conn->conn_send_queue->sndq_send_packets_high_pri, ack));
+    CU_ASSERT(!xqc_test_send_ctl_scheduled_on(p0, XQC_SEND_TYPE_NORMAL_HIGH_PRI,
+                                              ack));
+    CU_ASSERT(!xqc_test_send_ctl_scheduled_on(p1, XQC_SEND_TYPE_NORMAL_HIGH_PRI,
+                                              ack));
+
+    xqc_test_pair_destroy(pair);
+}
+
+/*
+ * With a path that WLB can use, an ACK_MP for the packets of a blackholed
+ * path still goes where the scheduler places it: on the live path.
+ */
+void
+xqc_test_send_ctl_ack_mp_any_path_live_path(void)
+{
+    xqc_test_pair_t  *pair = xqc_test_send_ctl_wlb_ack_any_pair();
+    xqc_connection_t *conn = pair->client.conn;
+    xqc_path_ctx_t   *p0 = conn->conn_initial_path;
+    xqc_path_ctx_t   *p1 = xqc_conn_find_path_by_path_id(conn, 1);
+    xqc_packet_out_t *ack;
+
+    CU_ASSERT_PTR_NOT_NULL_FATAL(p1);
+    p1->path_send_ctl->ctl_pto_count = 3;
+
+    ack = xqc_test_send_ctl_ack_mp_packet(conn, p1);
+    xqc_conn_schedule_packets_to_paths(conn);
+
+    CU_ASSERT(
+        xqc_test_send_ctl_scheduled_on(p0, XQC_SEND_TYPE_NORMAL_HIGH_PRI, ack));
+    CU_ASSERT(!xqc_test_send_ctl_scheduled_on(p1, XQC_SEND_TYPE_NORMAL_HIGH_PRI,
+                                              ack));
+
+    xqc_test_pair_destroy(pair);
+}
+
+/*
+ * The queue of an ACK_MP also holds the packets that the scheduler placed
+ * nowhere, such as the MAX_DATA of a tunnel: those wait for a path, and the
+ * ACK_MP behind them still goes on the path whose packets it acknowledges.
+ */
+void
+xqc_test_send_ctl_ack_mp_any_path_behind_held_packet(void)
+{
+    xqc_test_pair_t  *pair = xqc_test_send_ctl_wlb_ack_any_pair();
+    xqc_connection_t *conn = pair->client.conn;
+    xqc_path_ctx_t   *p0 = conn->conn_initial_path;
+    xqc_path_ctx_t   *p1 = xqc_conn_find_path_by_path_id(conn, 1);
+    xqc_packet_out_t *held, *ack;
+
+    CU_ASSERT_PTR_NOT_NULL_FATAL(p1);
+    p0->path_send_ctl->ctl_pto_count = 3;
+    p1->path_send_ctl->ctl_pto_count = 3;
+
+    held = xqc_test_send_ctl_fresh_packet(conn);
+    xqc_send_queue_move_to_high_pri(&held->po_list, conn->conn_send_queue);
+    ack = xqc_test_send_ctl_ack_mp_packet(conn, p1);
+    xqc_conn_schedule_packets_to_paths(conn);
+
+    CU_ASSERT(xqc_test_send_ctl_on_list(
+        &conn->conn_send_queue->sndq_send_packets_high_pri, held));
+    CU_ASSERT(
+        xqc_test_send_ctl_scheduled_on(p1, XQC_SEND_TYPE_NORMAL_HIGH_PRI, ack));
+    CU_ASSERT(ack->po_path_id == p1->path_id);
+
+    xqc_test_pair_destroy(pair);
+}
+
+/*
  * The lossy transfer: each burst that the client writes is lost whole with
  * the probability below (per mille), as test_client drops a whole sendmmsg
  * batch with -x 20 and -d, and each datagram of the server on its own.
@@ -4366,4 +4568,135 @@ xqc_test_send_ctl_amplification_short_burst(void)
 
     xqc_test_pair_destroy(pair);
     xqc_test_clock_stop();
+}
+
+/*
+ * The congestion controller gets with each RTT sample the part of it that
+ * the peer held the ACK for, as the ACK Delay field reports it (RFC 9000
+ * Section 13.2.5), whatever the number of packets that the frame
+ * acknowledges: each ACK below arrives rtt plus that delay after its
+ * packets left.
+ */
+void
+xqc_test_send_ctl_rtt_sample_ack_delay(void)
+{
+    static const struct {
+        unsigned   pkts;
+        xqc_usec_t rtt;
+        xqc_usec_t ack_delay;
+    } cases[] = {
+        {1, 10000, 0},     /* the first sample, min_rtt */
+        {1, 12000, 24000}, /* held for the peer's ACK timer */
+        {1, 10000, XQC_kGranularity * 1000 - 1},
+        {2, 11000, 2000},
+        {2, 10000, 0},
+    };
+    xqc_test_cc_path_t  p;
+    xqc_packet_number_t largest = 0;
+    size_t              i;
+    unsigned            k;
+
+    CU_ASSERT_EQUAL_FATAL(xqc_test_cc_path_init(&p, &xqc_bbr_cb), XQC_OK);
+    for (i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
+        for (k = 0; k < cases[i].pkts; k++) {
+            largest = xqc_test_cc_path_send(&p);
+        }
+        xqc_test_clock_advance(cases[i].rtt + cases[i].ack_delay);
+        CU_ASSERT_EQUAL(xqc_test_cc_path_ack(&p, largest, cases[i].ack_delay),
+                        XQC_OK);
+        CU_ASSERT_EQUAL(p.ctl->sampler.rtt, cases[i].rtt + cases[i].ack_delay);
+        CU_ASSERT_EQUAL(p.ctl->sampler.rtt_ack_delay, cases[i].ack_delay);
+
+        /* the next packets after an idle time */
+        xqc_test_clock_advance(100000);
+    }
+    xqc_test_cc_path_free(&p);
+}
+
+/*
+ * The ACK Delay counts as for smoothed_rtt, up to the peer's max_ack_delay
+ * once the handshake is confirmed (RFC 9002 Section 5.3), but never for
+ * more than the sample's excess over min_rtt: a larger delay counts as that
+ * excess, where smoothed_rtt takes the sample whole.
+ */
+void
+xqc_test_send_ctl_rtt_sample_ack_delay_bounds(void)
+{
+    xqc_test_cc_path_t  p;
+    xqc_packet_number_t pn;
+    xqc_usec_t          max_ack_delay;
+
+    CU_ASSERT_EQUAL_FATAL(xqc_test_cc_path_init(&p, &xqc_bbr_cb), XQC_OK);
+    max_ack_delay = p.conn->remote_settings.max_ack_delay * 1000;
+    CU_ASSERT_FATAL(max_ack_delay < 40000);
+
+    /* min_rtt 10 ms */
+    pn = xqc_test_cc_path_send(&p);
+    xqc_test_clock_advance(10000);
+    CU_ASSERT_EQUAL(xqc_test_cc_path_ack(&p, pn, 0), XQC_OK);
+    CU_ASSERT_EQUAL(p.ctl->ctl_minrtt, 10000);
+
+    /* a hold of 40 ms counts as max_ack_delay */
+    xqc_test_clock_advance(100000);
+    pn = xqc_test_cc_path_send(&p);
+    xqc_test_clock_advance(50000);
+    CU_ASSERT_EQUAL(xqc_test_cc_path_ack(&p, pn, 40000), XQC_OK);
+    CU_ASSERT_EQUAL(p.ctl->sampler.rtt, 50000);
+    CU_ASSERT_EQUAL(p.ctl->sampler.rtt_ack_delay, max_ack_delay);
+
+    /* 24 ms reported of a sample 20 ms above min_rtt */
+    xqc_test_clock_advance(100000);
+    pn = xqc_test_cc_path_send(&p);
+    xqc_test_clock_advance(30000);
+    CU_ASSERT_EQUAL(xqc_test_cc_path_ack(&p, pn, 24000), XQC_OK);
+    CU_ASSERT_EQUAL(p.ctl->sampler.rtt, 30000);
+    CU_ASSERT_EQUAL(p.ctl->sampler.rtt_ack_delay, 20000);
+    xqc_test_cc_path_free(&p);
+}
+
+/*
+ * The ACK Delay field is the hold of the frame's largest acknowledged packet
+ * (RFC 9000 Section 19.3). Where that is the last ACK-only packet, sent
+ * after the packet that the RTT sample times, the peer held the latter also
+ * for the time between the two; where it is an older ACK-only packet, whose
+ * time the send controller has not kept, only the ACK Delay counts.
+ */
+void
+xqc_test_send_ctl_rtt_ack_delay_ack_only(void)
+{
+    xqc_test_cc_path_t  p;
+    xqc_packet_number_t pn, ack_only;
+
+    CU_ASSERT_EQUAL_FATAL(xqc_test_cc_path_init(&p, &xqc_bbr_cb), XQC_OK);
+
+    /* min_rtt 10 ms */
+    pn = xqc_test_cc_path_send(&p);
+    xqc_test_clock_advance(10000);
+    CU_ASSERT_EQUAL(xqc_test_cc_path_ack(&p, pn, 0), XQC_OK);
+
+    /*
+     * a PING, an ACK-only packet 24 ms later, and the ACK frame of both
+     * 12.2 ms after the latter left, 0.2 ms after it came
+     */
+    xqc_test_clock_advance(100000);
+    xqc_test_cc_path_send(&p);
+    xqc_test_clock_advance(24000);
+    ack_only = xqc_test_cc_path_send_ack_only(&p);
+    xqc_test_clock_advance(12200);
+    CU_ASSERT_EQUAL(xqc_test_cc_path_ack(&p, ack_only, 200), XQC_OK);
+    CU_ASSERT_EQUAL(p.ctl->sampler.rtt, 36200);
+    CU_ASSERT_EQUAL(p.ctl->sampler.rtt_ack_delay, 24200);
+
+    /* the same, and another ACK-only packet that the frame does not reach */
+    xqc_test_clock_advance(100000);
+    xqc_test_cc_path_send(&p);
+    xqc_test_clock_advance(24000);
+    ack_only = xqc_test_cc_path_send_ack_only(&p);
+    xqc_test_clock_advance(1000);
+    xqc_test_cc_path_send_ack_only(&p);
+    xqc_test_clock_advance(11200);
+    CU_ASSERT_EQUAL(xqc_test_cc_path_ack(&p, ack_only, 200), XQC_OK);
+    CU_ASSERT_EQUAL(p.ctl->sampler.rtt, 36200);
+    CU_ASSERT_EQUAL(p.ctl->sampler.rtt_ack_delay, 200);
+    xqc_test_cc_path_free(&p);
 }

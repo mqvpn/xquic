@@ -18,6 +18,8 @@
 #include "src/transport/xqc_multipath.h"
 #include "src/transport/xqc_send_queue.h"
 #include "xqc_common_test.h"
+#include "src/congestion_control/xqc_cubic.h"
+#include "src/common/xqc_time.h"
 
 static void xqc_test_init_dgram_packet(xqc_packet_in_t *packet_in,
     xqc_packet_out_t *packet_out, xqc_pkt_type_t pkt_type);
@@ -265,6 +267,101 @@ xqc_test_write_dgram(xqc_connection_t *conn)
     CU_ASSERT_EQUAL(xqc_write_datagram_frame_to_packet(conn, XQC_PTYPE_SHORT_HEADER,
                         data, sizeof(data), &id, XQC_FALSE, XQC_DATA_QOS_HIGH, 0, XQC_FALSE),
                     XQC_OK);
+}
+
+/* with path_send_ahead_ms the cap is twice what the paths in use take, up to
+ * max_dgram_unsent_packets, here 2 * XQC_PATH_SEND_AHEAD_MIN_PKTS; standby
+ * paths count when no path is available */
+void
+xqc_test_datagram_backlog_cap_send_ahead()
+{
+    xqc_connection_t *conn = test_engine_connect();
+    CU_ASSERT_FATAL(conn != NULL);
+    xqc_send_queue_t *sq = conn->conn_send_queue;
+    xqc_path_ctx_t *path = conn->conn_initial_path;
+    unsigned char data[100] = {0};
+    uint64_t id;
+    int i;
+
+    conn->conn_flag |= XQC_CONN_FLAG_CAN_SEND_1RTT | XQC_CONN_FLAG_UPPER_CONN_EXIST;
+    conn->remote_settings.max_datagram_frame_size = 1200;
+    conn->dgram_mss = 1200;
+    conn->conn_settings.max_dgram_unsent_packets = 256;
+    conn->conn_settings.path_send_ahead_ms = 1;
+    conn->conn_settings.pacing_on = 1;
+    conn->app_proto_cbs.dgram_cbs.datagram_write_notify = xqc_test_dgram_write_notify_cb;
+    xqc_set_path_state(path, XQC_PATH_STATE_ACTIVE);
+    CU_ASSERT_FATAL(xqc_path_send_ahead_bytes(path)
+                    == XQC_PATH_SEND_AHEAD_MIN_PKTS * conn->pkt_out_size);
+
+    /* more than half of a cap of 8: no notify, as a cap of 256 would */
+    for (i = 0; i < 5; i++) {
+        xqc_test_write_dgram(conn);
+    }
+    sq->sndq_dgram_backlog_full = XQC_TRUE;
+    CU_ASSERT_EQUAL(xqc_datagram_notify_backlog_drained(conn), XQC_FALSE);
+
+    for (; i < 2 * XQC_PATH_SEND_AHEAD_MIN_PKTS; i++) {
+        xqc_test_write_dgram(conn);
+    }
+    CU_ASSERT_EQUAL(xqc_datagram_send(conn, data, sizeof(data), &id, XQC_DATA_QOS_HIGH),
+                    -XQC_EAGAIN);
+    path->app_path_status = XQC_APP_PATH_STATUS_STANDBY;
+    CU_ASSERT_EQUAL(xqc_datagram_send(conn, data, sizeof(data), &id, XQC_DATA_QOS_HIGH),
+                    -XQC_EAGAIN);
+
+    /* 0 keeps max_dgram_unsent_packets */
+    conn->conn_settings.path_send_ahead_ms = 0;
+    CU_ASSERT_NOT_EQUAL(xqc_datagram_send(conn, data, sizeof(data), &id, XQC_DATA_QOS_HIGH),
+                        -XQC_EAGAIN);
+
+    xqc_engine_destroy(conn->engine);
+}
+
+/* a path that refused packets at its send-ahead and then sent all it had
+ * within its pacing budget takes the rest at once, not at the next ACK */
+void
+xqc_test_datagram_send_ahead_burst()
+{
+    xqc_conn_settings_t settings;
+    xqc_test_pair_t    *pair;
+    xqc_connection_t   *conn;
+    xqc_send_ctl_t     *ctl;
+    unsigned char       data[1000] = {0};
+    uint64_t            id;
+    int                 i;
+
+    memset(&settings, 0, sizeof(settings));
+    settings.proto_version = XQC_VERSION_V1;
+    settings.cong_ctrl_callback = xqc_cubic_cb;
+    settings.pacing_on = 1;
+    settings.max_datagram_frame_size = 1400;
+    settings.max_dgram_unsent_packets = 256;
+    settings.path_send_ahead_ms = 5;
+    settings.defer_send_flush = 1;
+    pair = xqc_test_pair_connect(&settings);
+    CU_ASSERT_PTR_NOT_NULL_FATAL(pair);
+    conn = pair->client.conn;
+    ctl = conn->conn_initial_path->path_send_ctl;
+
+    pair->client.out_cnt = 0;
+    for (i = 0; i < 12; i++) {
+        CU_ASSERT_EQUAL(xqc_datagram_send(conn, data, sizeof(data), &id, XQC_DATA_QOS_HIGH),
+                        XQC_OK);
+    }
+    /* 1.4 MB/s: the send-ahead, 7 packets, is below the pacer's burst of 10 */
+    ((xqc_cubic_t *)ctl->ctl_cong)->cwnd = 70000;
+    ctl->ctl_srtt = 100000;
+    ctl->ctl_pacing.last_sent_time = 0;
+    CU_ASSERT_FATAL(xqc_path_send_ahead_bytes(conn->conn_initial_path) == 7000);
+
+    xqc_engine_conn_logic(conn->engine, conn);
+    CU_ASSERT(pair->client.out_cnt < 12);
+    CU_ASSERT(conn->next_tick_time <= xqc_monotonic_timestamp());
+    xqc_engine_conn_logic(conn->engine, conn);
+    CU_ASSERT_EQUAL(pair->client.out_cnt, 12);
+
+    xqc_test_pair_destroy(pair);
 }
 
 /* max_dgram_unsent_packets: at the cap a DATAGRAM write gets -XQC_EAGAIN;
@@ -674,6 +771,16 @@ xqc_test_datagram_backlog_cap_renotify_after_send()
     CU_ASSERT_EQUAL(xqc_send_queue_get_dgram_unsent_num(sq), 0);
     CU_ASSERT(!sq->sndq_dgram_backlog_full);
     CU_ASSERT(g_dp_to_server.n >= 4 * (g_dp_rounds + 1));
+
+    /* one in 8 of the 16 is counted, once in both waits of its path */
+    xqc_send_ctl_t *ctl = conn->conn_initial_path->path_send_ctl;
+    uint32_t unassigned = 0, assigned = 0;
+    for (int i = 0; i < XQC_DGRAM_WAIT_BUCKETS; i++) {
+        unassigned += ctl->ctl_dgram_wait_unassigned[i];
+        assigned += ctl->ctl_dgram_wait_assigned[i];
+    }
+    CU_ASSERT_EQUAL(unassigned, 4 * (g_dp_rounds + 1) / XQC_DGRAM_WAIT_SAMPLE);
+    CU_ASSERT_EQUAL(assigned, 4 * (g_dp_rounds + 1) / XQC_DGRAM_WAIT_SAMPLE);
 
     g_dp_client_conn = NULL;
     xqc_engine_destroy(client);

@@ -161,6 +161,21 @@ void xqc_test_send_ctl_obsolete_scheduled_copy_dropped(void);
 void xqc_test_send_ctl_frozen_path_obsolete_copies_dropped(void);
 
 /*
+ * With mp_ack_on_any_path, an ACK_MP that the scheduler places on no path,
+ * as WLB while every path is blackholed, goes on the path whose packets it
+ * acknowledges, unless that path is frozen; one that it places goes there.
+ */
+void xqc_test_send_ctl_ack_mp_any_path_all_blackholed(void);
+void xqc_test_send_ctl_ack_mp_any_path_frozen_path(void);
+void xqc_test_send_ctl_ack_mp_any_path_live_path(void);
+
+/*
+ * One queued behind a packet that the scheduler placed nowhere still goes
+ * on the path it acknowledges.
+ */
+void xqc_test_send_ctl_ack_mp_any_path_behind_held_packet(void);
+
+/*
  * A transfer that loses its bursts and acknowledgments never ends up with
  * data to send, nothing in flight and no timer armed.
  */
@@ -221,5 +236,14 @@ void xqc_test_send_ctl_amplification_fills_budget(void);
 void xqc_test_send_ctl_amplification_holds_datagram(void);
 void xqc_test_send_ctl_amplification_limit_on_pto(void);
 void xqc_test_send_ctl_amplification_short_burst(void);
+
+/*
+ * The congestion controller gets with each RTT sample the part of it that
+ * the peer held the ACK for, from the ACK Delay field (RFC 9000 13.2.5),
+ * capped at max_ack_delay and at the sample's excess over min_rtt.
+ */
+void xqc_test_send_ctl_rtt_sample_ack_delay(void);
+void xqc_test_send_ctl_rtt_sample_ack_delay_bounds(void);
+void xqc_test_send_ctl_rtt_ack_delay_ack_only(void);
 
 #endif

@@ -21,7 +21,12 @@ typedef enum {
     /** nothing readable */
     XQC_REQ_NOTIFY_READ_NULL            = 0,
 
-    /** read header section flag, this will be set when the first HEADERS is processed */
+    /**
+     * read header section flag, this will be set when the first HEADERS is
+     * processed. On a client, interim (1xx) responses come first, one at a
+     * time: each sets this flag, and the next response replaces it in the
+     * header section once it has been read
+     */
     XQC_REQ_NOTIFY_READ_HEADER          = 1 << 0,
 
     /** read body flag, this will be set when a DATA frame is processed */
@@ -813,6 +818,21 @@ void xqc_h3_request_set_user_data(xqc_h3_request_t *h3_request, void *user_data)
  */
 XQC_EXPORT_PUBLIC_API
 xqc_int_t xqc_h3_request_close(xqc_h3_request_t *h3_request);
+
+/**
+ * @brief xqc_h3_request_close() with the error code the RESET_STREAM and
+ * STOP_SENDING frames carry, where xqc_h3_request_close() sends
+ * H3_REQUEST_CANCELLED. For a request the application found malformed,
+ * RFC 9114 Section 4.1.2 asks for H3_MESSAGE_ERROR.
+ *
+ * @param h3_request handler of http3 request
+ * @param err_code HTTP/3 error code (xqc_h3_err_code_t or an extension's)
+ * @return XQC_OK for success, -XQC_EPARAM for a code a varint cannot carry
+ * (the request is left as it was), others for error
+ */
+XQC_EXPORT_PUBLIC_API
+xqc_int_t xqc_h3_request_close_with_error(xqc_h3_request_t *h3_request,
+                                          uint64_t          err_code);
 
 XQC_EXPORT_PUBLIC_API
 xqc_int_t xqc_h3_request_update_settings(xqc_h3_request_t *h3_request, 

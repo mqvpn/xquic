@@ -188,6 +188,7 @@ xqc_server_set_conn_settings(xqc_engine_t *engine, const xqc_conn_settings_t *se
         settings->max_stream_unsent_packets;
     engine->default_conn_settings.max_dgram_unsent_packets =
         settings->max_dgram_unsent_packets;
+    engine->default_conn_settings.path_send_ahead_ms = settings->path_send_ahead_ms;
     engine->default_conn_settings.max_stream_frame_buffered_cnt =
         settings->max_stream_frame_buffered_cnt;
     engine->default_conn_settings.linger    = settings->linger;
@@ -2243,22 +2244,52 @@ xqc_check_acked_or_dropped_pkt(xqc_connection_t *conn,
     return XQC_FALSE;
 }
 
+static void
+xqc_conn_schedule_packets(xqc_connection_t *conn,  xqc_list_head_t *head, xqc_usec_t now,
+                                      xqc_bool_t cc, xqc_send_type_t send_type);
 
-void
-xqc_conn_schedule_packets(xqc_connection_t *conn,  xqc_list_head_t *head, 
-    xqc_bool_t  packets_are_limited_by_cc, xqc_send_type_t send_type)
+/*
+ * With mp_ack_on_any_path, the scheduler picks the path of an ACK_MP packet.
+ * One that it places on no path, as WLB does while every path is
+ * blackholed, goes on the path whose packets it acknowledges, where it goes
+ * without that setting: an ACK takes no congestion window, and the peer
+ * needs it to get its own paths back.
+ */
+static xqc_path_ctx_t *
+xqc_conn_ack_mp_own_path(xqc_connection_t *conn, xqc_packet_out_t *packet_out)
+{
+    xqc_path_ctx_t *path;
+
+    if (!conn->conn_settings.mp_ack_on_any_path
+        || !(packet_out->po_frame_types & XQC_FRAME_BIT_ACK_MP)
+        || XQC_CAN_IN_FLIGHT(packet_out->po_frame_types))
+    {
+        return NULL;
+    }
+
+    path = xqc_conn_find_path_by_path_id(conn, packet_out->po_path_id);
+    if (path == NULL || path->path_state >= XQC_PATH_STATE_CLOSING
+        || path->app_path_status == XQC_APP_PATH_STATUS_FROZEN)
+    {
+        return NULL;
+    }
+
+    return path;
+}
+
+static void
+xqc_conn_schedule_packets(xqc_connection_t *conn,  xqc_list_head_t *head,
+                          xqc_usec_t now, xqc_bool_t  packets_are_limited_by_cc, xqc_send_type_t send_type)
 {
     ssize_t ret;
     uint32_t send_repair_num, src_syb_num;
     uint64_t stream_id;
     xqc_bool_t cc_blocked, reset_rpr_timer, no_path = XQC_FALSE;
-    xqc_usec_t now, cq_fin_timeout;
     xqc_path_ctx_t *path;
     xqc_list_head_t *pos, *next;
     xqc_packet_out_t *packet_out;
     xqc_stream_t *stream;
 
-    now = xqc_monotonic_timestamp();
     reset_rpr_timer = 0;
 
     xqc_list_for_each_safe(pos, next, head) {
@@ -2288,9 +2319,13 @@ xqc_conn_schedule_packets(xqc_connection_t *conn,  xqc_list_head_t *head,
                     path->path_id, path->path_state, xqc_frame_type_2_str(conn->engine, packet_out->po_frame_types),
                     packet_out->po_stream_id, packet_out->po_stream_offset);
 
-        /* no path would take it: only packets bound to a path still go */
+        /* no path would take it: only packets bound to a path, and an
+         * ACK_MP on the path it acknowledges, still go */
         } else if (no_path) {
-            continue;
+            path = xqc_conn_ack_mp_own_path(conn, packet_out);
+            if (path == NULL) {
+                continue;
+            }
 
         /* 2. schedule packet multipath */
         } else {
@@ -2299,6 +2334,9 @@ xqc_conn_schedule_packets(xqc_connection_t *conn,  xqc_list_head_t *head,
                                           conn, packet_out, 
                                           packets_are_limited_by_cc, 
                                           0, &cc_blocked);
+            if (path == NULL) {
+                path = xqc_conn_ack_mp_own_path(conn, packet_out);
+            }
             if (path == NULL) {
                 if (cc_blocked) {
                     conn->sched_cc_blocked++;
@@ -2333,13 +2371,14 @@ xqc_conn_schedule_packets(xqc_connection_t *conn,  xqc_list_head_t *head,
         }
 #endif
 
+        packet_out->po_sched_time = now;
         xqc_path_send_buffer_append(path, packet_out, &path->path_schedule_buf[send_type]);
     }
     if (conn->conn_settings.fec_params.fec_encoder_scheme == XQC_PACKET_MASK_CODE
         && send_type == XQC_SEND_TYPE_NORMAL
         && reset_rpr_timer)
     {
-        cq_fin_timeout = xqc_conn_get_queue_fin_timeout(conn);
+        xqc_usec_t cq_fin_timeout = xqc_conn_get_queue_fin_timeout(conn);
         if (cq_fin_timeout) {
             xqc_timer_set(&conn->conn_timer_manager, XQC_TIMER_QUEUE_FIN, now, cq_fin_timeout * 1000);
         }
@@ -3133,24 +3172,52 @@ xqc_conn_drop_obsolete_scheduled_packets(xqc_connection_t *conn)
     }
 }
 
+static void
+xqc_conn_clear_send_ahead_full(xqc_connection_t *conn)
+{
+    xqc_list_head_t *pos;
+    xqc_path_ctx_t  *path;
+
+    xqc_list_for_each(pos, &conn->conn_paths_list) {
+        path = xqc_list_entry(pos, xqc_path_ctx_t, path_list);
+        path->path_send_ahead_full = XQC_FALSE;
+    }
+}
+
 void
 xqc_conn_schedule_packets_to_paths(xqc_connection_t *conn)
 {
+    xqc_usec_t       now;
+    xqc_list_head_t *head;
+
     xqc_conn_drop_obsolete_scheduled_packets(conn);
+    xqc_conn_clear_send_ahead_full(conn);
     xqc_conn_schedule_start(conn);
 
-    /* do neither CC nor Pacing */
-    xqc_list_head_t *head = &conn->conn_send_queue->sndq_pto_probe_packets;
-
-    xqc_conn_schedule_packets(conn, head, XQC_FALSE, XQC_SEND_TYPE_PTO_PROBE);
+    /*
+     * Read the application clock once per queue, including empty queues.
+     * PTO probes bypass congestion control and pacing.
+     */
+    head = &conn->conn_send_queue->sndq_pto_probe_packets;
+    now = xqc_monotonic_timestamp();
+    if (!xqc_list_empty(head)) {
+        xqc_conn_schedule_packets(conn, head, now, XQC_FALSE,
+                                  XQC_SEND_TYPE_PTO_PROBE);
+    }
 
     head = &conn->conn_send_queue->sndq_lost_packets;
-    
-    xqc_conn_schedule_packets(conn, head, XQC_TRUE, XQC_SEND_TYPE_RETRANS);
+    now = xqc_monotonic_timestamp();
+    if (!xqc_list_empty(head)) {
+        xqc_conn_schedule_packets(conn, head, now, XQC_TRUE,
+                                  XQC_SEND_TYPE_RETRANS);
+    }
 
     head = &conn->conn_send_queue->sndq_send_packets_high_pri;
-    xqc_conn_schedule_packets(conn, head, XQC_FALSE, 
-                              XQC_SEND_TYPE_NORMAL_HIGH_PRI);
+    now = xqc_monotonic_timestamp();
+    if (!xqc_list_empty(head)) {
+        xqc_conn_schedule_packets(conn, head, now, XQC_FALSE,
+                                  XQC_SEND_TYPE_NORMAL_HIGH_PRI);
+    }
 
     /* try to reinject unacked packets if paths still have cwnd */
     if (conn->conn_settings.mp_enable_reinjection & XQC_REINJ_UNACK_BEFORE_SCHED) {
@@ -3158,7 +3225,11 @@ xqc_conn_schedule_packets_to_paths(xqc_connection_t *conn)
     }
 
     head = &conn->conn_send_queue->sndq_send_packets;
-    xqc_conn_schedule_packets(conn, head, XQC_TRUE, XQC_SEND_TYPE_NORMAL);
+    now = xqc_monotonic_timestamp();
+    if (!xqc_list_empty(head)) {
+        xqc_conn_schedule_packets(conn, head, now, XQC_TRUE,
+                                  XQC_SEND_TYPE_NORMAL);
+    }
 
     /* all packets are scheduled, we need to check if there are paths not fully utilized */
     xqc_conn_check_path_utilization(conn);
@@ -5220,6 +5291,7 @@ xqc_conn_next_wakeup_time(xqc_connection_t *conn)
     xqc_usec_t min_time = XQC_MAX_UINT64_VALUE;
     xqc_usec_t wakeup_time;
     xqc_timer_t *timer;
+    xqc_bool_t due_now = XQC_FALSE;
 
     for (xqc_timer_type_t type = 0; type < XQC_TIMER_N; ++type) {
         timer = &conn->conn_timer_manager.timer[type];
@@ -5267,6 +5339,13 @@ xqc_conn_next_wakeup_time(xqc_connection_t *conn)
             continue;
         }
 
+        /* it refused packets at its send-ahead and has sent them: due now */
+        if (path->path_send_ahead_full
+            && path->path_schedule_bytes < xqc_path_send_ahead_bytes(path))
+        {
+            due_now = XQC_TRUE;
+        }
+
         for (xqc_timer_type_t type = 0; type < XQC_TIMER_N; ++type) {
             timer = &path->path_send_ctl->path_timer_manager.timer[type];
             if (timer->timer_is_set) {
@@ -5283,7 +5362,7 @@ xqc_conn_next_wakeup_time(xqc_connection_t *conn)
      * the packets are scheduled, it asks for another pass: the connection
      * is due at once, or what it queued would wait for its next timer.
      */
-    if (wakeup_time != 0 && (conn->conn_flag & XQC_CONN_FLAG_NEED_RUN)) {
+    if (wakeup_time != 0 && (due_now || (conn->conn_flag & XQC_CONN_FLAG_NEED_RUN))) {
         wakeup_time = xqc_min(wakeup_time, xqc_monotonic_timestamp());
     }
 

@@ -820,8 +820,11 @@ xqc_try_process_fec_decode(xqc_connection_t *conn, xqc_int_t block_id)
         return;
     }
 after_decoder:
-    if (block_id > conn->fec_ctl->fec_max_fin_blk_id) {
+    if (conn->fec_ctl->fec_max_fin_blk_id < 0
+        || xqc_fec_blk_precedes(conn->fec_ctl->fec_max_fin_blk_id, block_id))
+    {
         conn->fec_ctl->fec_max_fin_blk_id = block_id;
+        xqc_fec_ctl_flush_stale_blks(conn->fec_ctl);
     }
 }
 xqc_int_t
@@ -1079,6 +1082,13 @@ xqc_parse_repair_frame(xqc_connection_t *conn, xqc_packet_in_t *packet_in,
         return -XQC_EVINTREAD;
     }
     p += vlen;
+    /* a block number has the 24 bits of those of the SID frames */
+    if (fss_esi > XQC_FEC_MAX_BLOCK_NUM) {
+        xqc_log(conn->log, XQC_LOG_ERROR,
+                "|quic_fec|repair block number beyond 24 bits|block:%ui|",
+                fss_esi);
+        return -XQC_EFEC_SYMBOL_ERROR;
+    }
     rpr_symbol->block_id = fss_esi;
 
     vlen = xqc_vint_read(p, end, &repair_payload_id);
@@ -2961,6 +2971,10 @@ xqc_gen_ack_mp_frame(xqc_connection_t *conn, uint64_t path_id,
     xqc_vint_write(p_range_count, range_count, 0, 1);
 
     packet_out->po_frame_types |= XQC_FRAME_BIT_ACK_MP;
+    xqc_log_mp_frame(
+        conn, packet_out, NULL, .type = XQC_FRAME_ACK_MP, .path_id = path_id,
+        .record = recv_record, .count = range_count + 1,
+        .delay = xqc_decode_ack_delay(ack_delay, ack_delay_exponent));
     return dst_buf - begin;
 }
 
@@ -3059,6 +3073,13 @@ xqc_parse_ack_mp_frame(xqc_packet_in_t *packet_in, xqc_connection_t *conn,
     packet_in->pos = p;
     packet_in->pi_frame_types |= XQC_FRAME_BIT_ACK_MP;
 
+    /* ACK1 has no decoded ECN counters here. */
+    if (frame_type == XQC_TRANS_FRAME_TYPE_MP_ACK0) {
+        xqc_log_mp_frame(conn, NULL, packet_in, .type = XQC_FRAME_ACK_MP,
+                         .path_id = *path_id, .ack = ack_info,
+                         .count = ack_range_count + 1,
+                         .delay = ack_info->ack_delay);
+    }
     xqc_log_event(conn->log, TRA_FRAMES_PROCESSED, XQC_FRAME_ACK_MP, ack_info);
     return XQC_OK;
 }
@@ -3187,6 +3208,8 @@ xqc_gen_path_abandon_frame(xqc_connection_t *conn, xqc_packet_out_t *packet_out,
     }
 
     packet_out->po_frame_types |= XQC_FRAME_BIT_PATH_ABANDON;
+    xqc_log_mp_frame(conn, packet_out, NULL, .type = XQC_FRAME_PATH_ABANDON,
+                     .path_id = path_id, .error_code = error_code);
 
     return dst_buf - begin;
 }
@@ -3325,6 +3348,9 @@ xqc_gen_path_status_frame(xqc_connection_t *conn,
     dst_buf += xqc_vint_len(path_status_seq_num_bits);
 
     packet_out->po_frame_types |= ft_flag;
+    xqc_log_mp_frame(conn, packet_out, NULL, .type = XQC_FRAME_PATH_STATUS,
+                     .path_id = path_id, .sequence = path_status_seq_num,
+                     .status = status);
 
     return dst_buf - begin;
 }

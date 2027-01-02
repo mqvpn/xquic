@@ -969,18 +969,31 @@ static void
 xqc_bbr2_update_min_rtt(xqc_bbr2_t *bbr2, xqc_sample_t *sampler)
 {
     bool probe_rtt_expired, min_rtt_expired;
+    /*
+     * The filter compares and keeps the sample less the time that the peer
+     * held its ACK, as the ACK Delay field reports it (RFC 9000 Section
+     * 13.2.5): that delay, up to the peer's max_ack_delay for a lone packet,
+     * would otherwise stay in min_rtt for a whole window. A path whose RTT
+     * rose gives samples that still show it.
+     */
+    xqc_usec_t rtt = sampler->rtt - sampler->rtt_ack_delay;
+
     probe_rtt_expired = sampler->now > (bbr2->probe_rtt_min_us_stamp +  
         xqc_bbr2_probe_minrtt_win_size_us);
-    if (sampler->rtt >= 0 
-        && (sampler->rtt <= bbr2->probe_rtt_min_us || probe_rtt_expired))
+    if (sampler->rtt >= 0
+        && (rtt <= bbr2->probe_rtt_min_us || probe_rtt_expired))
     {
-        bbr2->probe_rtt_min_us = sampler->rtt;
+        bbr2->probe_rtt_min_us = rtt;
         bbr2->probe_rtt_min_us_stamp = sampler->now;
     }
     min_rtt_expired = sampler->now > 
                       (bbr2->min_rtt_stamp + xqc_bbr2_minrtt_win_size_us);
     bbr2->min_rtt_expired = min_rtt_expired;
-    if (bbr2->probe_rtt_min_us <= bbr2->min_rtt || min_rtt_expired) {
+    /* an expired min_rtt waits for what PROBE_RTT measures, its queue drained */
+    if (bbr2->probe_rtt_min_us <= bbr2->min_rtt
+        || (min_rtt_expired && !probe_rtt_expired
+            && bbr2->mode != BBR2_PROBE_RTT))
+    {
         bbr2->min_rtt = bbr2->probe_rtt_min_us;
         bbr2->min_rtt_stamp = bbr2->probe_rtt_min_us_stamp;
     }
@@ -1056,13 +1069,20 @@ xqc_bbr2_restore_cwnd(xqc_bbr2_t *bbr2)
 static void 
 _xqc_bbr2_set_pacing_rate_helper(xqc_bbr2_t *bbr2, float pacing_gain)
 {
-    uint32_t bandwidth, rate;
+    uint32_t bandwidth, rate, min_rate;
     bandwidth = xqc_bbr2_bw(bbr2);
     rate = bandwidth * pacing_gain * 
         (1.0 - xqc_bbr2_pacing_rate_margin_percent);
-    if (bbr2->full_bandwidth_reached || rate > bbr2->pacing_rate 
-        || bbr2->recovery_mode == BBR2_RECOVERY) {
+    if (bbr2->full_bandwidth_reached || rate > bbr2->pacing_rate) {
         bbr2->pacing_rate = rate;
+
+    } else if (bbr2->recovery_mode == BBR2_RECOVERY) {
+        /*
+         * The estimate can be one sample taken across an outage, and so can
+         * the RTT. Keep the minimum cwnd per initial RTT.
+         */
+        min_rate = (uint64_t)xqc_bbr2_min_cwnd * MSEC2SEC / XQC_kInitialRtt_us;
+        bbr2->pacing_rate = xqc_max(rate, xqc_min(min_rate, bbr2->pacing_rate));
     }
 }
 
@@ -1101,6 +1121,39 @@ xqc_bbr2_reset_cwnd(void *cong_ctl)
 }
 
 #if XQC_BBR2_PLUS_ENABLED
+/*
+ * The RTT of the path itself that an ACK shows, for the windowed max RTT
+ * that turns the compensation on. A packet sent with tx_in_flight bytes in
+ * flight waits at most tx_in_flight / bw behind the sender's own data, so
+ * an RTT above min_rtt + tx_in_flight / bw is the path's: *path_rtt is that
+ * RTT, or 0 when the sender's own queue may explain it. A packet sent with
+ * more in flight than the model allows without the compensation, gain x
+ * BDP plus the ACK aggregation allowance, waited behind what the
+ * compensation let the sender queue, and its RTT tells nothing about the
+ * path: return FALSE.
+ */
+static bool
+xqc_bbr2_path_rtt_sample(xqc_bbr2_t *bbr2, xqc_sample_t *sampler,
+                         xqc_usec_t *path_rtt)
+{
+    uint32_t bw = xqc_bbr2_bw(bbr2);
+    uint64_t model_inflight;
+
+    if (bw == 0) {
+        return FALSE;
+    }
+    model_inflight = (uint64_t)xqc_bbr2_inflight(bbr2, bw, bbr2->cwnd_gain)
+                     + xqc_bbr2_ack_aggregation_cwnd(bbr2);
+    if (sampler->tx_in_flight > model_inflight) {
+        return FALSE;
+    }
+    *path_rtt = 0;
+    if (sampler->rtt > bbr2->min_rtt + sampler->tx_in_flight * MSEC2SEC / bw) {
+        *path_rtt = sampler->rtt;
+    }
+    return TRUE;
+}
+
 static uint32_t
 xqc_bbr2_compensate_cwnd_for_rttvar(xqc_bbr2_t *bbr2, xqc_sample_t *sampler)
 {
@@ -1110,6 +1163,12 @@ xqc_bbr2_compensate_cwnd_for_rttvar(xqc_bbr2_t *bbr2, xqc_sample_t *sampler)
                                      bbr2->min_rtt;
     uint32_t cwnd_addition = 0;
     if (recent_max_rtt >= compensation_thresh) {
+        /*
+         * srtt also holds the sender's own queue, which the compensation
+         * would let grow by as much again: compensate for no more than the
+         * longest recent RTT that the own queue does not explain.
+         */
+        srtt = xqc_min(srtt, recent_max_rtt);
         if (srtt > bbr2->min_rtt) {
             xqc_usec_t rtt_var = (srtt - bbr2->min_rtt);
             cwnd_addition = (xqc_bbr2_bw(bbr2) * rtt_var / MSEC2SEC) * 
@@ -1422,16 +1481,18 @@ xqc_bbr2_on_ack(void *cong_ctl, xqc_sample_t *sampler)
         bbr2->round_cnt++;
     }
 #if XQC_BBR2_PLUS_ENABLED
-    /* maintain windowed max rtt here */
+    /* maintain windowed max rtt here, of the path's own RTT */
     if (bbr2->rtt_compensation_on) {
-        if (sampler->rtt >= 0) {
+        xqc_usec_t path_rtt;
+
+        if (xqc_bbr2_path_rtt_sample(bbr2, sampler, &path_rtt)) {
             xqc_usec_t last_max_rtt = xqc_win_filter_get(&bbr2->max_rtt);
             xqc_win_filter_max(&bbr2->max_rtt, bbr2->max_rtt_win_len,
-                                bbr2->round_cnt, sampler->rtt);
+                               bbr2->round_cnt, path_rtt);
             xqc_log(sampler->send_ctl->ctl_conn->log, XQC_LOG_DEBUG, 
                     "|BBRv2 Plus|windowed max rtt info: rtt %ui, "
-                    "last_max %ui, max %ui|",
-                    sampler->rtt, last_max_rtt, 
+                    "path rtt %ui, last_max %ui, max %ui|",
+                    sampler->rtt, path_rtt, last_max_rtt,
                     xqc_win_filter_get(&bbr2->max_rtt));
         }
     }

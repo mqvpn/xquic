@@ -870,6 +870,8 @@ xqc_process_stream_frame(xqc_connection_t *conn, xqc_packet_in_t *packet_in)
         xqc_log(conn->log, XQC_LOG_ERROR, "|xqc_parse_stream_frame error|ret:%d|stream_id:%ui|", ret, stream_id);
         goto error;
     }
+    xqc_log_mp_frame(conn, NULL, packet_in, .type = XQC_FRAME_STREAM,
+                     .stream_id = stream_id, .received = stream_frame);
 
     stream_type = xqc_get_stream_type(stream_id);
 
@@ -2776,6 +2778,8 @@ xqc_process_path_abandon_frame(xqc_connection_t *conn, xqc_packet_in_t *packet_i
         xqc_log(conn->log, XQC_LOG_ERROR, "|xqc_parse_path_abandon_frame error|");
         return ret;
     }
+    xqc_log_mp_frame(conn, NULL, packet_in, .type = XQC_FRAME_PATH_ABANDON,
+                     .path_id = path_id, .error_code = error_code);
 
     xqc_log(conn->log, XQC_LOG_DEBUG, "|path abandon|path_id:%ui|", path_id);
     if (xqc_validate_recv_path_id(conn, path_id) != XQC_OK) {
@@ -2872,6 +2876,9 @@ xqc_process_path_status_frame(xqc_connection_t *conn, xqc_packet_in_t *packet_in
         xqc_log(conn->log, XQC_LOG_ERROR, "|xqc_parse_path_status_frame error|");
         return ret;
     }
+    xqc_log_mp_frame(conn, NULL, packet_in, .type = XQC_FRAME_PATH_STATUS,
+                     .path_id = path_id, .sequence = path_status_seq_num,
+                     .status = path_status);
 
     xqc_log(conn->log, XQC_LOG_DEBUG, "|path status:%ui|path_id:%ui|", path_status, path_id);
 
@@ -2930,6 +2937,9 @@ xqc_process_mp_new_conn_id_frame(xqc_connection_t *conn, xqc_packet_in_t *packet
         }
         return ret;
     }
+    xqc_log_mp_frame(conn, NULL, packet_in,
+                     .type = XQC_FRAME_MP_NEW_CONNECTION_ID, .path_id = path_id,
+                     .cid = &new_conn_cid, .retire_prior_to = retire_prior_to);
 
     {
         xqc_mp_recv_gate_t g = xqc_mp_recv_path_id_gate(conn, path_id, "PATH_NEW_CID");
@@ -3100,7 +3110,10 @@ xqc_process_mp_retire_conn_id_frame(xqc_connection_t *conn, xqc_packet_in_t *pac
                 "|xqc_parse_retire_conn_id_frame error|");
         return ret;
     }
-    
+    xqc_log_mp_frame(conn, NULL, packet_in,
+                     .type = XQC_FRAME_MP_RETIRE_CONNECTION_ID,
+                     .path_id = path_id, .sequence = seq_num);
+
     if ((packet_in->pi_flag & XQC_PIF_FEC_RECOVERED) != 0) {
         return XQC_OK;
     }
@@ -3193,6 +3206,8 @@ xqc_process_max_path_id_frame(xqc_connection_t *conn, xqc_packet_in_t *packet_in
                 "|xqc_process_max_paths_frame error|");
         return ret;
     }
+    xqc_log_mp_frame(conn, NULL, packet_in, .type = XQC_FRAME_MAX_PATH_ID,
+                     .maximum = max_path_id);
 
     xqc_log(conn->log, XQC_LOG_DEBUG,
             "|max_path_id:%ui|prev_max_path_id:%ui|", max_path_id, conn->remote_max_path_id);
@@ -3394,6 +3409,18 @@ xqc_process_sid_frame(xqc_connection_t *conn, xqc_packet_in_t *packet_in)
     if (symbol_size > XQC_MAX_SYMBOL_SIZE) {
         xqc_log(conn->log, XQC_LOG_ERROR, "|quic_fec|received source symbol size is too large");
         return XQC_OK;
+    }
+    /*
+     * draft-zheng-quic-fec-extension-01 Section 5.1: the Explicit Source
+     * Payload ID holds a 3-byte block number and a 1-byte symbol index. The
+     * receiver orders block numbers in those 24 bits (xqc_fec_blk_precedes()),
+     * and a larger ID would lose its high bits in the block number.
+     */
+    if (src_payload_id > ((uint64_t)XQC_FEC_MAX_BLOCK_NUM << 8 | 0xff)) {
+        xqc_log(conn->log, XQC_LOG_ERROR,
+                "|quic_fec|source payload id beyond 32 bits|id:%ui|",
+                src_payload_id);
+        return -XQC_EFEC_SYMBOL_ERROR;
     }
 
     block_id = xqc_parse_block_number(src_payload_id);

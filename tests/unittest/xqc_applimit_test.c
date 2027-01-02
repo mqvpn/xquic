@@ -705,3 +705,90 @@ xqc_test_applimit_pacer_restart_write_patterns(void)
     xqc_monotonic_timestamp = saved;
     xqc_engine_destroy(conn->engine);
 }
+
+/* a packet of 1000 bytes, PADDING after the PING, in the connection queue */
+static void
+applimit_queue_large(xqc_connection_t *conn)
+{
+    xqc_packet_out_t *po = applimit_queue_ping(conn);
+
+    memset(po->po_buf + po->po_used_size, 0, 1000 - po->po_used_size);
+    po->po_used_size = 1000;
+}
+
+/*
+ * T7. With path_send_ahead_ms the scheduler gives a path what it sends in
+ * that time (at least XQC_PATH_SEND_AHEAD_MIN_PKTS packets), not all its
+ * window admits. A path that refused a packet so in the pass has data to
+ * send, and is not app-limited.
+ */
+void
+xqc_test_applimit_send_ahead(void)
+{
+    xqc_connection_t *conn = applimit_conn_create(NULL);
+    xqc_path_ctx_t   *path = conn->conn_initial_path;
+    xqc_send_ctl_t   *ctl = path->path_send_ctl;
+    uint64_t          ahead;
+
+    conn->conn_settings.path_send_ahead_ms = 1;
+    /* 1 MB/s sends less than the minimum in 1 ms */
+    ((xqc_bbr_t *)ctl->ctl_cong)->pacing_rate = 1000000;
+    ahead = xqc_path_send_ahead_bytes(path);
+    CU_ASSERT_EQUAL_FATAL(ahead, XQC_PATH_SEND_AHEAD_MIN_PKTS * conn->pkt_out_size);
+    CU_ASSERT_FATAL(applimit_cwnd(ctl) > 2 * ahead);
+    /* the pacer sets the rate it is measured in */
+    conn->conn_settings.pacing_on = 0;
+    CU_ASSERT_EQUAL(xqc_path_send_ahead_bytes(path), 0);
+    conn->conn_settings.pacing_on = 1;
+
+    ctl->ctl_pacing.bytes_budget = 0;
+    for (uint64_t i = 0; i < 2 * ahead / 1000; i++) {
+        applimit_queue_large(conn);
+    }
+    applimit_engine_pass(conn, 0);
+
+    CU_ASSERT(path->path_schedule_bytes >= ahead);
+    CU_ASSERT(path->path_schedule_bytes < ahead + 1000);
+    CU_ASSERT(!xqc_list_empty(&conn->conn_send_queue->sndq_send_packets));
+    CU_ASSERT(path->path_send_ahead_full);
+    CU_ASSERT_EQUAL(ctl->ctl_app_limited, 0);
+
+    /* sent, with the rest of its packets still waiting for it */
+    path->path_schedule_bytes = 0;
+    xqc_sample_check_app_limited_after_send(ctl);
+    CU_ASSERT_EQUAL(ctl->ctl_app_limited, 0);
+
+    /* the next pass that refuses nothing clears the refusal */
+    conn->conn_settings.path_send_ahead_ms = 0;
+    ctl->ctl_pacing.bytes_budget = 0;
+    ((xqc_bbr_t *)ctl->ctl_cong)->pacing_rate = 1000000;
+    applimit_engine_pass(conn, 0);
+    CU_ASSERT(!path->path_send_ahead_full);
+
+    xqc_engine_destroy(conn->engine);
+}
+
+/*
+ * T7. With path_send_ahead_ms, a path the scheduler does not feed is still
+ * app-limited while packets wait in the connection queue (T1).
+ */
+void
+xqc_test_applimit_send_ahead_unfed_path(void)
+{
+    xqc_connection_t *conn = applimit_conn_create(&xqc_backup_scheduler_cb);
+    xqc_path_ctx_t   *p1 = applimit_add_standby_path(conn);
+    xqc_send_ctl_t   *c0 = conn->conn_initial_path->path_send_ctl;
+
+    conn->enable_multipath = 1;
+    conn->conn_settings.path_send_ahead_ms = 1;
+    c0->ctl_bytes_in_flight = applimit_cwnd(c0);
+    applimit_queue_ping(conn);
+
+    applimit_engine_pass(conn, 0);
+
+    CU_ASSERT(!xqc_list_empty(&conn->conn_send_queue->sndq_send_packets));
+    CU_ASSERT(!p1->path_send_ahead_full);
+    CU_ASSERT(p1->path_send_ctl->ctl_app_limited > 0);
+
+    xqc_engine_destroy(conn->engine);
+}

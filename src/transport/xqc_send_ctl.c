@@ -756,12 +756,32 @@ xqc_send_ctl_update_cwnd_limited(xqc_send_ctl_t *send_ctl, xqc_usec_t now)
 /**
  * OnPacketSent
  */
+static void
+xqc_send_ctl_count_wait(uint32_t *buckets, xqc_usec_t from, xqc_usec_t to)
+{
+    xqc_usec_t ms = to > from ? (to - from) / 1000 : 0;
+    int        i = 0;
+
+    while (i < XQC_DGRAM_WAIT_BUCKETS - 1 && ms >= ((xqc_usec_t)1 << i)) {
+        i++;
+    }
+    buckets[i]++;
+}
+
 void
 xqc_send_ctl_on_packet_sent(xqc_send_ctl_t *send_ctl, xqc_pn_ctl_t *pn_ctl, xqc_packet_out_t *packet_out, xqc_usec_t now)
 {
     xqc_pkt_num_space_t pns = packet_out->po_pkt.pkt_pns;
 
     xqc_send_queue_dgram_unsent_done(send_ctl->ctl_conn->conn_send_queue, packet_out);
+
+    if (packet_out->po_dgram_accept_time != 0 && packet_out->po_sched_time != 0) {
+        xqc_send_ctl_count_wait(send_ctl->ctl_dgram_wait_unassigned,
+                                packet_out->po_dgram_accept_time,
+                                packet_out->po_sched_time);
+        xqc_send_ctl_count_wait(send_ctl->ctl_dgram_wait_assigned,
+                                packet_out->po_sched_time, now);
+    }
 
     /* a retransmission copied its original's */
     packet_out->po_acked_below = 0;
@@ -818,6 +838,11 @@ xqc_send_ctl_on_packet_sent(xqc_send_ctl_t *send_ctl, xqc_pn_ctl_t *pn_ctl, xqc_
 
     if (packet_out->po_largest_ack > 0) {
         xqc_ack_sent_record_add(&pn_ctl->ack_sent_record[pns], packet_out, send_ctl->ctl_srtt, now);
+    }
+
+    if (!XQC_IS_ACK_ELICITING(packet_out->po_frame_types)) {
+        send_ctl->ctl_ack_only_pkt_num[pns] = packet_out->po_pkt.pkt_num;
+        send_ctl->ctl_ack_only_sent_time[pns] = packet_out->po_sent_time;
     }
 
     if (XQC_CAN_IN_FLIGHT(packet_out->po_frame_types)) {
@@ -1190,6 +1215,23 @@ xqc_send_ctl_on_ack_received(xqc_send_ctl_t *send_ctl, xqc_pn_ctl_t *pn_ctl, xqc
                                         ack_recv_time))
             {
                 rtt_sample = ack_recv_time - sent_time;
+
+                /*
+                 * The ACK Delay field reports the hold of the frame's
+                 * largest acknowledged packet (RFC 9000 Section 19.3), the
+                 * packet that RFC 9002 Section 5.1 times. Where that is
+                 * the last ACK-only packet, sent after the packet that the
+                 * sample timed, the peer held the latter also for the time
+                 * between the two.
+                 */
+                if (frame_largest_ack == send_ctl->ctl_ack_only_pkt_num[pns]
+                    && send_ctl->ctl_ack_only_sent_time[pns] > sent_time)
+                {
+                    send_ctl->ctl_latest_rtt_ack_delay = xqc_min(
+                        send_ctl->ctl_latest_rtt_ack_delay
+                            + send_ctl->ctl_ack_only_sent_time[pns] - sent_time,
+                        send_ctl->ctl_latest_rtt - send_ctl->ctl_minrtt);
+                }
             }
 
         } else {
@@ -1434,6 +1476,7 @@ xqc_send_ctl_update_rtt(xqc_send_ctl_t *send_ctl, xqc_usec_t *latest_rtt,
         send_ctl->ctl_srtt = *latest_rtt;
         send_ctl->ctl_rttvar = *latest_rtt >> 1;
         send_ctl->ctl_first_rtt_sample_time = xqc_monotonic_timestamp();
+        send_ctl->ctl_latest_rtt_ack_delay = 0;
 
     } else {
         send_ctl->ctl_minrtt = xqc_min(*latest_rtt, send_ctl->ctl_minrtt);
@@ -1451,6 +1494,17 @@ xqc_send_ctl_update_rtt(xqc_send_ctl_t *send_ctl, xqc_usec_t *latest_rtt,
         if (ack_delay <= adjusted_rtt - send_ctl->ctl_minrtt) {
             adjusted_rtt -= ack_delay;
         }
+
+        /*
+         * For BBR's min_rtt filter (xqc_bbr_update_min_rtt()): ack_delay as
+         * above, but where it is larger than the sample's excess over
+         * min_rtt, that excess rather than nothing. An ACK held for the
+         * peer's whole ACK timer reports about all of the excess, a little
+         * more or less as the two clocks go, and nothing would put the
+         * timer back into min_rtt.
+         */
+        send_ctl->ctl_latest_rtt_ack_delay
+            = xqc_min(ack_delay, *latest_rtt - send_ctl->ctl_minrtt);
 
         uint64_t srtt = send_ctl->ctl_srtt;
         uint64_t rttvar = send_ctl->ctl_rttvar;

@@ -135,10 +135,21 @@ xqc_h3_request_destroy(xqc_h3_request_t *h3_request)
 xqc_int_t 
 xqc_h3_request_close(xqc_h3_request_t *h3_request)
 {
+    return xqc_h3_request_close_with_error(h3_request, H3_REQUEST_CANCELLED);
+}
+
+xqc_int_t
+xqc_h3_request_close_with_error(xqc_h3_request_t *h3_request, uint64_t err_code)
+{
     xqc_h3_stream_t *h3s = h3_request->h3_stream;
     xqc_connection_t *conn = h3s->h3c->conn;
     xqc_stream_id_t stream_id = h3s->stream_id;
     xqc_int_t ret;
+
+    /* the frames carry the code as a varint */
+    if (err_code > XQC_VINT_MAX) {
+        return -XQC_EPARAM;
+    }
 
     /*
      * With a body limit the request enters the discard state: its own read
@@ -172,7 +183,7 @@ xqc_h3_request_close(xqc_h3_request_t *h3_request)
         }
     }
 
-    ret = xqc_h3_stream_close(h3s);
+    ret = xqc_h3_stream_close_with_error(h3s, err_code);
     if (ret) {
         xqc_log(conn->log, XQC_LOG_ERROR, "|fail|ret:%d|stream_id:%ui|conn:%p|conn_state:%s|"
                 "flag:%s|",
@@ -855,6 +866,48 @@ xqc_h3_request_recv_body(xqc_h3_request_t *h3_request, unsigned char *recv_buf,
     return n_recv;
 }
 
+/* the :status of a response section, -1 without a three-digit one */
+static int
+xqc_h3_headers_status(xqc_http_headers_t *headers)
+{
+    xqc_http_header_t   *hdr;
+    const unsigned char *v;
+
+    for (size_t i = 0; i < headers->count; i++) {
+        hdr = &headers->headers[i];
+        if (xqc_h3_hdr_type(hdr->name.iov_base, hdr->name.iov_len)
+            != XQC_HDR__STATUS)
+        {
+            continue;
+        }
+
+        v = hdr->value.iov_base;
+        if (hdr->value.iov_len != 3 || v[0] < '0' || v[0] > '9' || v[1] < '0'
+            || v[1] > '9' || v[2] < '0' || v[2] > '9')
+        {
+            return -1;
+        }
+
+        return (v[0] - '0') * 100 + (v[1] - '0') * 10 + (v[2] - '0');
+    }
+
+    return -1;
+}
+
+/* the next section is then another response, not the trailer section */
+static xqc_bool_t
+xqc_h3_request_holds_interim_response(xqc_h3_request_t *h3r)
+{
+    int status;
+
+    if (h3r->h3_stream->h3c->conn->conn_type != XQC_CONN_TYPE_CLIENT) {
+        return XQC_FALSE;
+    }
+
+    status = xqc_h3_headers_status(&h3r->h3_header[XQC_H3_REQUEST_HEADER]);
+    return status >= 100 && status <= 199;
+}
+
 xqc_int_t
 xqc_h3_request_on_recv_header(xqc_h3_request_t *h3r)
 {
@@ -931,12 +984,29 @@ xqc_h3_request_on_recv_header(xqc_h3_request_t *h3r)
      * byte-transparent, so enforce those constraints at the H3 boundary.
      */
     xqc_bool_t regular_field_seen = XQC_FALSE;
+    xqc_bool_t is_trailer
+        = h3r->completed_header_count == XQC_H3_REQUEST_TRAILER
+          && !xqc_h3_request_holds_interim_response(h3r);
     for (size_t i = 0; i < headers->count; i++) {
         xqc_http_header_t *hdr = &headers->headers[i];
         xqc_bool_t is_pseudo = hdr->name.iov_len > 0
             && *((unsigned char *)hdr->name.iov_base) == ':';
 
         if (is_pseudo) {
+            /*
+             * RFC 9114 Section 4.3: no pseudo-header field in a trailer
+             * section. A :status there is a response after the final
+             * response, malformed as well (RFC 9114 Section 4.1).
+             */
+            if (is_trailer) {
+                xqc_log(h3r->h3_stream->log, XQC_LOG_ERROR,
+                        "|pseudo-header in trailer section|conn:%p|"
+                        "stream_id:%ui|field_index:%uz|name_len:%uz|",
+                        h3r->h3_stream->h3c->conn, h3r->h3_stream->stream_id, i,
+                        hdr->name.iov_len);
+                return -XQC_H3_EMALFORMED_HEADER;
+            }
+
             if (regular_field_seen) {
                 xqc_log(h3r->h3_stream->log, XQC_LOG_ERROR,
                         "|pseudo-header after regular field|conn:%p|"
@@ -962,13 +1032,54 @@ xqc_h3_request_on_recv_header(xqc_h3_request_t *h3r)
         }
     }
 
-    /* set read flag */
-    h3r->read_flag |= hdr_type_2_flag[h3r->completed_header_count];
+    /*
+     * RFC 9114 Section 4.5: HTTP/3 does not support 101 (Switching
+     * Protocols), so a response with it is malformed (Section 4.1.2).
+     */
+    if (h3r->h3_stream->h3c->conn->conn_type == XQC_CONN_TYPE_CLIENT
+        && xqc_h3_headers_status(headers) == 101)
+    {
+        xqc_log(h3r->h3_stream->log, XQC_LOG_ERROR,
+                "|101 response|stream_id:%ui|", h3r->h3_stream->stream_id);
+        return -XQC_H3_EMALFORMED_HEADER;
+    }
+
+    /*
+     * An interim response is delivered as the header section and keeps its
+     * place: the next HEADERS frame starts another response, which takes it
+     * over once the application has read this one.
+     */
+    if (h3r->completed_header_count == XQC_H3_REQUEST_HEADER
+        && xqc_h3_request_holds_interim_response(h3r))
+    {
+        /*
+         * RFC 9114 Section 4.1: a final response follows the interim
+         * responses, so a stream that ends after one is malformed.
+         */
+        if (h3r->fin_flag) {
+            xqc_log(h3r->h3_stream->log, XQC_LOG_ERROR,
+                    "|stream ends after an interim response|stream_id:%ui|",
+                    h3r->h3_stream->stream_id);
+            return -XQC_H3_EMALFORMED_HEADER;
+        }
+
+        h3r->header_is_interim = XQC_TRUE;
+        h3r->read_flag |= XQC_REQ_NOTIFY_READ_HEADER;
+
+    } else {
+        /* set read flag */
+        h3r->read_flag |= hdr_type_2_flag[h3r->completed_header_count];
+
+        /* prepare to process next header */
+        h3r->completed_header_count++;
+
+        /* the trailer section ends the message (RFC 9114 Section 4.1) */
+        if (is_trailer) {
+            h3r->trailer_recvd = XQC_TRUE;
+        }
+    }
 
     h3r->header_recvd += headers->total_len;
-
-    /* prepare to process next header */
-    h3r->completed_header_count++;
 
     /* header notify callback */
     if (h3r->request_if->h3_request_read_notify
@@ -1020,6 +1131,14 @@ xqc_h3_request_on_recv_empty_fin(xqc_h3_request_t *h3r)
         return XQC_OK;
     }
 
+    /* RFC 9114 Section 4.1: the final response never came */
+    if (h3r->header_is_interim) {
+        xqc_log(h3r->h3_stream->log, XQC_LOG_ERROR,
+                "|stream ends after an interim response|stream_id:%ui|",
+                h3r->h3_stream->stream_id);
+        return -XQC_H3_EMALFORMED_HEADER;
+    }
+
     h3r->fin_flag = 1;
     xqc_h3_request_end(h3r);
 
@@ -1066,6 +1185,21 @@ xqc_h3_stream_id(xqc_h3_request_t *h3_request)
 xqc_http_headers_t *
 xqc_h3_request_get_writing_headers(xqc_h3_request_t *h3r)
 {
+    if (h3r->header_is_interim) {
+        /* the first HEADERS frame after an interim response */
+        h3r->header_is_interim = XQC_FALSE;
+        if (h3r->read_flag & XQC_REQ_NOTIFY_READ_HEADER) {
+            /*
+             * Unread: it stays the header section, and this frame takes
+             * the trailer section, as without interim responses.
+             */
+            h3r->completed_header_count++;
+
+        } else {
+            xqc_h3_headers_clear(&h3r->h3_header[XQC_H3_REQUEST_HEADER]);
+        }
+    }
+
     if (h3r->completed_header_count >= XQC_H3_REQUEST_MAX_HEADERS_CNT) {
         return NULL;
     }

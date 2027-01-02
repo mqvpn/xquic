@@ -11,6 +11,13 @@ xqc_scheduler_check_path_can_send(xqc_path_ctx_t *path, xqc_packet_out_t *packet
 {
     xqc_send_ctl_t *send_ctl = path->path_send_ctl;
     uint32_t schedule_bytes = path->path_schedule_bytes;
+    uint64_t send_ahead = xqc_path_send_ahead_bytes(path);
+
+    /* cleared when the pass starts (xqc_conn_schedule_packets_to_paths) */
+    if (check_cwnd && send_ahead != 0 && schedule_bytes >= send_ahead) {
+        path->path_send_ahead_full = XQC_TRUE;
+        return XQC_FALSE;
+    }
 
     /* normal packets in send list will be blocked by cc */
     if (check_cwnd && (!xqc_send_packet_cwnd_allows(send_ctl, packet_out, schedule_bytes, 0)))
